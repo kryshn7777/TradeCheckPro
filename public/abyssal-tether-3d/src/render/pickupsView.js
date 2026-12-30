@@ -33,6 +33,7 @@
 import * as THREE from 'three';
 import { ITEM } from '../sim/inventory3d.js';
 import { knockerTemplate } from './knockerView.js';
+import { REL, attachRelief } from './reliefMaps.js';
 import { buildFirstAid, buildBandage, buildGrenade, buildSidearm } from './itemModels.js';
 
 const MAX_ITEMS = 48;
@@ -44,7 +45,8 @@ const TILT = 0.28; // rad: the props are tipped toward the viewer a little so th
 // Silhouette templates (metres; origin at the prop centre)
 // ---------------------------------------------------------------------------------------------
 
-const col = (hex) => new THREE.Color(hex);
+/** A part's colour and its relief layer (what it is made of). */
+const col = (hex, rel = -1) => Object.assign(new THREE.Color(hex), { userRel: rel });
 
 /** Merges parts {geo, pos:[x,y,z], rot:[x,y,z], color} into flat arrays (indexed, vertex-coloured). */
 function mergeAll(parts, size = 1, tiltAngle = TILT) {
@@ -58,6 +60,7 @@ function mergeAll(parts, size = 1, tiltAngle = TILT) {
   const nor = [];
   const colr = [];
   const idx = [];
+  const rel = [];
   for (const p of parts) {
     const g = p.geo;
     e.set(p.rot ? p.rot[0] : 0, p.rot ? p.rot[1] : 0, p.rot ? p.rot[2] : 0);
@@ -73,12 +76,13 @@ function mergeAll(parts, size = 1, tiltAngle = TILT) {
       v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize();
       nor.push(v.x, v.y, v.z);
       colr.push(p.color.r, p.color.g, p.color.b);
+      rel.push(p.color.userRel != null ? p.color.userRel : -1);
     }
     const ia = g.index;
     for (let i = 0; i < ia.count; i++) idx.push(base + ia.getX(i));
     g.dispose();
   }
-  return { pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Float32Array(colr), idx: new Uint16Array(idx), verts: pos.length / 3 };
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Float32Array(colr), rel: new Float32Array(rel), idx: new Uint16Array(idx), verts: pos.length / 3 };
 }
 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
@@ -92,10 +96,10 @@ export function buildTemplates(tilt = TILT) {
   t[ITEM.FIRST_AID] = buildFirstAid(tilt);
   t[ITEM.BANDAGE] = buildBandage(tilt);
   // ADRENALINE: a syringe along X, tipped 35 degrees about Z
-  const glass = col(0xa9d8d2);
-  const fluid = col(0xe8a23c);
-  const metal = col(0x8d9096);
-  const plastic = col(0x2d3238);
+  const glass = col(0xa9d8d2, REL.CERAMIC);
+  const fluid = col(0xe8a23c, REL.CERAMIC);
+  const metal = col(0x8d9096, REL.STEEL);
+  const plastic = col(0x2d3238, REL.LEATHER);
   const rz = 0.61;
   t[ITEM.ADRENALINE] = mergeParts([
     { geo: cyl(0.024, 0.024, 0.16, 10), pos: [0, 0, 0], rot: [0, 0, Math.PI / 2 + rz], color: glass },
@@ -107,9 +111,9 @@ export function buildTemplates(tilt = TILT) {
     { geo: cyl(0.011, 0.011, 0.02, 6), pos: [-0.088, 0, 0], rot: [0, 0, Math.PI / 2 + rz], color: plastic },
   ], 1.55);
   // BATTERY: an upright cell
-  const body = col(0x34383c);
-  const band = col(0xd9a441);
-  const cap = col(0xb9bcc0);
+  const body = col(0x34383c, REL.PAINT);
+  const band = col(0xd9a441, REL.PAINT);
+  const cap = col(0xb9bcc0, REL.STEEL);
   t[ITEM.BATTERY] = mergeParts([
     { geo: cyl(0.055, 0.055, 0.17, 12), pos: [0, 0, 0], color: body },
     { geo: cyl(0.0565, 0.0565, 0.06, 12), pos: [0, -0.02, 0], color: band },
@@ -136,7 +140,7 @@ export function buildTemplates(tilt = TILT) {
       nor[i * 3 + 1] = c * ny - sn * nz;
       nor[i * 3 + 2] = sn * ny + c * nz;
     }
-    t[ITEM.KNOCKER] = { pos, nor, col: k.col, idx: k.idx, verts: k.verts };
+    t[ITEM.KNOCKER] = { pos, nor, col: k.col, rel: k.rel, idx: k.idx, verts: k.verts };
   }
   // SOLDIER_WEAPONS.md: the dead soldiers' iron grenade and service revolver (render/itemModels.js, the same models the thrown grenade uses)
   t[ITEM.GRENADE] = buildGrenade(tilt);
@@ -227,12 +231,14 @@ export class PickupsView {
     this._aPos = new THREE.BufferAttribute(new Float32Array(capV * 3), 3);
     this._aNor = new THREE.BufferAttribute(new Float32Array(capV * 3), 3);
     this._aCol = new THREE.BufferAttribute(new Float32Array(capV * 3), 3);
+    this._aRel = new THREE.BufferAttribute(new Float32Array(capV), 1);
     this._aItem = new THREE.BufferAttribute(new Float32Array(capV * 4), 4);
     this._aLife = new THREE.BufferAttribute(new Float32Array(capV), 1);
-    for (const a of [this._aPos, this._aNor, this._aCol, this._aItem, this._aLife]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this._aPos, this._aNor, this._aCol, this._aRel, this._aItem, this._aLife]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this._aPos);
     geo.setAttribute('normal', this._aNor);
     geo.setAttribute('color', this._aCol);
+    geo.setAttribute('aRel', this._aRel);
     geo.setAttribute('aItem', this._aItem);
     geo.setAttribute('aLife', this._aLife);
     this._aIdx = new THREE.BufferAttribute(new Uint16Array(MAX_ITEMS * maxI), 1);
@@ -264,6 +270,7 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.16 + 0.16 * vPulse);');
     };
     mat.customProgramCacheKey = () => 'at3dPickupProps';
+    attachRelief(mat, { attr: true }); // the normal maps: enamel, brass, linen, blued steel on one mesh
     this.props = new THREE.Mesh(geo, mat);
     this.props.name = 'pickupProps';
     this.props.frustumCulled = false;
@@ -325,6 +332,7 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
       P.set(tpl.pos, vo * 3);
       N.set(tpl.nor, vo * 3);
       C.set(tpl.col, vo * 3);
+      this._aRel.array.set(tpl.rel, vo);
       for (let k = 0; k < tpl.verts; k++) {
         const o = (vo + k) * 4;
         I[o] = it.x;
@@ -345,7 +353,7 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
     }
     this._n = n;
     this._pos = items;
-    for (const a of [this._aPos, this._aNor, this._aCol, this._aItem, this._aLife, this._aIdx, this._gItem, this._gKind, this._gTaken]) a.needsUpdate = true;
+    for (const a of [this._aPos, this._aNor, this._aCol, this._aRel, this._aItem, this._aLife, this._aIdx, this._gItem, this._gKind, this._gTaken]) a.needsUpdate = true;
     this.props.geometry.setDrawRange(0, io);
     this.glow.geometry.instanceCount = n;
   }

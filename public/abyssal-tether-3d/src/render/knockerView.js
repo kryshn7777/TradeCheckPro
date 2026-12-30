@@ -22,6 +22,7 @@
 import * as THREE from 'three';
 import { KNOCKER, KSTATE } from '../sim/knocker3d.js';
 import { patchMaterial } from './materials.js';
+import { REL, attachRelief } from './reliefMaps.js';
 
 export const KNOCKER_VIEW = Object.freeze({ maxInstances: KNOCKER.maxProps, arcMax: 48, scale: 1.4, restLift: 0.026 * 1.4 - KNOCKER.radius }); // scale: drawn 1.4x life size so the 9 cm drum reads at a few metres in the dark
 
@@ -66,6 +67,7 @@ export function knockerTemplate() {
   const nor = new Float32Array(verts * 3);
   const col = new Float32Array(verts * 3);
   const part = new Float32Array(verts * 2);
+  const rel = new Float32Array(verts);
   const idx = new Uint16Array(nIdx);
   let vo = 0;
   let io = 0;
@@ -85,6 +87,7 @@ export function knockerTemplate() {
       col[(vo + i) * 3 + 2] = p.color[2];
       part[(vo + i) * 2] = p.key;
       part[(vo + i) * 2 + 1] = p.glow;
+      rel[vo + i] = p.color === IRON ? REL.IRON : p.color === BEAD ? REL.CERAMIC : REL.BRASS;
     }
     if (g.index) for (let i = 0; i < g.index.count; i++) idx[io + i] = vo + g.index.getX(i);
     else for (let i = 0; i < pa.count; i++) idx[io + i] = vo + i;
@@ -92,7 +95,7 @@ export function knockerTemplate() {
     vo += pa.count;
     g.dispose();
   }
-  return { pos, nor, col, part, idx, verts, tris: nIdx / 3 };
+  return { pos, nor, col, part, rel, idx, verts, tris: nIdx / 3 };
 }
 
 const _m = new THREE.Matrix4();
@@ -115,6 +118,7 @@ export class KnockerView {
     g.setAttribute('normal', new THREE.BufferAttribute(tpl.nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(tpl.col, 3));
     g.setAttribute('aPart', new THREE.BufferAttribute(tpl.part, 2));
+    g.setAttribute('aRel', new THREE.BufferAttribute(tpl.rel, 1));
     g.setIndex(new THREE.BufferAttribute(tpl.idx, 1));
     g.computeBoundingSphere();
     const N = KNOCKER_VIEW.maxInstances;
@@ -148,6 +152,7 @@ export class KnockerView {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vec3( 1.0, 0.58, 0.18 ) * ( 4.0 * vKnGlow );');
     };
     mat.customProgramCacheKey = () => baseKey + '|at3d-knocker';
+    attachRelief(mat, { attr: true, tile: 0.6 }); // planished brass, cast iron
     this.mesh = new THREE.InstancedMesh(g, mat, N);
     this.mesh.name = 'knockers';
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

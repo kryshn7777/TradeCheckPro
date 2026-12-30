@@ -18,6 +18,7 @@
  */
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
+import { REL, attachRelief } from './reliefMaps.js';
 import { planRemains, REMAINS } from '../sim/remainsPlan.js';
 
 export const BONES_URL = new URL('../../assets/models/bones.glb', import.meta.url).href;
@@ -206,6 +207,7 @@ export class RemainsView {
         mat = base.material.clone();
         mat.vertexColors = !!base.geometry.getAttribute('color');
         patchMaterial(mat, { lit: true, grade: true, wetMin: 0.1 });
+        attachRelief(mat, { layer: REL.BONE, slope: 1.2, rm: 0.5 }); // striated, pored, foxed
         const ls = this.game.renderer && this.game.renderer.lanternShadow;
         if (ls && typeof ls.attach === 'function') ls.attach(mat);
         mats.set(base.material, mat);

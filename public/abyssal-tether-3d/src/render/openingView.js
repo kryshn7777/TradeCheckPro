@@ -18,6 +18,7 @@
  * No per-frame allocation: scratch objects are module constants.
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from './reliefMaps.js';
 import { TITLE, LANTERN_SCALE } from '../sim/openingCinematic.js';
 import { CollarView } from './collarView.js';
 
@@ -322,6 +323,7 @@ export class OpeningView {
     const lg = new THREE.TorusGeometry(0.046, 0.012, 4, 8);
     lg.scale(0.62, 1, 1); // an oval link, long axis up (the torus lies in XY; Y is the chain)
     const lm = new THREE.MeshStandardMaterial({ color: 0x3a342e, roughness: 0.55, metalness: 0.85 });
+    attachRelief(lm, { layer: REL.IRON });
     this.chain = new THREE.InstancedMesh(lg, lm, MAX_LINKS);
     this.chain.name = 'AT3D-opening-chain';
     this.chain.frustumCulled = false;

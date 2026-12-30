@@ -33,6 +33,7 @@
 
 import * as THREE from 'three';
 import { LOOK, patchMaterial } from './materials.js';
+import { REL, atlasNormals, attachRelief, registerNormalScale } from './reliefMaps.js';
 import { windAngle, windGust, windSquall } from './wind.js';
 import { D, P, decalCell, hash32, hashStr, mulberry32 } from './sceneDetailKit.js';
 import { DECAL_STRIDE, ITEM_STRIDE, PUDDLE_STRIDE, getKit, planSteps, selectItems, selectRecords } from './sceneDetailPlan.js';
@@ -524,8 +525,37 @@ function chain(mat, tag, edit) {
   mat.customProgramCacheKey = () => `${baseKey.call(mat)}|${tag}`;
 }
 
-function makePropsMaterial(map, U) {
-  const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.4, envMapIntensity: 0.35 });
+/** What each cell of the props atlas is made of (reliefMaps.js; -1: too thin, or wood, whose grain must follow the atlas: normal map only). */
+const CELL_RELIEF = (() => {
+  const t = new Array(16).fill(-1);
+  t[P.GRAIN] = REL.STONE;
+  t[P.BONE] = REL.BONE;
+  t[P.RUST] = REL.IRON;
+  t[P.ROPE] = REL.ROPE;
+  t[P.CLOTH] = t[P.BANNER] = t[P.RAG] = REL.CLOTH;
+  t[P.TAG] = REL.LEATHER;
+  t[P.WAX] = t[P.CAP] = REL.CERAMIC;
+  return t;
+})();
+
+/** The props atlas read as height: its grain, weave, cracks and nail heads become a tangent-space normal map (a job, like the atlases). */
+function propsNormalJob(src) {
+  const W = CELL * 4;
+  const tex = new THREE.DataTexture(new Uint8Array(W * W * 4).fill(128), W, W, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.name = 'at3dDetailPropsN';
+  function* steps() {
+    tex.image.data.set(atlasNormals(src.image.data, W, W, CELL, 2.2));
+    yield;
+  }
+  return { tex, steps: steps() };
+}
+
+function makePropsMaterial(map, normalMap, U) {
+  const mat = new THREE.MeshStandardMaterial({ map, normalMap, vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.4, envMapIntensity: 0.35 });
   mat.alphaToCoverage = true;
   mat.name = 'at3dDetailProps';
   patchMaterial(mat, { lit: true, grade: true });
@@ -563,6 +593,11 @@ function makePropsMaterial(map, U) {
   }`,
       )
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * vSdGlow;');
+  });
+  registerNormalScale(mat.normalScale, 1);
+  attachRelief(mat, {
+    decl: `const float AT_SDR[ 16 ] = float[ 16 ]( ${CELL_RELIEF.map((v) => v.toFixed(1)).join(', ')} );\n`,
+    expr: 'AT_SDR[ clamp( int( uv.x * 4.0 ) + 4 * ( 3 - int( uv.y * 4.0 ) ), 0, 15 ) ]',
   });
   mat.dithering = true;
   return mat;
@@ -629,7 +664,7 @@ function makePuddleMaterial(U) {
     envMapIntensity: 0.8,
   });
   mat.name = 'at3dDetailPuddles';
-  patchMaterial(mat, { lit: true, grade: true, wetMin: 1 });
+  patchMaterial(mat, { lit: true, grade: true, wetMin: 1, planar: true });
   chain(mat, 'sd-puddle2', (shader) => {
     shader.uniforms.uSdTime = LOOK.uTime;
     shader.uniforms.uSdFar = U.far;
@@ -777,13 +812,15 @@ export class SceneDetail {
     const U = this.uniforms;
     // the atlases are painted a few ms per frame (update), not in one stall
     this._jobs = [propsAtlasJob(), decalAtlasJob()];
+    this._jobs.splice(1, 0, propsNormalJob(this._jobs[0].tex)); // needs the painted atlas: right after it
     this._texReady = false;
     this.propsTex = this._jobs[0].tex;
-    this.decalTex = this._jobs[1].tex;
+    this.propsNormalTex = this._jobs[1].tex;
+    this.decalTex = this._jobs[2].tex;
     const aniso = this.renderer && this.renderer.renderer && this.renderer.renderer.capabilities ? Math.min(4, this.renderer.renderer.capabilities.getMaxAnisotropy() || 1) : 1;
     this.propsTex.anisotropy = aniso;
     this.decalTex.anisotropy = aniso;
-    this.propsMat = makePropsMaterial(this.propsTex, U);
+    this.propsMat = makePropsMaterial(this.propsTex, this.propsNormalTex, U);
     this.decalMat = makeDecalMaterial(this.decalTex, U);
     this.puddleMat = makePuddleMaterial(U);
     const lighting = this.renderer && this.renderer.lighting;
@@ -1382,7 +1419,7 @@ export class SceneDetail {
   dispose() {
     for (const m of this.meshes) if (m.parent) m.parent.remove(m);
     this.meshes.length = 0;
-    for (const o of [this.geometry, this.decalGeo, this.puddleGeo, this.propsMat, this.decalMat, this.puddleMat, this.propsTex, this.decalTex]) if (o && o.dispose) o.dispose();
+    for (const o of [this.geometry, this.decalGeo, this.puddleGeo, this.propsMat, this.decalMat, this.puddleMat, this.propsTex, this.propsNormalTex, this.decalTex]) if (o && o.dispose) o.dispose();
     for (const m of [this.decalMesh, this.puddleMesh]) if (m && m.dispose) m.dispose();
     this.plan = null;
     this._gen = null;

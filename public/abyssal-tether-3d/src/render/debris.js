@@ -15,6 +15,7 @@
  */
 
 import * as THREE from 'three';
+import { REL, attachRelief } from './reliefMaps.js';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FX_LIGHT_GLSL } from './atmosphere.js';
 
@@ -154,6 +155,7 @@ float atRockNoise( vec3 x ) {
         );
     };
     mat.customProgramCacheKey = () => 'at3d-rubble-bump2';
+    attachRelief(mat, { layer: REL.STONE, tile: 0.5 });
     this.mesh = new THREE.InstancedMesh(rockGeometry(), mat, max);
     this.mesh.name = 'fxDebris';
     this.mesh.count = 0;

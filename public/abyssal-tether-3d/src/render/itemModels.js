@@ -1,5 +1,6 @@
 /* THE LANTERN (ABYSSAL TETHER 3D) — itemModels.js
- * The hand-sized props the expedition left behind, as procedural merged geometry (vertex colours only, no texture, no sampler):
+ * The hand-sized props the expedition left behind, as procedural merged geometry (vertex colours, and per vertex the material it is made of: `rel`, the
+ * relief layer of render/reliefMaps.js that gives it a normal map; no texture of its own):
  *
  *   buildFirstAid(tilt)   an old field medical case: chipped cream enamel over dark iron, a faded red cross on both faces, a dark
  *                         steel rim round the seam, riveted corner caps, a leather strap handle on two brackets, two brass latches
@@ -16,7 +17,7 @@
  *                         cylinder, barrel with ejector housing and a front sight, hammer, trigger guard, a walnut bird's-head grip with
  *                         a butt cap and a lanyard ring, rust in the corners. Profile in XY (muzzle +X), thin in Z.
  *
- * Every builder returns the pickups template format (render/pickupsView.js): { pos, nor, col: Float32Array, idx: Uint16Array, verts }
+ * Every builder returns the pickups template format (render/pickupsView.js): { pos, nor, col, rel: Float32Array, idx: Uint16Array, verts }
  * in metres, origin at the prop centre, tilted by `tilt` rad about +X (the floating pickups lean toward the viewer; dropped props
  * pass 0). One merged geometry per kind (one draw call in the shared pickups / dropped-props meshes). Deterministic: every bit of wear
  * comes from a coordinate hash, never Math.random. Each kind stays under ITEM_MODEL_CAPS.verts so 48 pickups fit a Uint16 index.
@@ -28,6 +29,7 @@
 
 import * as THREE from 'three';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { REL } from './reliefMaps.js';
 
 export const ITEM_MODEL_CAPS = Object.freeze({ verts: 1300, tris: 1500 });
 
@@ -82,7 +84,8 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-const col = (hex) => new THREE.Color(hex);
+/** A part's base colour and what it is made of (a relief layer, reliefMaps.js REL; -1 = plain). */
+const col = (hex, rel = -1) => Object.assign(new THREE.Color(hex), { userRel: rel });
 const _c = new THREE.Color();
 /** c = mix(c, hex colour, k) */
 const mixTo = (c, other, k) => c.lerp(other, Math.min(1, Math.max(0, k)));
@@ -101,6 +104,7 @@ function mergeModel(parts, tilt = 0, size = 1) {
   const pos = [];
   const nor = [];
   const colr = [];
+  const rel = [];
   const idx = [];
   const c = new THREE.Color();
   for (const p of parts) {
@@ -134,12 +138,13 @@ function mergeModel(parts, tilt = 0, size = 1) {
       v.set(na.getX(i), na.getY(i), na.getZ(i)).applyMatrix3(tn).normalize();
       nor.push(v.x, v.y, v.z);
       colr.push(c.r, c.g, c.b);
+      rel.push(p.color.userRel != null ? p.color.userRel : -1);
     }
     const ia = g.index;
     for (let i = 0; i < ia.count; i++) idx.push(base + ia.getX(i));
     g.dispose();
   }
-  return { pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Float32Array(colr), idx: new Uint16Array(idx), verts: pos.length / 3 };
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Float32Array(colr), rel: new Float32Array(rel), idx: new Uint16Array(idx), verts: pos.length / 3 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -296,13 +301,13 @@ const torus = (R, r, rs, ts, arc = Math.PI * 2) => new THREE.TorusGeometry(R, r,
 export function buildFirstAid(tilt = 0, size = 1) {
   const W = 0.3;
   const H = 0.2;
-  const ENAMEL = col(0x9a937c);
-  const IRON = col(0x34312c);
-  const RIM = col(0x3e3c37);
-  const RED = col(0x6e1d16);
-  const BRASS = col(0x7a6438);
-  const LEATHER = col(0x3f2a1a);
-  const GAUZE = col(0xd8d1bc);
+  const ENAMEL = col(0x9a937c, REL.PAINT);
+  const IRON = col(0x34312c, REL.IRON);
+  const RIM = col(0x3e3c37, REL.STEEL);
+  const RED = col(0x6e1d16, REL.PAINT);
+  const BRASS = col(0x7a6438, REL.BRASS);
+  const LEATHER = col(0x3f2a1a, REL.LEATHER);
+  const GAUZE = col(0xd8d1bc, REL.CLOTH);
   const STAIN = col(0x5c2a1c);
   const hw = W / 2;
   const hh = H / 2;
@@ -402,12 +407,12 @@ export function buildFirstAid(tilt = 0, size = 1) {
 // ---------------------------------------------------------------------------------------------
 
 export function buildBandage(tilt = 0, size = 1) {
-  const LINEN = col(0xcbc1a6);
-  const GAUZE = col(0xddd4bd);
-  const PAPER = col(0x6e5638);
-  const TWINE = col(0x5e4a2c);
+  const LINEN = col(0xcbc1a6, REL.CLOTH);
+  const GAUZE = col(0xddd4bd, REL.CLOTH);
+  const PAPER = col(0x6e5638, REL.CERAMIC);
+  const TWINE = col(0x5e4a2c, REL.ROPE);
   const BLOOD = col(0x4a100a);
-  const PIN = col(0x9a978e);
+  const PIN = col(0x9a978e, REL.STEEL);
   const PX = -0.04; // pad centre
   const A = 0.064;
   const B = 0.019;
@@ -513,11 +518,11 @@ export function buildBandage(tilt = 0, size = 1) {
 // ---------------------------------------------------------------------------------------------
 
 export function buildGrenade(tilt = 0, size = 1) {
-  const IRON = col(0x3a3732);
+  const IRON = col(0x3a3732, REL.IRON);
   const RUST = col(0x6a3a20);
-  const BRASS = col(0x8a6a32);
-  const STEEL = col(0x5a5852);
-  const CORD = col(0x6d5a3c);
+  const BRASS = col(0x8a6a32, REL.BRASS);
+  const STEEL = col(0x5a5852, REL.STEEL);
+  const CORD = col(0x6d5a3c, REL.ROPE);
   const Y0 = -0.046;
   const Y1 = 0.04;
   const R = 0.0305;
@@ -573,7 +578,7 @@ export function buildGrenade(tilt = 0, size = 1) {
   parts.push({ geo: body, color: IRON, paint: iron, crease: 1.25 });
   // the base plug
   parts.push({ geo: cyl(0.011, 0.012, 0.006, 10), pos: [0, Y0 - 0.001, 0], color: IRON, paint: steel });
-  parts.push({ geo: box(0.016, 0.002, 0.003), pos: [0, Y0 - 0.0045, 0], color: col(0x1e1c1a) });
+  parts.push({ geo: box(0.016, 0.002, 0.003), pos: [0, Y0 - 0.0045, 0], color: col(0x1e1c1a, REL.IRON) });
   // the fuse: a steel collar, a brass cap, the striker head
   parts.push({ geo: cyl(0.0125, 0.014, 0.008, 12), pos: [0, Y1 + 0.002, 0], color: STEEL, paint: steel });
   parts.push({ geo: cyl(0.0105, 0.0115, 0.012, 12), pos: [0, Y1 + 0.012, 0], color: BRASS, paint: brass });
@@ -616,10 +621,10 @@ export function buildGrenade(tilt = 0, size = 1) {
 // ---------------------------------------------------------------------------------------------
 
 export function buildSidearm(tilt = 0, size = 1) {
-  const BLUED = col(0x2b2d30);
-  const WORN = col(0x6b6d6e);
+  const BLUED = col(0x2b2d30, REL.STEEL);
+  const WORN = col(0x6b6d6e, REL.STEEL);
   const RUST = col(0x6a3820);
-  const WOOD = col(0x5a361e);
+  const WOOD = col(0x5a361e, REL.WOOD);
   const BORE = col(0x0c0c0c);
   const steel = (c, x, y, z, nx, ny, nz) => {
     // worn bright where the faces turn (the edges catch the holster), rust in patches

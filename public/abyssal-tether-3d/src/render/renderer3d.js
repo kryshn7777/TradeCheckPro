@@ -46,7 +46,7 @@
  */
 
 import * as THREE from 'three';
-import { FOG_START_FRAC, KEY_DIR, LOOK, MaterialLibrary, PALETTE, configureTextureLoading, installRadialFog, lanternDecayOf, loadTextureManifest } from './materials.js';
+import { FOG_START_FRAC, KEY_DIR, LOOK, LSHADOW, MaterialLibrary, PALETTE, configureTextureLoading, installRadialFog, lanternDecayOf, loadTextureManifest } from './materials.js';
 import { LevelView, glowTexture } from './levelView.js';
 import { RopeView } from './ropeView.js';
 import { FX } from './fx.js';
@@ -56,11 +56,14 @@ import { createGLTFLoader, setKTX2Renderer } from './glbLoad.js';
 import { ContactShadows } from './contactShadows.js';
 import { DroppedProps } from './droppedProps.js';
 import { LanternShadow } from './lanternShadow.js';
+import { PlanarReflection } from './planarReflection.js';
 import { creatureLightPlan } from './auxShadowLogic.js';
 import { LOOK_TIERS, filmTerms, perSection, resolveLook } from './lookPresets.js';
 import { maxPixelRatio } from '../platform/deviceProfile.js';
 import { LevelCache } from './levelCache.js'; // LOADING_OPTIMIZATION.md: the dressed level cached in IndexedDB
 import { depthDarknessAt, foldDarkness } from '../sim/nightVision3d.js';
+import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
+import { driveRelief } from './reliefMaps.js';
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
@@ -204,6 +207,8 @@ export class Renderer3D {
     r.toneMapping = this.look.toneMapping === 'agx' ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = this.look.exposure;
     this._film = { grain: 0, vignette: 0, toe: 0 };
+    this._noiseGain = surfaceSwitch('noise'); // ?noise=0 / ?relief=0: A/B switches
+    this._reliefGain = surfaceSwitch('relief');
     r.shadowMap.enabled = false; // three.js' own shadow maps stay off: the lantern shadow is custom (lanternShadow.js)
     r.info.autoReset = false; // render() resets it once per frame so the shadow passes and the main pass add up in stats
     r.xr.enabled = true;
@@ -341,6 +346,7 @@ export class Renderer3D {
     this.droppedProps = new DroppedProps(this.scene);
     // WP-SHADOWS: the lantern's real-time shadow (cached static depth + small dynamic depth; quest 1024 / high 2048 / low off)
     this.lanternShadow = new LanternShadow(this);
+    this.planar = new PlanarReflection(this, surfaceSwitch('planar')); // the mirror in the wet floor under the player (Chapter I)
 
     this.level = null;
     this.time = 0;
@@ -932,6 +938,7 @@ export class Renderer3D {
     this.droppedProps.update(d, game);
     this.contactShadows.update(d, game, head, this);
     this.lanternShadow.update(d, game);
+    this.planar.update(d, game, head, LOOK.uWet.value);
 
     // Pulse the glyph of an anchor the moment a tether bites.
     if (game && game.bus && game.bus !== this._bus) this._bindBus(game.bus);
@@ -995,6 +1002,10 @@ export class Renderer3D {
   /** Per frame: the tier / governor levers of the surface shader (parallax, detail normal, crevices) and the section grade. */
   _driveSurfaceLook(th, tk) {
     const P = SURFACE_TIERS[this.lighting.tier] || SURFACE_TIERS.quest;
+    // procedural noise on the stone and the objects' relief (normal) maps: Chapter I only (surfaceNoise.js, reliefMaps.js)
+    const chapter = (this._game && this._game.chapter) || 1;
+    driveNoise(this.lighting.tier, chapter, this.time, this._noiseGain, !!(this.settings && this.settings.reducedEffects));
+    driveRelief(this.lighting.tier, chapter, this._reliefGain);
     const lvl = 0; // the frame governor trades resolution only (platform/governor.js): the surface look follows the tier alone
     const par = lvl >= 3 ? 0 : P.parallax;
     LOOK.uParallaxK.value.set(par, P.parMax, P.parFade, P.parScale);
@@ -1106,8 +1117,17 @@ export class Renderer3D {
         if (typeof console !== 'undefined') console.warn('[AT3D] lantern shadow disabled', err);
       }
     }
+    if (this.level) {
+      try {
+        this.planar.render(LOOK, LSHADOW);
+      } catch (err) {
+        this.planar.gain = 0; // nor may a failing mirror
+        if (typeof console !== 'undefined') console.warn('[AT3D] planar reflection disabled', err);
+      }
+    }
     r.render(this.scene, this.camera);
     this.stats.shadowCalls = shCalls;
+    this.stats.planarCalls = this.planar.stats.calls;
     this.stats.calls = info.render.calls;
     this.stats.triangles = info.render.triangles;
     this.stats.points = info.render.points;
@@ -1141,6 +1161,7 @@ export class Renderer3D {
     this.lighting.dispose();
     this.contactShadows.dispose();
     this.lanternShadow.dispose();
+    this.planar.dispose();
     this.droppedProps.dispose();
     this.fx.dispose();
     this.ropeView.dispose();

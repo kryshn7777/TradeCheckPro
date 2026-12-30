@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { GSTATE, WEAPONS } from '../sim/weapons3d.js';
 import { ITEM } from '../sim/inventory3d.js';
 import { patchMaterial } from './materials.js';
+import { attachRelief } from './reliefMaps.js';
 import { buildGrenade, buildSidearm } from './itemModels.js';
 
 export const WEAPON_VIEW = Object.freeze({ maxInstances: WEAPONS.grenade.maxProps + 1, scale: 1.5 }); // drawn 1.5x so a 9 cm grenade reads in the dark
@@ -65,7 +66,7 @@ function placeholderParts(kind) {
 export function weaponTemplate(kind) {
   // the real models (render/itemModels.js): the iron grenade and the service revolver, one merged model each
   const m = kind === ITEM.GRENADE ? buildGrenade(0, 1) : kind === ITEM.SIDEARM ? buildSidearm(0, 1) : null;
-  if (m) return { pos: m.pos, nor: m.nor, col: m.col, glow: new Float32Array(m.verts), idx: m.idx, verts: m.verts, tris: m.idx.length / 3 };
+  if (m) return { pos: m.pos, nor: m.nor, col: m.col, rel: m.rel, glow: new Float32Array(m.verts), idx: m.idx, verts: m.verts, tris: m.idx.length / 3 };
   const parts = placeholderParts(kind);
   let verts = 0;
   let nIdx = 0;
@@ -102,7 +103,7 @@ export function weaponTemplate(kind) {
     vo += pa.count;
     g.dispose();
   }
-  return { pos, nor, col, glow, idx, verts, tris: nIdx / 3 };
+  return { pos, nor, col, rel: new Float32Array(verts).fill(-1), glow, idx, verts, tris: nIdx / 3 };
 }
 
 const _m = new THREE.Matrix4();
@@ -158,6 +159,10 @@ export class WeaponView {
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aPart', new THREE.BufferAttribute(part, 2));
+    const rel = new Float32Array(V);
+    rel.set(a.rel, 0);
+    rel.set(b.rel, a.verts);
+    g.setAttribute('aRel', new THREE.BufferAttribute(rel, 1));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     const N = WEAPON_VIEW.maxInstances;
@@ -184,6 +189,7 @@ export class WeaponView {
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vec3( 1.0, 0.5, 0.16 ) * ( 5.0 * vWpGlow );');
     };
     mat.customProgramCacheKey = () => baseKey + '|at3d-weapons';
+    attachRelief(mat, { attr: true }); // cast iron, blued steel, walnut
     this.mesh = new THREE.InstancedMesh(g, mat, N);
     this.mesh.name = 'weapons';
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -35,6 +35,7 @@ import { CONFIG } from '../sim/config3d.js';
 import { buildGearEnvironment } from './handsView.js';
 import { loadGLB } from './glbLoad.js';
 import { patchGearSurface } from './gearSurface.js';
+import { REL, attachRelief, skinUnit } from './reliefMaps.js';
 import { FALL_POSE, flutter } from './fallPose.js'; // the free-fall pose (the weight comes from game.fallPose)
 import { HIT } from './hitFeedback.js'; // HIT FEEDBACK: the knocked-down body (the weight comes from game.hitFeedback.pose)
 
@@ -219,6 +220,7 @@ export class BodyView {
       };
       m.customProgramCacheKey = () => 'at3d-body-light';
       patchGearSurface(m); // cloth weave + sheen, leather pores, dust (gearSurface.js)
+      attachRelief(m, { layer: REL.CLOTH, metalLayer: REL.STEEL, slope: 0.55, cav: 0.6, wear: 0.4, unit: skinUnit(mesh) });
       if (env) {
         m.envMap = env.texture;
         m.envMapIntensity = T.env;

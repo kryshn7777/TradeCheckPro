@@ -17,6 +17,7 @@
  * the film says so (the station from CUT2, the drones from ACT3, all of it at the waking). No per-frame allocation, no Math.random.
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from './reliefMaps.js';
 import { COLLAR, CRADLE_X, CRADLE_Z, CRADLE_PLATE, SCREEN } from '../sim/openingCinematic.js';
 
 const FONT_UI = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif";
@@ -252,6 +253,9 @@ export class CollarView {
       led: new THREE.MeshBasicMaterial({ color: 0xbfe8ff, fog: false, toneMapped: false }),
       rope: new THREE.MeshStandardMaterial({ color: 0xb8762e, roughness: 0.8, metalness: 0.0, emissive: 0x2a1406, emissiveIntensity: 0.5 }),
     };
+    attachRelief(this.mats.white, { layer: REL.PAINT, slope: 0.4, wear: 0.25 });
+    attachRelief(this.mats.graphite, { layer: REL.STEEL, slope: 0.7, wear: 0.3 });
+    attachRelief(this.mats.rope, { layer: REL.ROPE, wear: 0.4 });
     this.textTex = makeTextTexture();
     this.textMat = new THREE.MeshBasicMaterial({ map: this.textTex, toneMapped: false });
 
