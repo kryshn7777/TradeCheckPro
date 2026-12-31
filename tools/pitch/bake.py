@@ -192,7 +192,7 @@ def revolve(p, d, L, R, rng, thin=False, column=False):
     if len(T) > 260:  # many corners where it is ribbed, few where it is plain
         s = pyfqmr.Simplify()
         s.setMesh(P, T.astype(np.int32))
-        s.simplify_mesh(target_count=int(len(T) * .3), aggressiveness=7, preserve_border=True, verbose=False)
+        s.simplify_mesh(target_count=int(len(T) * (.3 if R < .14 else .4)), aggressiveness=6, preserve_border=True, verbose=False)
         q, T, _ = s.getMesh()
         q, T = np.asarray(q, np.float64), np.asarray(T, np.int64)
         th = th[cKDTree(P).query(q)[1]]; P = q
@@ -235,7 +235,7 @@ def beam(p, d, L, R, rng):
     n = len(ring)
     slope = rng.normal(0, .55, 2)
     up = (ring @ t) * slope[0] + (ring @ b) * slope[1]
-    lo_, hi_ = p - d * .3 + ring, p + ring * .97 + d * (L + up)[:, None]
+    lo_, hi_ = p - d * (.3 + 1.7 * R) + ring, p + ring * .97 + d * (L + up)[:, None]
     k = rng.uniform(.25, .7)
     ridge = p + d * (L + R * rng.uniform(.5, 1.1)) + t * R * slope[0] * .3
     top = ridge + (ring @ t)[:, None] * t * k + d * (up * .4)[:, None]
@@ -477,7 +477,8 @@ def build(i, only_field=False):
                 if d @ n0 < .2 or got > 4:
                     continue
                 L = size * rng.uniform(1.6, 6.6); rad = np.clip(L * rng.uniform(.055, .095), .05, .55)
-                q0 = p + rng.normal(0, .16 + rad * .6, 3) - n0 * .15
+                o = rng.normal(0, .16 + rad * .6, 3)
+                q0 = p + o - n0 * (o @ n0 + .15)
                 got += grow(q0, d, L, rad) or grow(q0, d, L * .6, rad * .8)
             if not got:
                 continue

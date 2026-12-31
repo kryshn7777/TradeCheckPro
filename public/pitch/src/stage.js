@@ -90,11 +90,11 @@ export class Stage {
     const id = this.cave.rooms[i].id;
     const M = { mouth: [0.05, 0.055, 0.06], choke: [0.0016, 0.0018, 0.002], glow: [0.0006, 0.005, 0.008], sump: [0.0004, 0.0008, 0.0012] }[id] || [0.0003, 0.0003, 0.0003];
     const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3 }[id];
-    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.15 }[id] || 1.3;
+    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45 }[id] || 1.25;
     const k = 1 - Math.exp(-dt * 1.4);
     for (let a = 0; a < 3; a++) this.amb[a] += (M[a] - this.amb[a]) * k;
     // the eye closes a little before what is near and bright
-    const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.07, ((this.lamp.reach ?? 6) / 6.5) ** 1.3)) : 1;
+    const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.1, ((this.lamp.reach ?? 6) / 6.5) ** 1.3)) : 1;
     this.exposure += (ex * near - this.exposure) * (1 - Math.exp(-dt * 3.2));
     this.fog = (this.fog ?? fog) + (fog - (this.fog ?? fog)) * k;
     const P = this.post;

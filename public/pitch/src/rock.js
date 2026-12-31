@@ -99,7 +99,7 @@ vec3 calcite(vec3 p, out vec3 b, out float rough, out float cav){
   c = mix(c, vec3(.47, .27, .13), rust * .62);
   c = mix(c, vec3(.24, .19, .15), smoothstep(.62, .85, n31(p * vec3(2.1, .5, 2.1) + 31.)) * .5);
   c *= .80 + .26 * h; rough = .30 + .24 * n31(p * 5.) ; cav = clamp(.62 + h * .34, 0., 1.);
-  return c * .82;
+  return c * .68;
 }`;
 
 export function rockMaterial(stone, room, tier, rooms) {
@@ -303,7 +303,7 @@ export function crystalMaterial(tier) {
   // ribs along the way it grew, finer and finer; breaks across them
   float e = .0012, fine = 1. - smoothstep(2., 9., far);
   #define RIB(x) (n31(vec3((x) * 38., along * .35, id)) * .55 + n31(vec3((x) * 150., along * .9, id + 3.)) * .30 * fine)
-  float flank = 1. - smoothstep(.35, .6, abs(dot(gN, ax))); rib = mix(.4, RIB(across), flank); float slope = flank * (RIB(across + e) - RIB(across)) / e;
+  float flank = 1. - smoothstep(.05, .14, abs(dot(gN, ax))); rib = mix(.4, RIB(across), flank); float slope = flank * (RIB(across + e) - RIB(across)) / e;
   vec3 wn = normalize(gN - ac * slope * .0055 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
   vec3 normal = normalize(mat3(viewMatrix) * wn), nonPerturbedNormal = normalize(mat3(viewMatrix) * gN);
   // what one sees lies inside it, not on the face: milk, old breaks, moved by where one stands

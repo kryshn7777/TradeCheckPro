@@ -71,6 +71,10 @@ export class Lamp {
     if (this.set) this.dir.lerp(V, 1 - Math.exp(-dt * 15)).normalize();
     else this.dir.copy(V).normalize();
     this.set = true;
+    // nose to the rock: the hand comes back
+    const ahead = cave.ray(this.pos.x, this.pos.y, this.pos.z, this.dir.x, this.dir.y, this.dir.z, 1.3, 0.02);
+    this.back = (this.back ?? 0) + (Math.max(0, 1.2 - Math.min(1.2, ahead)) - (this.back ?? 0)) * (1 - Math.exp(-dt * 12));
+    if (this.back > 0.01) this.pos.lerp(V.copy(cam.position).addScaledVector(this.dir, -0.22), Math.min(1, this.back * 0.95));
     const want = this.on ? this.level : 0;
     this.now = (this.now ?? want) + (want - (this.now ?? want)) * (1 - Math.exp(-dt * 22));
     const L = this.light;
@@ -87,6 +91,7 @@ export class Lamp {
     let n = 0;
     this.hit.set(0, 0, 0);
     let e = 0;
+    let first = 40;
     for (const [a, b] of [[0, 0], [0.2, 0.05], [-0.2, 0.05], [0, 0.22], [0, -0.22]]) {
       V.set(a, b, -1).applyQuaternion(cam.quaternion).normalize();
       let d = Math.min(cave.ray(this.pos.x, this.pos.y, this.pos.z, V.x, V.y, V.z, 40, 0.02), 40);
@@ -99,13 +104,14 @@ export class Lamp {
         if (m > 0 && x * x + y * y + z * z - m * m < 2.6) d = Math.min(d, Math.max(0.8, m - 1));
       }
       t += d;
+      first = Math.min(first, d);
       n++;
       this.hit.addScaledVector(V, Math.max(d - 0.5, d * 0.6));
       e += a || b ? 0.12 : 0.52;
     }
     t /= n;
     this.hit.multiplyScalar(1 / n).add(this.pos);
-    this.reach = t;
+    this.reach = t * 0.62 + first * 0.38; // (the eye minds the brightest thing most)
     const flux = (L.intensity * 0.42 * e) / Math.PI; // what leaves the lit patch, whatever its size
     this.bounce.copy(L.color).multiply(this.tone).multiplyScalar(flux * 0.42);
     shared.uBounceP.value.lerp(this.hit, 1 - Math.exp(-dt * 12));

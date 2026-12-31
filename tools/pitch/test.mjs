@@ -32,7 +32,7 @@ test('ten rooms, each below the one before, each with its mesh', () => {
     const m = readPack(r.id);
     const T = m.head.chunks.reduce((a, k) => a + k[1], 0) / 3;
     all += T;
-    assert.ok(T > 40000 && T < 510000, `${r.id}: ${T} triangles`);
+    assert.ok(T > 40000 && T < 600000, `${r.id}: ${T} triangles`);
   }
   return `${(all / 1e6).toFixed(2)} million triangles`;
 });

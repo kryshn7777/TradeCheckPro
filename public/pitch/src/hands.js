@@ -48,7 +48,9 @@ function torch() {
   const head = new THREE.Mesh(turn([[0, -0.026], [0.012, -0.024], [0.0185, -0.014], [0.0195, 0.002], [0.0195, 0.012], [0.026, 0.02], [0.027, 0.023], [0.027, 0.034], [0.0255, 0.036], [0.0235, 0.036], [0.022, 0.03]]).rotateX(-Math.PI / 2), metal);
   head.position.set(0, 0.068, -0.024);
   const glass = new THREE.Mesh(new THREE.CircleGeometry(0.0225, 32).rotateY(Math.PI).translate(0, 0, -0.031), front(new THREE.MeshBasicMaterial({ color: new THREE.Color(26, 24.5, 22) })));
-  head.add(glass);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0245, 0.0011, 8, 40).translate(0, 0, -0.0362), front(new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 8.4, 7.4) })));
+  head.add(glass, rim);
+  g.userData.rim = rim;
   const clip = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.075, 0.0016), metal);
   clip.position.set(0.0185, 0.01, -0.004);
   clip.rotation.set(-0.26, Math.PI / 2, 0, 'XYZ');
@@ -148,7 +150,7 @@ export class Hands {
     L.act.Grip?.setEffectiveWeight(Math.max(0.001, 1 - this.kick - t));
     L.update(dt);
     R.update(dt);
-    if (this.torch) this.torch.userData.glass.visible = lamp;
+    if (this.torch) this.torch.userData.glass.visible = this.torch.userData.rim.visible = lamp;
     this.mouth?.updateWorldMatrix(true, false);
     this.mouth?.getWorldPosition(this.muzzle);
   }
