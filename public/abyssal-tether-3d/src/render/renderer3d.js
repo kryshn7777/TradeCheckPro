@@ -74,8 +74,8 @@ import { InkStyle } from './inkStyle.js'; // the stylized look: outlines, paint,
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
 
 /** What Chapter II gets on top of the look: the player found it "very dark". Shares added to the exposure and to the least fill light;
- * `deep` is what is left of the dark that grows with depth. */
-const CH2_LIGHT = Object.freeze({ exposure: 0.7, floor: 1.8, deep: 0.4 });
+ * `baked` adds to the baked light (it has no lightmaps); `deep` is what is left of the dark that grows with depth. */
+const CH2_LIGHT = Object.freeze({ exposure: 0.35, floor: 6, deep: 0.4, baked: 2.2 });
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
 function hyp(x, y, z = 0) {
@@ -888,6 +888,7 @@ export class Renderer3D {
     const cine = game && typeof game.cineDark === 'number' ? THREE.MathUtils.clamp(game.cineDark, 0, 1) : 0;
     this.lighting.setDarkness(dark * (this.look.bakedDark + (1 - this.look.bakedDark) * cine)); // the look decides how much of the depth darkness the baked light takes (lookPresets.js)
     this.lighting.setNightVision(nvK);
+    this.lighting.giGain = game && game.chapter === 2 ? 1 + CH2_LIGHT.baked * (1 - cine) : 1;
     // the tubes amplify the whole picture (a factor on the exposure: ui/comfort.js multiplies the brightness setting onto the same number)
     // (Chapter II's steam works are lit by few lamps: it gets a longer exposure, not through the goggles and not in the film)
     const ch2 = game && game.chapter === 2 ? (1 - nvK) * (1 - cine) : 0;

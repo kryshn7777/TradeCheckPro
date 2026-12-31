@@ -38,11 +38,20 @@ export const CHAPTER2_BEATS = [
   { id: 'c2-13', name: 'The Soot Throat', sub: 'The true rest.', len: 60, min: 3, theme: 'snuffed', creature: 'dormant' },
 ];
 
+// one palette per beat (THEMES[theme] with the beat's own light over it): five beats under one brown read as one long room
 const THEMES = {
   // the bible's palettes (CHAPTERS.md section 6): lit Lamphold, the Winding Floor, the snuffed town
   lit: { fog: '#2a1f16', light: '#f0b060', accent: '#ffcf80', fogNear: 7, fogFar: 95, ambient: 0.36, rim: 0.7 },
   engine: { fog: '#1b1712', light: '#d08a3c', accent: '#6fbf9a', fogNear: 6, fogFar: 80, ambient: 0.26, rim: 0.7 },
   snuffed: { fog: '#110c09', light: '#7a2e1e', accent: '#f07a30', fogNear: 4, fogFar: 45, ambient: 0.1, rim: 0.6 },
+};
+const BEAT_LIGHT = {
+  'c2-2': { fog: '#16211d', light: '#7fb3a0', accent: '#ffcf80' }, // damp doors: moss and verdigris behind the lamps
+  'c2-3': { fog: '#151b2b', light: '#7d9ad6', accent: '#ffd890' }, // the open dark under the chandeliers: night blue
+  'c2-4': { fog: '#1f2417', light: '#c2cf94', accent: '#ffe2a0' }, // the ward: a sick pale green
+  'c2-9': { fog: '#261a1f', light: '#c98a7c', accent: '#ffc070' }, // the bell's gallery: copper and old rose
+  'c2-12': { ambient: 0.16 }, // the lamps go out, the red stays
+  'c2-13': { fog: '#15121f', light: '#76689c', accent: '#f07a30' }, // the soot: ash violet
 };
 
 const SHAFT = 26; // half width of the pit (m)
@@ -127,7 +136,7 @@ export function buildChapter2() {
       yBottom,
       shaft: { minX: -SHAFT, maxX: SHAFT, minZ: -SHAFT, maxZ: SHAFT },
       checkpoint: { x: firstLedge.x, y: r2(firstLedge.y + 0.4), z: firstLedge.z, yaw: 0 },
-      theme: THEMES[b.theme],
+      theme: Object.assign({}, THEMES[b.theme], BEAT_LIGHT[b.id]),
       creature: { mode: b.creature, lethal: b.creature === 'stalk', speedMul: 1, burstRate: 0, spawnOffsetY: 200 },
       // the hints are the story writer's (data/chapter2-text.js): `at` is the fraction of the beat from its top
       hints: (CHAPTER2_TEXT.hints[sid] || []).map((h) => ({ y: r2(yTop - h.at * b.len), duration: h.duration, text: h.text, desktop: h.desktop })),
