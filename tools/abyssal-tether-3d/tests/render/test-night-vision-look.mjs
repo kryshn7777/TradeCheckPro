@@ -85,12 +85,13 @@ const spot = (aspect) => {
   const half = Math.tan((35 * Math.PI) / 180);
   const w = hud.mesh.scale.x;
   const h = (w * NV_HUD.h) / NV_HUD.w;
-  return { inW: w / 2 <= half * aspect, inH: hud.mesh.position.y - h / 2 >= -half };
+  return { inW: w / 2 <= half * aspect, inH: hud.mesh.position.y + h / 2 <= half * 0.92, top: hud.mesh.position.y - h / 2 > 0 };
 };
 t('it fits a wide screen, a square one and an upright phone', [16 / 9, 1, 0.46].every((a) => spot(a).inW && spot(a).inH));
+t('at the top of the picture, under the line of the short messages', [16 / 9, 1, 0.46].every((a) => spot(a).top));
 hud._place(true, 1);
-const deg = (Math.atan2(-hud.mesh.position.y, -hud.mesh.position.z) * 180) / Math.PI;
-t('in a headset it is a real object before the eyes: over 1 m away, 15 to 30 degrees down, facing them', hud.mesh.position.z <= -1 && deg > 15 && deg < 30 && Math.abs(hud.mesh.rotation.x + (deg * Math.PI) / 180) < 1e-6);
+const deg = (Math.atan2(hud.mesh.position.y, -hud.mesh.position.z) * 180) / Math.PI;
+t('in a headset it is a real object before the eyes: over 1 m away, 12 to 24 degrees up, facing them', hud.mesh.position.z <= -1 && deg > 12 && deg < 24 && Math.abs(hud.mesh.rotation.x - (deg * Math.PI) / 180) < 1e-6);
 t('over the health vignette, under the death fade', NV_HUD.order > 880 && NV_HUD.order < 900);
 v.dispose();
 t('disposed: the camera is clean', cam.children.length === 0);

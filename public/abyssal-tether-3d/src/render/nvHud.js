@@ -7,7 +7,7 @@
  *   .mesh, .canvas, .state  the quad, its picture and what it says ({ hp, bpm, cell, low, cellLow }: tests read this)
  *   .dispose()
  *
- * One quad in camera space, low in the view: a heart that beats at your pulse, HEALTH in percent, a ten-part bar, the heart's trace (copied
+ * One quad in camera space, at the top of the view: a heart that beats at your pulse, HEALTH in percent, a ten-part bar, the heart's trace (copied
  * from the ECG canvas the wrist screen shows, so the two never disagree) and the goggles' cell. Under the low-health line the panel turns
  * from phosphor green to red and says LOW (text and shape, never the colour alone). Redrawn at most 15 times a second and only when something
  * on it changed; nothing is allocated per frame.
@@ -20,8 +20,8 @@ export const NV_HUD = Object.freeze({
   h: 150,
   hz: 15, // redraws per second at most
   order: 884, // over the health vignette (880), under the death fade (900)
-  xr: Object.freeze({ z: -1.25, y: -0.5, w: 0.56 }), // metres before the eyes in a headset: ~22 degrees down, 25 degrees wide
-  flat: Object.freeze({ y: -0.76, h: 0.24, maxW: 0.92 }), // on a screen: centre / height in half-heights, widest share of the width
+  xr: Object.freeze({ z: -1.25, y: 0.42, w: 0.54 }), // metres before the eyes in a headset: ~18 degrees up, 23 degrees wide
+  flat: Object.freeze({ y: 0.75, tallY: 0.38, h: 0.24, maxW: 0.92 }), // on a screen: centre / height in half-heights (under the short messages; on an upright phone under the corner box), widest share of the width
 });
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const PAL = {
@@ -49,7 +49,7 @@ export class NvHud {
     this.mesh.renderOrder = NV_HUD.order;
     this.mesh.frustumCulled = false;
     this.mesh.visible = true; // until the first update: compiled with the scene
-    this.mesh.position.set(0, -0.5, -1);
+    this.mesh.position.set(0, 0.5, -1);
     camera.add(this.mesh);
     this._acc = 1;
     this._frame = -1; // the ECG frame on the panel
@@ -66,13 +66,13 @@ export class NvHud {
       const p = NV_HUD.xr;
       m.position.set(0, p.y, p.z);
       m.scale.setScalar(p.w);
-      m.rotation.x = -Math.atan2(-p.y, -p.z);
+      m.rotation.x = Math.atan2(p.y, -p.z);
       return;
     }
     const p = NV_HUD.flat;
     const half = Math.tan(((this.camera.fov || 70) * Math.PI) / 360) / (this.camera.zoom || 1); // at 1 m
     const w = Math.min((p.h * half * NV_HUD.w) / NV_HUD.h, p.maxW * 2 * half * aspect);
-    m.position.set(0, p.y * half, -1);
+    m.position.set(0, (aspect < 0.95 ? p.tallY : p.y) * half, -1);
     m.scale.setScalar(w);
     m.rotation.x = 0;
   }
