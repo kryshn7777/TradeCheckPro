@@ -65,6 +65,7 @@ import { LevelCache } from './levelCache.js'; // LOADING_OPTIMIZATION.md: the dr
 import { depthDarknessAt, foldDarkness } from '../sim/nightVision3d.js';
 import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
 import { driveRelief } from './reliefMaps.js';
+import { DepthOfField } from './depthOfField.js'; // the lens on the flat screen (DEPTH_OF_FIELD.md)
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
@@ -349,6 +350,7 @@ export class Renderer3D {
     this.droppedProps = new DroppedProps(this.scene);
     // WP-SHADOWS: the lantern's real-time shadow (cached static depth + small dynamic depth; quest 1024 / high 2048 / low off)
     this.lanternShadow = new LanternShadow(this);
+    this.dof = new DepthOfField(r);
     this.planar = new PlanarReflection(this, surfaceSwitch('planar')); // the mirror in the wet floor under the player (Chapter I)
 
     this.level = null;
@@ -964,6 +966,7 @@ export class Renderer3D {
     this.contactShadows.update(d, game, head, this);
     this.lanternShadow.update(d, game);
     this.planar.update(d, game, head, LOOK.uWet.value);
+    this.dof.update(d, game, this.lighting.tier, this.governor.level >= 2);
 
     // Pulse the glyph of an anchor the moment a tether bites.
     if (game && game.bus && game.bus !== this._bus) this._bindBus(game.bus);
@@ -1128,6 +1131,7 @@ export class Renderer3D {
 
   render() {
     const r = this.renderer;
+    if (r.getContext && r.getContext().isContextLost()) return; // lost, but its event has not arrived yet: a program compiled now would throw
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const info = r.info;
     info.reset(); // autoReset is off: one reset per frame, the lantern-shadow passes and the main render add up
@@ -1150,7 +1154,16 @@ export class Renderer3D {
         if (typeof console !== 'undefined') console.warn('[AT3D] planar reflection disabled', err);
       }
     }
-    r.render(this.scene, this.camera);
+    if (this.dof.active) {
+      try {
+        this.dof.render(this.scene, this.camera);
+      } catch (err) {
+        this.dof.gain = 0; // a failing lens never takes the frame down: straight to the canvas from here on
+        this.dof.active = false;
+        if (typeof console !== 'undefined') console.warn('[AT3D] depth of field disabled', err);
+        r.render(this.scene, this.camera);
+      }
+    } else r.render(this.scene, this.camera);
     this.stats.shadowCalls = shCalls;
     this.stats.planarCalls = this.planar.stats.calls;
     this.stats.calls = info.render.calls;
@@ -1187,6 +1200,7 @@ export class Renderer3D {
     this.contactShadows.dispose();
     this.lanternShadow.dispose();
     this.planar.dispose();
+    this.dof.dispose();
     this.droppedProps.dispose();
     this.fx.dispose();
     this.ropeView.dispose();

@@ -339,7 +339,7 @@ export function newOpeningSnapshot() {
   return {
     t: 0,
     shot: 0,
-    cam: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, fov: 70 },
+    cam: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, fov: 70, focus: 0 }, // focus: m to the shot's subject, 0 = the lens finds its own
     vr: { x: 0, y: 0, z: 0, cut: false },
     fade: 1,
     bars: 0,
@@ -478,6 +478,13 @@ function sampleDrones(t, out, cy) {
   }
 }
 
+/** How far a point is along the camera's axis (m), 0 when it is behind. */
+function depthOf(c, x, y, z) {
+  const cp = Math.cos(c.pitch);
+  const d = -(x - c.x) * Math.sin(c.yaw) * cp + (y - c.y) * Math.sin(c.pitch) - (z - c.z) * Math.cos(c.yaw) * cp;
+  return d > 0 ? d : 0;
+}
+
 /**
  * Fills `out` (newOpeningSnapshot()) with the film at t.
  * @param {number} t seconds
@@ -559,6 +566,9 @@ export function sampleOpening(t, opts, out) {
     c.yaw = Math.atan2(-tx, -tz);
     c.pitch = Math.atan2(ty, Math.hypot(tx, tz));
   }
+  // the focus puller: the lantern in its own shots, the cradle where the shot frames it (an autofocus would look through its bars)
+  const on = k0[2];
+  c.focus = !on ? 0 : on.rel ? depthOf(c, lan.x, lan.y, lan.z) : on.cra ? depthOf(c, cra.x + on.cra[0], cra.y + on.cra[1], cra.z + on.cra[2]) : 0;
 
   // ---- the headset: the head rides the cradle (vertical, <= 1 m/s), the two cuts and the move home behind black ----
   const vr = o.vr;
@@ -629,6 +639,7 @@ export function sampleOpening(t, opts, out) {
     m.x = mix(hx, tx, lunge);
     m.y = mix(hy, ty, lunge);
     m.z = mix(hz, tz, lunge);
+    if (!sh.look) c.focus = depthOf(c, m.x, m.y, m.z); // from the first glint of the eyes the lens is on it
     let fx = lan.x - m.x;
     let fy = lan.y - m.y;
     let fz = lan.z - m.z;

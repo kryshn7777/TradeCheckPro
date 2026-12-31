@@ -312,6 +312,7 @@ export const SETTINGS_DEFAULTS = {
   aimAssist: 1.0, // 0.6..1.4 scales cone + ray assist
   releaseGuide: true, // the dotted arc + ring of where a full let-go lands, while hanging on a line (render/releaseGuide.js)
   speedFov: true, // desktop only: the fov widens up to 7 degrees at speed on a rope or in a fall (render/speedFov.js; never in XR, off with reducedEffects)
+  depthOfField: 'high', // 'high' | 'soft' | 'off': the lens on the flat screen (render/depthOfField.js; never in XR, on the low tier or with reducedEffects)
   ropeCooldown: 1.5, // s a hand's rope launcher takes to recharge after a shot (0 = no cooldown); shown on the wrist screen (sim/physics3d.js TetherSystem)
   turnSpeed: 1.0, // smooth-turn rate multiplier (0.5..2)
   mouseSensitivity: 1.0, // desktop look (0.3..3)
@@ -409,6 +410,7 @@ export const UX_LIMITS = {
   touchRopeModes: ['hold', 'latch'],
   lanternHoods: ['hold', 'toggle'], // THE HOOD
   gripModes: ['hold', 'toggle'], // ASSIST PACK
+  depthOfFields: ['high', 'soft', 'off'], // render/depthOfField.js
   hitFeedbacks: ['full', 'gentle'], // HIT FEEDBACK
 };
 
@@ -467,6 +469,7 @@ export function sanitizeUxSettings(s) {
   if (L.gripModes.indexOf(s.gripMode) < 0) s.gripMode = D.gripMode;
   s.ropeLatch = s.ropeLatch === true;
   s.weapons = s.weapons !== false && s.weapons !== 'off'; // on unless switched off (SOLDIER_WEAPONS.md)
+  if (L.depthOfFields.indexOf(s.depthOfField) < 0) s.depthOfField = D.depthOfField;
   if (L.hitFeedbacks.indexOf(s.hitFeedback) < 0) s.hitFeedback = D.hitFeedback; // HIT FEEDBACK
   sanitizeTouchSettings(s);
   return s;

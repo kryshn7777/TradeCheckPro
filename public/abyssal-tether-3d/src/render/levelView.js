@@ -4594,6 +4594,7 @@ export class LevelView {
     });
     const mesh = new THREE.Mesh(buildHighlightGeometry(hand), mat);
     mesh.name = `TargetHighlight_${hand}`;
+    mesh.userData.sharp = true; // never through the lens (depthOfField.js)
     mesh.renderOrder = 60;
     mesh.frustumCulled = false;
     mesh.visible = false;
