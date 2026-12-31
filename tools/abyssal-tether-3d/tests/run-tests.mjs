@@ -77,6 +77,7 @@ const suites = [
   ['render: depth of field (blur formula, when it is on, what stays sharp, one frame on a recording renderer, the setting)', 'render/test-depth-of-field.mjs'],
   ['render: the rope braid (no seam, how much of it glows, hardware never does, the far average)', 'render/test-rope-braid.mjs'],
   ['render: the light of the haze itself (air light volumes, nine colours by direction, shader twin, off = the old fog)', 'render/test-air-light.mjs'],
+  ['render: night vision really lights the scene (gain, infrared lamp, pale tint) and shows the health panel', 'render/test-night-vision-look.mjs'],
   ['render: subsurface scattering (soft edge makes no light, thin parts from the geometry, the shader patch, the switch, who has it)', 'render/test-subsurface.mjs'],
   ['render: statues, windows and wind (fit, levels of detail, heroes.glb, one-draw packs, wind particles)', 'render/test-heroes-wind.mjs'],
   ['render: scene detail (WP-SCENE-DETAIL: kit soundness, seeded placement determinism, section mixes, vignettes, anchor clearance, tier budgets <= 3 calls / 15 k stereo triangles, view re-pack + shader patches)', 'render/test-scene-detail.mjs'],

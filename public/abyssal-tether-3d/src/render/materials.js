@@ -111,6 +111,9 @@ export const LOOK = {
   uLMTab: { value: null },
   uLMK: { value: new THREE.Vector4(0, 1, 1, 0) },
   uLMLamp: { value: new THREE.Color(1.0, 0.55, 0.22) },
+  // The goggles' infrared lamp (render/lighting.js setNightVision): x strength (0 = off), y falloff per square metre, z the least of it that a
+  // surface seen edge-on still gets. It comes from the eye, so it has no shadows and needs no light of the scene: it finds shapes in the black.
+  uNvIR: { value: new THREE.Vector4(0, 0.004, 0.3, 0) },
   uLMLan: { value: new THREE.Vector2(1.05, 0.38) }, // lantern on lightmapped surfaces: gain, extra distance falloff exponent (see LIGHTS_BEGIN_GI)
   // Surface detail (WP-GFX-QUEST-MAT): x detail-normal strength, y / z distance (m) over which it fades out.
   uDetailK: { value: new THREE.Vector4(0.9, 5, 16, 0) },
@@ -876,6 +879,7 @@ uniform vec3 uGIInv;
 uniform vec3 uGIWarm;
 uniform vec3 uGICool;
 uniform vec4 uEnvK;
+uniform vec4 uNvIR;
 uniform vec3 uLanternW;
 uniform vec4 uLanternC;
 uniform vec2 uLanternR;
@@ -1149,6 +1153,7 @@ function buildLightsBeginGI() {
 		irradiance *= mix( 1.0, atGv.a, uGIK.y );
 		iblIrradiance += atBounce;
 	}
+	if ( uNvIR.x > 0.0 ) irradiance += uNvIR.x * ( uNvIR.z + ( 1.0 - uNvIR.z ) * saturate( dot( geometryNormal, geometryViewDir ) ) ) / ( 1.0 + uNvIR.y * dot( vViewPosition, vViewPosition ) );
 #endif
 ` + mTail,
   );

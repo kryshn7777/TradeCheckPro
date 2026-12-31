@@ -5571,6 +5571,8 @@ export class Game3D {
           reduced: !!(this.settings && this.settings.reducedEffects),
           xr: !!this.xrActive,
           aspect: cv && cv.clientHeight > 0 ? cv.clientWidth / cv.clientHeight : 1,
+          health: this.health,
+          fx: this.healthFx,
         });
       } catch (err) {
         this._fault('nightVisionView', err);

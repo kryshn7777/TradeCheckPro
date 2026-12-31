@@ -58,6 +58,7 @@ import { DroppedProps } from './droppedProps.js';
 import { LanternShadow } from './lanternShadow.js';
 import { PlanarReflection } from './planarReflection.js';
 import { creatureLightPlan } from './auxShadowLogic.js';
+import { NV_LOOK, nvGain } from './nightVisionLook.js';
 import { LOOK_TIERS, filmTerms, perSection, resolveLook } from './lookPresets.js';
 import { maxPixelRatio } from '../platform/deviceProfile.js';
 import { HeroView } from './heroView.js';
@@ -87,7 +88,9 @@ const KEY_SCALE = 6.8; // theme.ambient → shaft key light intensity (tops read
 const FOG_GAIN = 1.3; // section fog colours are lifted a little: haze reads as faint light, not black
 const FOG_THICKNESS = 2; // the haze is twice as thick: the distance fog closes in at half the range (the volumetric fog doubles in atmosphere.js)
 const FOG_WARM_DESAT = 0.65; // how much of a warm fog's colour is drawn out (0 = none): S5 / S8 read as an orange wash at full saturation
-const NV_FOG = new THREE.Color(0.014, 0.095, 0.035); // the haze through the night vision goggles (render/nightVisionView.js tints the picture)
+const NV_FOG = new THREE.Color(0.1, 0.13, 0.1); // the haze through the night vision goggles (render/nightVisionView.js tints the picture)
+const NV_WHITE = new THREE.Color(1, 1, 1);
+const NV_GROUND = new THREE.Color(0.34, 0.34, 0.34);
 const FOG_LUM_FLOOR = 0.013; // minimum linear luminance of the haze (≈ sRGB 30/255) so no section is pure black
 const LANTERN_CANDELA = 6.5;
 const LANTERN_RANGE = 30;
@@ -385,6 +388,7 @@ export class Renderer3D {
     };
     this._themeInit = false;
     this._dark = 0;
+    this.nvGain = 1; // the night vision goggles' factor in renderer.toneMappingExposure right now (nightVisionLook.js)
     this.depthF = 0; // the fractional section index at the head (sim/nightVision3d.js: the depth darkness and the lantern's fade read it)
     this.deepDark = 1; // 0..1 scale of the darkness the depth adds (Settings; ?deepdark=)
     this._fogInfo = { color: this.scene.fog.color, light: this._theme.light };
@@ -863,6 +867,12 @@ export class Renderer3D {
     const cine = game && typeof game.cineDark === 'number' ? THREE.MathUtils.clamp(game.cineDark, 0, 1) : 0;
     this.lighting.setDarkness(dark * (this.look.bakedDark + (1 - this.look.bakedDark) * cine)); // the look decides how much of the depth darkness the baked light takes (lookPresets.js)
     this.lighting.setNightVision(nvK);
+    // the tubes amplify the whole picture (a factor on the exposure: ui/comfort.js multiplies the brightness setting onto the same number)
+    const gain = nvGain(nvK, this._dark);
+    if (Math.abs(gain - this.nvGain) > 1e-3 || (gain === 1 && this.nvGain !== 1)) {
+      this.renderer.toneMappingExposure *= gain / this.nvGain;
+      this.nvGain = gain;
+    }
     if (dark > 0.001) {
       tgt.ambient *= 1 - 0.95 * dark; // hemisphere + key + everything that reads the theme's ambient
       tgt.fog.multiplyScalar(1 - 0.85 * dark);
@@ -908,6 +918,7 @@ export class Renderer3D {
     const farD = Math.max(8, (th.fogFar * (1 - tk * 0.18) * (1 - 0.22 * vistaK)) / FOG_THICKNESS);
     const nearCull = Math.max(2, (th.fogNear * (1 - tk * 0.3)) / FOG_THICKNESS); // the section's own near: what the geometry cull is measured from
     fog.near = Math.max(nearCull, farD * FOG_START_FRAC);
+    if (nvK > 0.001) fog.near += (farD - fog.near) * NV_LOOK.haze * nvK;
     fog.far = Math.max(fog.near + 4, farD);
     this.scene.background.copy(fog.color);
     if (this.sky) this.sky.position.copy(head);
@@ -923,11 +934,17 @@ export class Renderer3D {
     this.lighting.air.tint(this.hemi);
     // the look scales the fill, but never below its per-section floor (the dark is a design element, never a void: lookPresets.js floor)
     const floorK = perSection(this.look.floor, this.depthF) * (LOOK_TIERS[this.lighting.tier] || LOOK_TIERS.quest).floor * (1 - 0.9 * cine);
-    this.hemi.intensity = Math.max(floorK, Math.max(0, th.ambient) * AMBIENT_SCALE * this.look.ambient) * this.tune.ambient * (1 - tk * 0.25) * (1 + 2.0 * nvK);
+    this.hemi.intensity = Math.max(floorK, Math.max(0, th.ambient) * AMBIENT_SCALE * this.look.ambient) * this.tune.ambient * (1 - tk * 0.25);
+    if (nvK > 0.001) {
+      // through the goggles the things without baked light (creatures, hands, props) are lit from all sides, in no colour of their own
+      this.hemi.intensity = Math.max(this.hemi.intensity * (1 + 2 * nvK), NV_LOOK.hemi * nvK);
+      this.hemi.color.lerp(NV_WHITE, 0.85 * nvK);
+      this.hemi.groundColor.lerp(NV_GROUND, 0.85 * nvK);
+    }
     // Key from above: the theme light, desaturated a little (a pale shaft of the
     // surface's daylight), weaker with the threat.
     this.key.color.setRGB(grey, grey, grey).lerp(_tmpC, 0.55);
-    this.key.intensity = Math.max(0, th.ambient) * this.keyScale * this.look.key * this.tune.key * (1 - tk * 0.35) * (1 + 1.3 * nvK);
+    this.key.intensity = Math.max(0, th.ambient) * this.keyScale * this.look.key * this.tune.key * (1 - tk * 0.35) * (1 + NV_LOOK.key * nvK);
 
     // Shared look of every lit surface: wet stone, and the haze reflected at grazing angles.
     LOOK.uTime.value = this.time;
@@ -1060,6 +1077,15 @@ export class Renderer3D {
     const film = filmTerms(lk, this.lighting.tier, !!this.renderer.xr.isPresenting, !!(this.settings && this.settings.reducedEffects), this._film);
     LOOK.uGradeK.value.set(1.1 + 0.06 * tk + lk.contrast, 0.94 - 0.1 * tk + lk.sat, lk.depthDesat, film.toe);
     LOOK.uFilmK.value.set(film.grain, film.vignette, lk.split, (this.time || 0) % 100);
+    const nvK = this.lighting.nv;
+    if (nvK > 0.001) {
+      // the goggles' picture is not the film's: no crushed blacks, no dark corners, no split toning, a flatter contrast
+      const g = 1 - NV_LOOK.grade * nvK;
+      const G = LOOK.uGradeK.value;
+      const F = LOOK.uFilmK.value;
+      G.set(1 + (G.x - 1) * g, G.y * (1 - 0.6 * nvK), G.z * g, G.w * g);
+      F.set(F.x * g, F.y * g, F.z * g, F.w);
+    }
     LOOK.uSplitLo.value.setRGB(lk.splitLo[0], lk.splitLo[1], lk.splitLo[2]);
     LOOK.uSplitHi.value.setRGB(lk.splitHi[0], lk.splitHi[1], lk.splitHi[2]);
     // LCD black point: a Quest 3 panel never reaches OLED black, so crushed pits read as a hole in the picture, not as depth. The

@@ -11,7 +11,7 @@ The diver's kit is the Perennial's: tether guns, a bag, a wrist display, a radio
 | | |
 |---|---|
 | Toggle | Desktop **N** · VR **tap Y** (a hold still recentres) · touch **NV** button |
-| Look | One grey-green picture, phosphor grain, a soft tube rim (softer and never closing past ~35 % light in a headset), a warm-up bloom, a five-segment cell gauge under the picture |
+| Look | A bright, pale green picture in which the unlit stone is visible, light phosphor grain, a soft tube rim, a warm-up bloom, and a panel with your health, pulse and the goggles' cell |
 | Cost | A cell: about **2 minutes** of use, trickling back in about **3 minutes** while the goggles are off. Below 20 % the picture stutters (bounded, dips to ~55 %, never a strobe) and a toast warns. At zero they drop and refuse to start until 12 % is back |
 | Sound | A thin electronic whine climbing as the tubes warm up, a quicker one down; captioned as `[Goggles whine up/down]` |
 | Hint | The first time the depth darkness passes 0.18 (between the third and fourth section) a toast says how to switch them on |
@@ -34,15 +34,26 @@ The renderer reads the section blend by height, so the darkness eases in across 
 
 ## How the picture is made (no post-processing pass)
 
-1. **The scene is lifted** (cheap uniforms, no shader recompile): while the tubes warm up (`nv.k` 0..1) the darkness comes off (`dark *= 1 - 0.92 k`), the ambient and key rise (x3 and x2.3), the baked-light exposure (+80 %) and floor (+0.03) rise, the haze goes pale green.
-2. **A multiply triangle** keeps almost only the green channel through a rounded tube mask. **An additive triangle** adds the phosphor floor, grain, warm-up bloom, a slow scan band and the cell gauge. Both are camera-child clip-space triangles (zero parallax in stereo), no depth test, `renderOrder` 860 / 861, below the red health vignette (880) so a hit still shows over the green.
-3. Both programs are compiled at load (the meshes exist visible at construction, like the health vignette), so the first toggle never hitches on Quest.
+> "Night light does not work apart from adding a green layer. I need the scene to get bright as well along with player health status displayed."
 
-**Cost:** +2 draw calls and two full-view fragment passes of trivial shaders, only while the goggles are on or spooling; 0 otherwise. Reduced effects: no grain animation, no bloom, no band.
+That was true: the tint kept only the green channel of a picture that was nearly black, so most of its light was thrown away again. Since then:
+
+1. **The scene is really lit.** While the tubes warm up (`nv.k` 0..1; every number in `render/nightVisionLook.js`):
+   - **an infrared lamp in the goggles**: light from the eye on every surface, whatever the lamps of the scene do (`materials.js` `uNvIR`: a few operations per fragment, one uniform, no shadow). A wall in a black hall appears because you look at it;
+   - **gain**: the exposure of the whole picture x1.7, up to x2.6 in the darkest places (the tubes turn themselves up);
+   - the darkness comes off (`dark *= 1 - 0.92 k`), the baked light x2.6 with a floor, the hemisphere has a minimum (creatures, hands and props), the haze starts farther out;
+   - the film look comes off too: no crushed blacks, no dark corners.
+2. **A pale phosphor tint** (0.40, 1, 0.52) instead of a pure green: 85 % of a grey picture's light passes. The tube rim only frames the picture (the corners keep 35 % on a monitor, 60 % in a headset). The grain is a third of what it was.
+3. **The health panel** (`render/nvHud.js`): HEALTH in percent, a ten-part bar, the pulse with a beating heart, the heart's trace (the same canvas as the wrist screen) and the goggles' cell. Green, yellow under 60 %, red with the words HEALTH LOW under the low line. A real quad 1.25 m before the eyes, 22 degrees down, so both eyes of a headset agree on where it is (the old cell gauge was a clip-space picture, which two lenses show in two places). At most 15 redraws a second, only when something changed.
+4. All programs are compiled at load (the meshes exist visible at construction), so the first toggle never hitches on Quest.
+
+Mean brightness of the same views, goggles off / the old goggles / now (0..255): section 2 29 / 71 / 100, section 4 15 / 61 / 88, section 6 19 / 62 / 88, section 8 45 / 79 / 107. Most of the old number was the grain's green veil, not the room.
+
+**Cost:** +3 draw calls and two full-view fragment passes of trivial shaders, only while the goggles are on or spooling; 0 otherwise. Reduced effects: no grain animation, no bloom, no band, no beating heart.
 
 ## Files
 
-`sim/nightVision3d.js` (state, cell, depth tables) · `render/nightVisionView.js` (the picture) · `render/renderer3d.js` (depth + goggle lift, `depthF`) · `render/lighting.js` (`setNightVision`) · `game.js` (`_updateNightVision`, lantern fade in `_updateLantern`, views, toasts) · `input/` (`nvPressed`: N, Y tap, touch NV) · `audio/audio3d.js` + `ui/captions.js` (the whine) · `ui/ui3d.js` (controls pages) · test `tests/bag/nightvision.mjs`.
+`sim/nightVision3d.js` (state, cell, depth tables) · `render/nightVisionLook.js` (every brightness number) · `render/nightVisionView.js` (the picture) · `render/nvHud.js` (the health panel) · `render/renderer3d.js` (depth + goggle lift, `depthF`) · `render/lighting.js` (`setNightVision`) · `game.js` (`_updateNightVision`, lantern fade in `_updateLantern`, views, toasts) · `input/` (`nvPressed`: N, Y tap, touch NV) · `audio/audio3d.js` + `ui/captions.js` (the whine) · `ui/ui3d.js` (controls pages) · tests `tests/bag/nightvision.mjs`, `tests/render/test-night-vision-look.mjs`.
 
 ## Not done / honest limits
 

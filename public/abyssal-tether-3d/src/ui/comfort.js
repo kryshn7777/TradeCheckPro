@@ -185,11 +185,12 @@ export function applyDisplay(game, st, live) {
   }
   const gl = r.renderer;
   if (gl && typeof gl.toneMappingExposure === 'number') {
-    if (!(st.baseExposure > 0)) st.baseExposure = gl.toneMappingExposure / (st.expMul || 1);
+    const nv = r.nvGain > 0 ? r.nvGain : 1; // the night vision goggles' share of it (renderer3d.js), whatever it is right now
+    if (!(st.baseExposure > 0)) st.baseExposure = gl.toneMappingExposure / (st.expMul || 1) / nv;
     const mul = exposureMul(s.brightness);
     if (mul !== st.expMul) {
       st.expMul = mul;
-      gl.toneMappingExposure = st.baseExposure * mul;
+      gl.toneMappingExposure = st.baseExposure * mul * nv;
       out.exposure = true;
     }
   }

@@ -38,6 +38,7 @@ import { LOOK } from './materials.js';
 import { EnvProbe, DEFAULT_ENV_SPEC } from './envProbe.js';
 import { GI_HEADER_BYTES, levelGiHash, readHeader, undelta } from './giFormat.js';
 import { AirLight } from './airLight.js';
+import { NV_LOOK } from './nightVisionLook.js';
 import { LM_INDEX_NAME, buildChartTable, levelLmHash, lmUndelta, readLmHeader, LM_HEADER_BYTES } from './lightmapFormat.js';
 import { RenderGovernor } from './renderGovernor.js';
 import { defaultTier } from '../platform/deviceProfile.js';
@@ -478,7 +479,10 @@ export class Lighting {
     this._applyUniforms(false);
   }
 
-  /** 0..1: the night vision goggles' power-up. Lifts the baked light (exposure and the ambient floor) on top of the darkness coming off. */
+  /**
+   * 0..1: the night vision goggles' power-up. On top of the darkness coming off, the baked light and its floor rise and the goggles' own
+   * infrared lamp comes on (materials.js uNvIR): light from the eye, so a room without a single lamp still has its shapes.
+   */
   setNightVision(k) {
     const v = Math.max(0, Math.min(1, +k || 0));
     if (Math.abs(v - this.nv) < 0.002) return;
@@ -506,8 +510,9 @@ export class Lighting {
     LOOK.uEnvK.value.w = probeOk && this.tier === 'high' ? 1 : 0;
     LOOK.uGIK.value.x = e.gi && LOOK.uGI.value ? 1 : 0;
     LOOK.uLMK.value.x = e.lm && LOOK.uLM.value ? 1 : 0;
-    LOOK.uLMK.value.y = this.lmTune.exposure * (1 - 0.85 * this.dark) * (1 + 0.8 * this.nv);
-    LOOK.uLMK.value.w = this.lmTune.floor * (1 - 0.95 * this.dark) + 0.03 * this.nv;
+    LOOK.uLMK.value.y = this.lmTune.exposure * (1 - 0.85 * this.dark) * (1 + NV_LOOK.baked * this.nv);
+    LOOK.uLMK.value.w = this.lmTune.floor * (1 - 0.95 * this.dark) + NV_LOOK.floor * this.nv;
+    LOOK.uNvIR.value.set(NV_LOOK.ir * this.nv, NV_LOOK.irFall, NV_LOOK.irEdge, 0);
     LOOK.uLMLan.value.set(this.lmTune.lanternGain, this.lmTune.lanternFalloff);
     LOOK.uLanternC.value.w = e.coat * 0.9;
     if (this.r3d.levelView && typeof this.r3d.levelView.setDetailScale === 'function') this.r3d.levelView.setDetailScale(e.detail, force);
