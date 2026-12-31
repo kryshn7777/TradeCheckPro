@@ -99,18 +99,18 @@ class Stage:
             print(f"  note: {lid}: the recogniser heard {t['heard']!r}", file=sys.stderr)
         return t
 
-    def render(self, lid, speaker, line, raw):
-        """The take of one line -> a float wav (24 kHz mono), its distance filters applied."""
-        import soundfile as sf
-        t = self.take(lid, speaker, line)
+    def engine(self):
         if self.eng is None:
             self.eng = performer.Engine('full')
-        text, controls, spans = performer.compose(self.perf, speaker, line, t['tight'])
-        sf.write(raw + '.dry.wav', self.eng.say(text, self.perf['cast'][speaker]['voice'], controls, spans, t['seed']), SR, subtype='FLOAT')
+        return self.eng
+
+    def render(self, lid, speaker, line, raw):
+        """The take of one line -> a float wav (24 kHz mono), its distance filters applied."""
+        t = self.take(lid, speaker, line)
+        dry = performer.take_wav(lid, t, self.perf, speaker, line, self.engine)  # (44.1 kHz, the engine's own rate)
         fx = list(self.perf['cast'][speaker].get('fx', [])) + list(line.get('fx', []))
         chain = [FX[k] for k in FX if k in fx] or ['anull']
-        run(['ffmpeg', '-v', 'error', '-y', '-i', raw + '.dry.wav', '-af', ','.join(chain), '-ac', '1', '-ar', str(SR), '-c:a', 'pcm_f32le', raw])
-        os.remove(raw + '.dry.wav')
+        run(['ffmpeg', '-v', 'error', '-y', '-i', dry, '-af', ','.join(chain), '-ac', '1', '-ar', str(SR), '-c:a', 'pcm_f32le', raw])
         return t
 
     def close(self):

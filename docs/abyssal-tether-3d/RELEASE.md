@@ -658,7 +658,7 @@ What only you can do, in order:
 9. **Paid unlock (later)**: create SKU `abyssal_tether_full_game`, Data Use Checkup IAP grant, private repo, only when
    Chapters II-V exist (18.1 items 6, 11, 12).
 10. **Radio voices: AI placeholders today; disclose them, then replace them with actors.** The 50 spoken radio lines ship as
-    AI text-to-speech clips (Kokoro-82M, Apache-2.0; `public/abyssal-tether-3d/assets/audio/voice/`, 0.4 MB, lazy tier), built
+    AI text-to-speech clips (ZONOS3-Mini, Apache-2.0; `public/abyssal-tether-3d/assets/audio/voice/`, under 2.5 MB, lazy tier), built
     by `tools/abyssal-tether-3d/build_voices.py`. No human actor has been cast or recorded. While any AI clip ships:
     (a) keep the About credits line (it says so, in the page and in the VR panel); (b) keep the AI-voice sentence in the store
     listing's long description (`store/LISTING.md`) and answer the Dashboard's AI-generated-content question (if your

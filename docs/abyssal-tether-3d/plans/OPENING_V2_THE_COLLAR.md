@@ -6,7 +6,7 @@
 > something, but our user, he just does something unexpected and he falls a lot deeper than he's supposed to go."*
 
 This replaces shots 1-4 of [OPENING_CINEMATIC.md](OPENING_CINEMATIC.md) (the lantern alone on a chain) and re-aims shots 5-9. Everything
-that file says about the engine (a pure timeline applied to the live scene, a deterministic cue sheet, Kokoro voices, the MP4 by-product),
+that file says about the engine (a pure timeline applied to the live scene, a deterministic cue sheet, the game's own cast, the MP4 by-product),
 the skip, the settings, the hand-off and the polish pass's lens / rays / dust channels still holds. This file is the plan; the code follows
 it exactly.
 
@@ -166,7 +166,7 @@ close as before.
 
 ## 6. Voice: the full script
 
-### 6.1 The film (Kokoro, `voice/build_opening_vo.py`, `assets/audio/opening/<id>.ogg`, Opus mono 24 kHz, -23 LUFS; precache core)
+### 6.1 The film (ZONOS3-Mini, `voice/build_opening_vo.py`, `assets/audio/opening/<id>.ogg`, Opus mono 24 kHz, -23 LUFS; precache core)
 
 | Id | At | Slot | Who | Line | Direction |
 |---|---|---|---|---|---|

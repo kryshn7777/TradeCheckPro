@@ -2034,7 +2034,7 @@ export class UI3D {
   _buildAbout() {
     const d = this.dom;
     d.aboutCredits.textContent =
-      'Created by the Lantern team. The world, the creature and the score are original; most sounds are synthesised live, the Mason’s voice is built from recordings of people and animals (CC0, from Freesound: RutgerMuller, Voices_Of_Marz, MickBoere, cylon8472, waxsocks, inseedee). The stone is scanned from real walls and floors (Poly Haven, CC0). The radio voices are AI-generated placeholders (Kokoro-82M text-to-speech, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
+      'Created by the Lantern team. The world, the creature and the score are original; most sounds are synthesised live, the Mason’s voice is built from recordings of people and animals (CC0, from Freesound: RutgerMuller, Voices_Of_Marz, MickBoere, cylon8472, waxsocks, inseedee). The stone is scanned from real walls and floors (Poly Haven, CC0). The radio voices are AI-generated placeholders (ZONOS3-Mini text-to-speech by Zyphra, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
   }
 
   _versionLine() {
@@ -4470,7 +4470,7 @@ export class UI3D {
     row(410, 'PRIVACY', this._privacyUrl());
     row(458, 'SUPPORT', this._supportUrl());
     txt(ctx, 'No account. Nothing about you leaves this headset.', 44, 514, val, COL.ink2, 'left', 0);
-    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live, the Mason from CC0 recordings. Stone scans: Poly Haven. Radio voices: AI placeholders (Kokoro TTS), not actors. three.js (MIT), Blender.';
+    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live, the Mason from CC0 recordings. Stone scans: Poly Haven. Radio voices: AI placeholders (ZONOS3-Mini), not actors. three.js (MIT), Blender.';
     wrapLines(ctx, credits, CW - 88, `400 28px ${F_UI}`)
       .slice(0, 3)
       .forEach((ln, i) => txt(ctx, ln, 44, 568 + i * 36, `400 28px ${F_UI}`, COL.ink3, 'left', 0));

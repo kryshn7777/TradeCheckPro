@@ -79,12 +79,12 @@ def flat_spans(spans):
 
 
 def compose(perf, speaker, line, tight=0):
-    """(text, controls, control_spans, condition) of one line. tight 0..3: how hard it is pressed to fit its slot (pauses first, then pace)."""
+    """(text, controls, control_spans) of one line. tight 0..4: how hard it is pressed to fit its slot (pauses first, then pace)."""
     cast = perf['cast'][speaker]
     mood = perf['moods'].get(line.get('mood', 'plain'))
     if mood is None:
         die(f"unknown mood {line.get('mood')!r}")
-    scale = (1.0, 0.7, 0.4, 0.0)[tight]
+    scale = (1.0, 0.7, 0.4, 0.0, 0.0)[tight]
     text = ''
     spans = []
     for it in line['take']:
@@ -110,7 +110,7 @@ def compose(perf, speaker, line, tight=0):
         if pace:
             spans.append({'start': a, 'end': len(text), 'controls': pace})
     controls = merge(cast.get('controls'), mood, line.get('controls'))
-    pace = (line.get('speed', 1) - 1) * 14 + (0, 0, 0.8, 2.0)[tight]
+    pace = (line.get('speed', 1) - 1) * 14 + (0, 0, 0.8, 2.0, 3.2)[tight]
     if abs(pace) > 0.1:
         controls = merge(controls, {'delivery.tempo': round(max(-3.0, min(3.0, pace)), 2)})
     return text, controls, flat_spans(spans)
@@ -191,7 +191,8 @@ SAME = {'millimeter': 'millimetre', 'meters': 'metres', 'meter': 'metre', 'dessa
         # words that only a spelling tells apart
         'saul': 'soll', 'sol': 'soll', 'sole': 'soll', 'soul': 'soll', 'soles': 'soll', 'saulle': 'soll', 'ren': 'wren', 'rin': 'wren', 'elijah': 'elias', 'alias': 'elias', 'ilias': 'elias', 'tomas': 'tomash', 'thomas': 'tomash', 'tomasz': 'tomash', 'tamash': 'tomash', 'odesa': 'odessa', 'dr': 'doctor', 'mr': 'mister', 'tic': 'tick', 'tik': 'tick',
         'write': 'right', 'red': 'read', 'reds': 'reads', 'too': 'to', 'two': 'to', 'hall': 'haul', 'wait': 'weight', 'their': 'there', "they're": 'there', 'knot': 'not', 'hole': 'whole', 'four': 'for', 'your': "you're",
-        'hear': 'here', 'stares': 'stairs', 'knew': 'new', 'one': 'won', 'by': 'buy', 'bye': 'buy', 'ringpoints': 'ring points', 'hm': '', 'ah': '', 'uh': '', 'oh': '', 'grate': 'great'}
+        'hear': 'here', 'stares': 'stairs', 'knew': 'new', 'one': 'won', 'by': 'buy', 'bye': 'buy', 'ringpoints': 'ring points', 'hm': '', 'ah': '', 'uh': '', 'oh': '', 'grate': 'great',
+        'paul': 'pawl', 'paw': 'pawl', 'wix': 'wicks', 'route': 'root', 'wrights': 'rights', 'writes': 'rights', 'sync': 'sink'}
 
 
 def num_words(n):
@@ -213,7 +214,8 @@ def norm_words(s):
     s = re.sub(r'\d+', lambda m: ' ' + num_words(int(m[0])) + ' ', s.replace(',', ' '))
     out = []
     for w in re.sub(r"[^a-z' ]", ' ', s).split():
-        out += SAME.get(w.strip("'"), w.strip("'")).split()
+        w = SAME.get(w.strip("'"), w.strip("'"))
+        out += w.replace("'", '').split()  # (signal's and signals sound the same)
     return out
 
 
@@ -338,7 +340,8 @@ def take_key(perf, speaker, line, tight):
 
 def spoken(line):
     """The words of a take, without marks (false starts included: they are heard)."""
-    return ' '.join((it.replace('*', '') if isinstance(it, str) else it.get('t', '').replace('*', '')) for it in line['take'] if isinstance(it, str) or (isinstance(it, dict) and 't' in it))
+    said = [it if isinstance(it, str) else it.get('t') or it.get('cut') for it in line['take'] if isinstance(it, (str, dict))]
+    return ' '.join(s.replace('*', '').replace('\u2014', ' ') for s in said if s)
 
 
 def all_lines():
@@ -355,7 +358,7 @@ def all_lines():
     return perf, out
 
 
-def audition(ids, n, minutes, part=(0, 1)):
+def audition(ids, n, minutes, part=(0, 1), first=1):
     perf, lines = all_lines()
     takes = load_takes()
     eng = Engine('small')
@@ -376,7 +379,11 @@ def audition(ids, n, minutes, part=(0, 1)):
             best = None
             tight = 0
             tried = 0
-            seed = 1
+            seed = first
+            if first > 1 and old and old['key'] == take_key(perf, sp, line, old['tight']):  # more seeds: the take it has stays unless one beats it
+                best = dict(old, err=word_errors(want, old['heard']))
+                best['score'] = score(best, max_s, cast.get('f0'), cast.get('spread', 2.5) + perf['spread'].get(line.get('mood', 'plain'), 0))
+                tight = old['tight']
             while tried < n * 2:
                 text, controls, spans = compose(perf, sp, line, tight)
                 try:
@@ -393,7 +400,7 @@ def audition(ids, n, minutes, part=(0, 1)):
                 seed += 1
                 if best is None or m['score'] < best['score']:
                     best = m
-                if m['d'] + 0.1 > max_s and tight < 3 and best['d'] + 0.1 > max_s:
+                if m['d'] + 0.1 > max_s and tight < 4 and best['d'] + 0.1 > max_s:
                     tight += 1  # does not fit: shorter pauses, then a quicker pace
                     continue
                 if tried >= n and (best['err'] == 0 or tried >= n * 2):
@@ -410,6 +417,41 @@ def audition(ids, n, minutes, part=(0, 1)):
         eng.close()
     left = sum(1 for i in lines if i not in takes['takes'])
     print(f'audition: {done} lines in {(time.time() - t0) / 60:.1f} min, {left} without a take')
+
+
+def take_wav(lid, t, perf, speaker, line, engine):
+    """The file of a chosen take with the full decoder (kept in the engine's folder: a rebuild renders only what changed). engine(): the Engine."""
+    import soundfile as sf
+    d = os.path.join(CACHE, 'takes')
+    path = os.path.join(d, f"{lid}-{t['key']}-{t['seed']}.wav")
+    if not os.path.exists(path):
+        os.makedirs(d, exist_ok=True)
+        text, controls, spans = compose(perf, speaker, line, t['tight'])
+        x = engine().say(text, perf['cast'][speaker]['voice'], controls, spans, t['seed'])
+        sf.write(path + '.part', x, SR, subtype='FLOAT', format='WAV')
+        os.replace(path + '.part', path)
+    return path
+
+
+def render(part=(0, 1)):
+    perf, lines = all_lines()
+    takes = load_takes()['takes']
+    eng = []
+
+    def engine():
+        if not eng:
+            eng.append(Engine('full'))
+        return eng[0]
+
+    try:
+        for k, (lid, (sp, line, _m)) in enumerate(lines.items()):
+            t = takes.get(lid)
+            if k % part[1] == part[0] and t and t['key'] == take_key(perf, sp, line, t['tight']):
+                take_wav(lid, t, perf, sp, line, engine)
+                print(lid, flush=True)
+    finally:
+        if eng:
+            eng[0].close()
 
 
 def fetch():
@@ -458,12 +500,16 @@ def main():
     ap.add_argument('--only', help='comma-separated line ids (auditioned again)')
     ap.add_argument('--minutes', type=float, default=0, help='stop after this many minutes (the rest: next run)')
     ap.add_argument('--part', default='0/1', help='k/n: only every n-th line, from k (several at once, each with its own AT3D_ZONOS_PORT)')
+    ap.add_argument('--first', type=int, default=1, help='the first seed to try (above 1: the take a line already has stays unless a new one is better)')
+    ap.add_argument('--render', action='store_true', help='render the chosen takes with the full decoder (with --part: several at once), for build_voices.py')
     ap.add_argument('--table', action='store_true')
     a = ap.parse_args()
     if a.fetch:
         fetch()
     if a.audition:
-        audition(set(a.only.split(',')) if a.only else None, a.audition, a.minutes, tuple(int(v) for v in a.part.split('/')))
+        audition(set(a.only.split(',')) if a.only else None, a.audition, a.minutes, tuple(int(v) for v in a.part.split('/')), a.first)
+    if a.render:
+        render(tuple(int(v) for v in a.part.split('/')))
     if a.table:
         for k, v in sorted(load_takes()['takes'].items()):
             print(k, v)

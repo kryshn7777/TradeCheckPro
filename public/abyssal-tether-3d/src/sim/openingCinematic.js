@@ -281,7 +281,7 @@ export const CUES = Object.freeze([
 ]);
 
 /**
- * The narration (Kokoro clips in assets/audio/opening/<id>.ogg): the start time and the slot it must fit (its caption's span).
+ * The narration (clips in assets/audio/opening/<id>.ogg, tools/abyssal-tether-3d/voice/build_opening_vo.py): the start time and the slot it must fit (its caption's span).
  * fx 'radio': the team on the uplink (the console speaker's colour); 'close': the record, dry.
  */
 export const VO = Object.freeze([
