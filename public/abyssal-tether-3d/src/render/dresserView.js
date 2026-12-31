@@ -30,6 +30,7 @@
  */
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
+import { REL, attachRelief } from './reliefMaps.js';
 
 export const DRESSER_URL = new URL('../../assets/models/dresser.glb', import.meta.url).href;
 /** The GLB's LOD switches per quality tier: [LOD0 -> LOD1, LOD1 -> LOD2] (m, camera to its chest). v3 (the owner: "so low poly when seen from a bit of
@@ -1052,6 +1053,61 @@ export function makeDresserUniforms() {
   };
 }
 
+/** What a vertex is made of: the glazed mask, the forged arms (rigid on the arm bones 6..11), the leather apron in front, wool. */
+const DR_LAYER = `( aChalk > 0.5 ? -1.0 : aFx.y > 0.2 ? ${REL.CERAMIC}.0 : skinWeight.x > 0.9 && skinIndex.x > 5.5 && skinIndex.x < 11.5 ? ${REL.IRON}.0 : position.z > 0.13 && abs( position.x ) < 0.19 && position.y > 0.8 && position.y < 2.15 ? ${REL.LEATHER}.0 : ${REL.CLOTH}.0 )`;
+
+/**
+ * THE BLOOD (v2; painted in the bind pose, so it stays where it dried while he moves): it runs from the slits and the sewn mouth down the
+ * pale mask, over the mantle under the chin, down the apron, and the hem and the chisels have stood in it. Wet where it is thick.
+ */
+const BLOOD_DECL = `
+varying vec3 vDrB;
+float drHash( vec3 p ) {
+  p = fract( p * 0.3183099 + vec3( 0.71, 0.113, 0.419 ) );
+  p *= 17.0;
+  return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) );
+}
+float drNoise( vec3 x ) {
+  vec3 i = floor( x ), f = fract( x );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( mix( drHash( i ), drHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( drHash( i + vec3( 0, 1, 0 ) ), drHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+    mix( mix( drHash( i + vec3( 0, 0, 1 ) ), drHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( drHash( i + vec3( 0, 1, 1 ) ), drHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}
+// one run: d = where it starts (x, y from the mask's centre), how far it got, its width
+float drRun( vec2 p, vec4 d ) {
+  float t = ( d.y - p.y ) / d.z;
+  if ( t < 0.0 || t > 1.0 ) return 0.0;
+  float w = d.w * ( mix( 1.0, 0.5, t ) + 0.7 * smoothstep( 0.9, 0.97, t ) ) * ( 0.85 + 0.3 * sin( p.y * 95.0 + d.x * 400.0 ) );
+  float x = abs( p.x - d.x - 0.0035 * sin( p.y * 41.0 + d.x * 210.0 ) );
+  return smoothstep( w, w * 0.55, x ) * smoothstep( 1.0, 0.985, t );
+}
+const vec4 DR_RUNS[ 11 ] = vec4[ 11 ]( vec4( 0.036, 0.028, 0.1, 0.0045 ), vec4( 0.05, 0.026, 0.235, 0.0055 ), vec4( 0.066, 0.02, 0.14, 0.0035 ), vec4( -0.034, 0.032, 0.17, 0.0045 ), vec4( -0.05, 0.03, 0.09, 0.004 ),
+  vec4( -0.064, 0.024, 0.2, 0.005 ), vec4( 0.01, -0.113, 0.1, 0.006 ), vec4( -0.018, -0.114, 0.075, 0.005 ), vec4( 0.036, -0.122, 0.08, 0.0045 ), vec4( -0.04, -0.118, 0.09, 0.004 ), vec4( -0.003, 0.13, 0.1, 0.004 ) );
+`;
+const BLOOD_BODY = `
+  if ( vDrCh < 0.5 ) {
+    float drB = 0.0; // how thick
+    float drN = 0.62 * drNoise( vDrB * vec3( 9.0, 4.5, 9.0 ) ) + 0.38 * drNoise( vDrB * 31.0 );
+    if ( vDrFx.y > 0.2 ) {
+      vec2 drP = vDrB.xy - vec2( 0.0, 2.91 );
+      for ( int i = 0; i < 11; i ++ ) drB = max( drB, drRun( drP, DR_RUNS[ i ] ) );
+      vec2 drE = ( vec2( abs( drP.x ), drP.y ) - vec2( 0.048, 0.024 ) ) / vec2( 0.034, 0.02 );
+      vec2 drM = ( drP - vec2( 0.0, -0.12 ) ) / vec2( 0.06, 0.017 );
+      drB = max( drB, 0.8 * smoothstep( 0.42, 0.8, drN + 0.45 * ( exp( - dot( drE, drE ) ) + exp( - dot( drM, drM ) ) ) - 0.12 ) );
+    } else {
+      float drHem = smoothstep( 0.95, 0.15, vDrB.y + 0.55 * ( drN - 0.5 ) );
+      float drFront = smoothstep( 0.02, 0.12, vDrB.z );
+      float drBib = drFront * smoothstep( 0.3, 0.08, abs( vDrB.x ) + 0.22 * ( drN - 0.5 ) ) * smoothstep( 1.0, 1.9, vDrB.y ) * smoothstep( 2.85, 2.7, vDrB.y );
+      float drRunN = drNoise( vec3( vDrB.x * 34.0, vDrB.y * 1.7, 3.0 + floor( vDrB.z + 0.5 ) ) ); // long runs down the front
+      float drArm = smoothstep( 0.23, 0.26, abs( vDrB.x ) ) * smoothstep( 1.05, 0.55, vDrB.y + 0.4 * ( drN - 0.5 ) ) * step( abs( vDrB.z ), 0.12 );
+      drB = max( max( drHem * smoothstep( 0.32, 0.6, drN ), drBib * smoothstep( 0.5, 0.82, 0.5 * drN + 0.62 * drRunN ) ), drArm * smoothstep( 0.35, 0.55, drN ) );
+    }
+    float drWet = smoothstep( 0.45, 0.95, drB );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.032, 0.0022, 0.0016 ), vDrFx.y > 0.2 ? vec3( 0.2, 0.004, 0.003 ) : vec3( 0.105, 0.0016, 0.0012 ), drWet ), smoothstep( 0.08, 0.5, drB ) * 0.94 );
+    roughnessFactor = mix( roughnessFactor, 0.3, drWet );
+    metalnessFactor *= 1.0 - drB;
+  }`;
+
 /**
  * The body material (one for every LOD). `maps` (the v2 GLB's: map, normalMap, normalScale, orm) adds the baked atlas: albedo x the
  * vertex colour (white on the body; the line's and the chalk's own colours on the white block), the tangent normal, roughness from
@@ -1074,16 +1130,18 @@ function makeBodyMaterial(U, maps = null) {
   }
   // v2: the landmarks' fog cap (the haze never takes more than half of it: the dark figure and its pale face stay readable down the
   // shaft) and the pale mask piercing the fog like the slits (DR_V2)
-  patchMaterial(mat, { lit: true, grade: true, wetMin: 0.15, fog: 'cap', fogCap: maps ? 0.5 : 0.8 });
+  // (v2: soaked wool goes dark, not glossy: the section's wet film hardly touches him, or the mantle shines like satin)
+  patchMaterial(mat, { lit: true, grade: true, wetK: maps ? 0.3 : 1, wetMin: maps ? 0.03 : 0.15, fog: 'cap', fogCap: maps ? 0.5 : 0.8 });
   if (maps) mat.defines = Object.assign(mat.defines || {}, { DR_V2: '' });
   const fogFn = /atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? 'atFogFactor( vFogDepth )' : 'smoothstep( fogNear, fogFar, vFogDepth )';
   chain(mat, maps ? 'dresser2' : 'dresser1', (shader) => {
     Object.assign(shader.uniforms, U);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aFx;\nattribute float aChalk;\nvarying vec3 vDrFx;\nvarying float vDrCh;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDrFx = aFx;\n  vDrCh = aChalk;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 aFx;\nattribute float aChalk;\nvarying vec3 vDrFx;\nvarying float vDrCh;\nvarying vec3 vDrB;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vDrFx = aFx;\n  vDrCh = aChalk;\n  vDrB = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vDrFx;\nvarying float vDrCh;\nuniform float uGlow;\nuniform vec3 uGlowCol;\nuniform float uPale;\nuniform float uPierce;\nuniform vec2 uNear;\nuniform vec3 uAmb;\nuniform vec3 uRimC;\nuniform vec3 uRimHood;\nuniform sampler2D uChalk;\nuniform vec2 uChalkK;\nfloat drGlowM = 0.0;\nfloat drAo = 1.0;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vDrFx;\nvarying float vDrCh;\nuniform float uGlow;\nuniform vec3 uGlowCol;\nuniform float uPale;\nuniform float uPierce;\nuniform vec2 uNear;\nuniform vec3 uAmb;\nuniform vec3 uRimC;\nuniform vec3 uRimHood;\nuniform sampler2D uChalk;\nuniform vec2 uChalkK;\nfloat drGlowM = 0.0;\nfloat drAo = 1.0;' + (maps ? BLOOD_DECL : ''))
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + (maps ? BLOOD_BODY : ''))
       .replace(
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
@@ -1130,6 +1188,8 @@ function makeBodyMaterial(U, maps = null) {
 #endif`,
       );
   });
+  // up close: wool, leather, forged iron and the mask's glaze under the baked maps (reliefMaps.js; Chapter I, like every other surface)
+  if (maps) attachRelief(mat, { expr: DR_LAYER, decl: '', slope: 0.8, cav: 0.7, wear: 0.35, rm: 0.7 });
   return mat;
 }
 
@@ -1194,7 +1254,7 @@ export class DresserView {
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
     gg.setIndex([0, 2, 1, 0, 1, 3, 4, 6, 5, 4, 5, 7]);
-    this._glowMat = new THREE.MeshBasicMaterial({ color: GLOW_COL, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+    this._glowMat = new THREE.MeshBasicMaterial({ color: GLOW_COL, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
     this.glints = new THREE.Mesh(gg, this._glowMat);
     this.glints.name = 'dresserGlints';
     this.glints.position.set(0, -BONES[B.head][3], -BONES[B.head][4]);

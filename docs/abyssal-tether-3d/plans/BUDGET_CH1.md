@@ -1,5 +1,7 @@
 # BUDGET_CH1: Quest draw-call / triangle trim (2026-10-21)
 
+**Newest numbers (statues, windows, mirror, the new Mason): `SURFACE_NOISE_AND_RELIEF.md`, "Quest budget". The tables below are older.**
+
 Budget (OWNER RULE): whole frame <= 150 calls and <= 350k triangles stereo, quest tier, 72 fps. Measured with the mock-XR
 harness (enterVR, quest tier, dressing finished, `renderer.info` with autoReset off so the lantern shadow pass is included,
 camera at each section's warp point, min calls over 4 frames). The mock counts both eye draws, so every level object is 2 calls;

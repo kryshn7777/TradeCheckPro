@@ -3,9 +3,10 @@
  * build_blood_atlas.py), laid out by sim/remainsPlan.js ("this game is going to be definitely R-rated. I need bloodstains here and there.
  * A lot of skeletons").
  *
- *   SKELETONS   one InstancedMesh per kind that the level uses (each mesh of the GLB is one pose: slumped, hanging, sprawled, crumpled, crawling,
- *               ribcage, loose bones, skull pile, a hand in a heap), sharing the GLB's one material (vertex colours, the level's lit patch). Only the
- *               ones within the tier's range are in the instance buffers (a refresh every 1.5 m of travel): Quest 22 m (at most 5), low 18 m (3), desktop 70 m (24).
+ *   SKELETONS   every pose (each mesh of the GLB is one: slumped, hanging, sprawled, crumpled, crawling, ribcage, loose bones, skull pile, a hand
+ *               in a heap) placed once in world space in ONE mesh with the GLB's one material (vertex colours, the level's lit patch): one draw
+ *               call for all of them (it was one InstancedMesh per pose, 5-8 calls an eye). The index buffer holds only the ones within the
+ *               tier's range (render/windowPack.js, a refresh every 1.5 m of travel): Quest 22 m (at most 5), low 18 m (3), desktop 70 m (24).
  *   BLOOD       ONE InstancedMesh of quads with the atlas (an alpha-blended decal 1-2 cm off the surface: the same haze as the level, darker away from
  *               the lantern so it does not glow); floors use the pools and the drag marks, walls the sprays, splatters, handprints and runs
  *               (the atlas rows run DOWN: a wall decal's v+ is down the wall). Within 45 m.
@@ -18,6 +19,8 @@
  */
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
+import { REL, attachRelief } from './reliefMaps.js';
+import { WindowPack } from './windowPack.js';
 import { planRemains, REMAINS } from '../sim/remainsPlan.js';
 
 export const BONES_URL = new URL('../../assets/models/bones.glb', import.meta.url).href;
@@ -94,7 +97,8 @@ export class RemainsView {
     this.ready = false;
     this.failed = false;
     this.error = null;
-    this.byKind = new Map(); // kind -> { mesh: InstancedMesh, base: THREE.Mesh, items: [plan skeletons], mats: Float32Array }
+    this.byKind = new Map(); // mesh name -> { base: THREE.Mesh, kind, items: [plan skeletons], mats: Float32Array }
+    this.packs = []; // one WindowPack per material of the GLB (one)
     this.atlas = null;
     this._last = new THREE.Vector3(1e9, 1e9, 1e9);
     this._cam = new THREE.Vector3();
@@ -174,7 +178,7 @@ export class RemainsView {
     }
   }
 
-  /** Builds the instanced skeletons from a loaded glTF: every mesh whose name matches a kind. */
+  /** Places every skeleton from a loaded glTF (the mesh whose name matches its kind) into one windowed mesh. */
   buildFromGLTF(gltf) {
     const found = [];
     // bones.glb is quantised (KHR_mesh_quantization): the vertices are normalised int16 and each NODE carries the scale + offset that bring them to
@@ -201,24 +205,22 @@ export class RemainsView {
     const mats = new Map();
     for (const [base, grp] of groups) {
       const items = grp.items;
-      let mat = mats.get(base.material);
-      if (!mat) {
-        mat = base.material.clone();
+      let pack = mats.get(base.material);
+      if (!pack) {
+        const mat = base.material.clone();
         mat.vertexColors = !!base.geometry.getAttribute('color');
         patchMaterial(mat, { lit: true, grade: true, wetMin: 0.1 });
+        attachRelief(mat, { layer: REL.BONE, slope: 1.2, rm: 0.5 }); // striated, pored, foxed
         const ls = this.game.renderer && this.game.renderer.lanternShadow;
         if (ls && typeof ls.attach === 'function') ls.attach(mat);
-        mats.set(base.material, mat);
+        pack = new WindowPack(mat, 'remains-skeletons');
+        mats.set(base.material, pack);
+        this.packs.push(pack);
       }
-      const im = new THREE.InstancedMesh(base.geometry, mat, items.length);
-      im.name = 'remains-' + base.name;
-      im.frustumCulled = false;
-      im.count = 0;
       const box = new THREE.Box3().setFromObject(base); // metres, in the model's own frame (the node transform applied)
       const top = box.max.y;
       const nodeM = base.matrixWorld.clone();
-      this.scene.add(im);
-      const rec = { mesh: im, base, kind: grp.kind, items, top, mats: new Float32Array(items.length * 16) };
+      const rec = { base, kind: grp.kind, items, top, mats: new Float32Array(items.length * 16) };
       this.byKind.set(base.name, rec);
       // the matrices of every item, once
       const m = this._m;
@@ -238,8 +240,10 @@ export class RemainsView {
         this._s.set(1, 1, 1);
         m.compose(this._p, this._q, this._s).multiply(nodeM);
         m.toArray(rec.mats, i * 16);
+        pack.add(base.geometry, m, s.x, s.y, s.z);
       }
     }
+    for (const p of this.packs) this.scene.add(p.build());
     this.stats.kinds = this.byKind.size;
     this.glb = true;
   }
@@ -322,35 +326,9 @@ export class RemainsView {
     const tier = (game.renderer && game.renderer.qualityTier) || 'quest';
     const range = RANGE[tier] || RANGE.quest;
     const cap = MAX_SHOWN[tier] || MAX_SHOWN.quest;
-    // the candidates in range, nearest first, up to the cap; then each mesh's buffer takes its own
-    const cand = this._cand || (this._cand = []);
-    cand.length = 0;
-    for (const [, k] of this.byKind) {
-      for (let i = 0; i < k.items.length; i++) {
-        const s = k.items[i];
-        const dx = s.x - this._cam.x;
-        const dy = s.y - this._cam.y;
-        const dz = s.z - this._cam.z;
-        const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 <= range * range) cand.push({ k, i, d2 });
-      }
-    }
-    cand.sort((a, b) => a.d2 - b.d2);
-    if (cand.length > cap) cand.length = cap;
-    for (const [, k] of this.byKind) k.n = 0;
-    for (const c of cand) {
-      const k = c.k;
-      const arr = k.mesh.instanceMatrix.array;
-      for (let j = 0; j < 16; j++) arr[k.n * 16 + j] = k.mats[c.i * 16 + j];
-      k.n++;
-    }
+    // the ones in range, up to the cap, the nearest: the index window of the one mesh
     let shown = 0;
-    for (const [, k] of this.byKind) {
-      k.mesh.count = k.n;
-      k.mesh.instanceMatrix.needsUpdate = true;
-      k.mesh.visible = k.n > 0;
-      shown += k.n;
-    }
+    for (const p of this.packs) shown += p.focus(this._cam.x, this._cam.y, this._cam.z, range, cap);
     this.stats.shown = shown;
     if (this.stainMesh) {
       let n = 0;
@@ -382,11 +360,11 @@ export class RemainsView {
   }
 
   dispose() {
-    for (const [, k] of this.byKind) {
-      if (k.mesh.parent) k.mesh.parent.remove(k.mesh);
-      k.mesh.dispose();
-      k.mesh.material.dispose();
+    for (const p of this.packs) {
+      p.dispose();
+      p.material.dispose();
     }
+    this.packs.length = 0;
     this.byKind.clear();
     if (this.stainMesh) {
       if (this.stainMesh.parent) this.stainMesh.parent.remove(this.stainMesh);

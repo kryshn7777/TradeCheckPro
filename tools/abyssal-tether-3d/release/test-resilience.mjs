@@ -63,7 +63,8 @@ try {
     check('[context] the scene renders something before the loss', lit0 > 0.02, lit0);
     await page.evaluate(() => window.AT3D.debug.loseContext());
     await until(() => page.evaluate(() => window.AT3D.game.contextLost === true), { timeout: 15000, label: 'lost' });
-    const lost = await page.evaluate(() => ({ state: window.AT3D.game.state, panel: !!document.getElementById('at3d-panel-gl'), contextLost: window.AT3D.game.contextLost }));
+    const lost = await page.evaluate(() => ({ state: window.AT3D.game.state, panel: !!document.getElementById('at3d-panel-gl'), contextLost: window.AT3D.game.contextLost, time: Math.round(window.AT3D.game.time) }));
+    before.time = lost.time; // the game runs on until the loss: the clock that must stand still starts there
     check('[context] loss pauses the run and shows the notice', lost.state === 'paused' && lost.panel, lost);
     await sleep(400);
     await page.evaluate(() => window.AT3D.debug.restoreContext());

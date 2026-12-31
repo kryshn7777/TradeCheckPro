@@ -163,7 +163,7 @@ function report() {
   };
 }
 
-const GAME_METHODS = ['_loadModules', '_enterAttract', '_loadTextureManifest', '_ensureLevelView', '_setupHandsView', '_setupHealthFx', '_setupBodyView', '_setupBagViews', '_setupDresserView', '_setupHoldfastView', '_setupComms', '_loadCreatureKit', '_precompile', '_buildWorld', '_updateViews', '_render', '_updateRun', '_enterSection'];
+const GAME_METHODS = ['_loadModules', '_enterAttract', '_loadTextureManifest', '_ensureLevelView', '_setupHandsView', '_setupHealthFx', '_setupBodyView', '_setupBagViews', '_setupDresserView', '_setupHoldfastView', '_setupComms', '_loadCreature', '_precompile', '_buildWorld', '_updateViews', '_render', '_updateRun', '_enterSection'];
 const RENDERER_METHODS = ['buildLevel', 'precompile', 'applyTextures', 'render', 'update'];
 const LEVELVIEW_METHODS = ['build', '_buildSolids', '_buildHazards', '_buildAnchors', '_buildDecor', '_mergeBands', '_packBands', '_mergeLodRecs', '_buildDressing', '_buildColossal', '_buildLightGlows', '_pumpDressing', '_flushDressing', '_flushDecals', '_emitKitPlan', '_collideDecor', '_buildCogs', '_buildLinks', 'setKit', 'setProps', '_rebuildFar', 'update', 'finishDressing'];
 

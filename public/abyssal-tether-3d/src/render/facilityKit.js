@@ -26,6 +26,7 @@
  */
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
+import { REL, attachRelief } from './reliefMaps.js';
 
 const PI = Math.PI;
 const TAU = PI * 2;
@@ -523,6 +524,15 @@ function makeLit(name) {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= vFkRM.y;');
   };
   mat.customProgramCacheKey = () => baseKey + '|fk-rm';
+  // the relief layer follows the roughness / metalness pair (RM above): brushed steel, woven carbon, rubber, stone, glass, painted composite.
+  // The station is maintained: half the relief, a quarter of the wear, and it keeps its own roughness / metalness.
+  attachRelief(mat, {
+    expr: `( aRM.y > 0.4 ? ${REL.STEEL}.0 : aRM.y > 0.05 ? ${REL.CLOTH}.0 : aRM.x > 0.85 ? ${REL.LEATHER}.0 : aRM.x > 0.8 ? ${REL.STONE}.0 : aRM.x < 0.3 ? ${REL.CERAMIC}.0 : ${REL.PAINT}.0 )`,
+    slope: 0.55,
+    wear: 0.22,
+    cav: 0.6,
+    rm: 0,
+  });
   return mat;
 }
 /** LEDs / screens: unlit vertex colours, scaled by .color (setLights). */
@@ -535,13 +545,13 @@ function makeGlow(name) {
 }
 /** Additive light volumes (beam cone, scan fan): vertex colours carry the falloff, opacity the intensity. */
 function makeAdd(name, opacity) {
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, opacity });
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false, opacity });
   mat.name = name;
   mat.userData.base = opacity;
   return mat;
 }
 function makeTint(name, color, opacity) {
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
   mat.name = name;
   return mat;
 }

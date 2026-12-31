@@ -39,6 +39,7 @@
  *    still binds their program and uniforms per eye before skipping the draw).
  */
 
+import { HERO_FOR_PART, fitWindow, heroesOn } from './heroPlan.js';
 import * as THREE from 'three';
 import { decorColliders } from '../sim/decorColliders.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -2176,7 +2177,7 @@ function frameBox(F, x0, x1, y0, y1, z0, z1) {
 /**
  * Plans and emits the dressing. `emit(geoWorld, list)` receives world-space
  * geometry (position, normal, color; uv added) for a decor list ('stone' |
- * 'metal' | 'flesh' | 'glow'); `plan(part, matrix, tint, list)` records a kit
+ * 'metal' | 'flesh' | 'glow'); `plan(part, matrix, tint, list, big, hero, k, glow)` records a kit
  * instance (drawn when the kit is available).
  */
 class Dresser {
@@ -2186,6 +2187,7 @@ class Dresser {
     this.emit = emit;
     this.plan = plan;
     this.secs = Array.isArray(level.sections) ? level.sections : [];
+    this.heroes = heroesOn(level); // statues and windows are the sculpted ones
     this.marks = { organ: [], door: [] }; // world positions of notable dressing (tools / tests)
     this.gears = []; // colossal turning cogs: { m (Matrix4, unit-radius → world), spin (rad/s), phase, tint, sec }
     this.stats = { faces: 0, piers: 0, courses: 0, crowns: 0, corbels: 0, roots: 0, arches: 0, braces: 0, burls: 0, lancets: 0, cords: 0 };
@@ -2247,7 +2249,21 @@ class Dresser {
     const m = new THREE.Matrix4();
     faceMatrix(m, F.o.x + F.N.z * x, F.o.y + y, F.o.z - F.N.x * x, F.N, sx, sy, sz);
     if (extra) m.multiply(extra);
-    this.plan(part, m, tint, list, big);
+    // the sculpted ones (render/heroView.js) stand in for the kit's statues: same place, same colliders, drawn from their own list
+    this.plan(part, m, tint, list, big, this.heroes ? HERO_FOR_PART[part] : null);
+  }
+
+  /** A sculpted window in the bay [cx - w/2, cx + w/2] x [y0, y0 + h] of the face (false: the bay does not take one). glow: heroPlan.js. */
+  _window(F, cx, y0, w, h, tint, glow, depth = 1) {
+    if (!this.heroes) return false;
+    const f = fitWindow(w, h);
+    if (!f) return false;
+    const m = new THREE.Matrix4();
+    faceMatrix(m, F.o.x + F.N.z * cx, F.o.y + y0 + f.y, F.o.z - F.N.x * cx, F.N, f.s, f.s, f.s * depth);
+    this._count('window', F.o.y + y0, 1);
+    this.plan('hero_window', m, tint, 'stone', true, 'window', f.k, glow);
+    this.stats.windows = (this.stats.windows || 0) + 1;
+    return true;
   }
 
   /** Plans everything at once (tests / tools). */
@@ -2976,14 +2992,17 @@ class Dresser {
           const w = bay - 5;
           const rise = w * 0.85;
           if (rng() < 0.7 || S.blocked(frameBox(F, cx - w / 2 - 1, cx + w / 2 + 1, y0, y0 + jamb + rise, 0, 1.5), hosts, false, 6)) continue;
+          // WP-ART-PASS: lit panes are the far layer of the picture (the glow list is fog-capped, so they stay visible at 150 m):
+          // brighter than the haze, mostly cold, one in four a warm lantern-lit window
+          const lit = rng() < 0.7;
+          const k = lit ? 0.3 + rng() * 0.3 : 0;
+          const farCold = lit ? rng() : 1;
+          if (this._window(F, cx, y0, w + 1.4, jamb + rise + 1.4, g.stone, farCold < 0.25 ? -k : k, 0.9)) continue;
           this._cat = 'farlancet';
           this._lancet(F, cx, y0, w, jamb, rise, 0.7, 0.9, g.stone, 'stone', true, false);
-          if (rng() < 0.7) {
-            // WP-ART-PASS: lit panes are the far layer of the picture (the glow list is fog-capped, so they stay visible at 150 m):
-            // brighter than the haze, mostly cold, one in four a warm lantern-lit window
-            const k = 0.3 + rng() * 0.3;
+          if (lit) {
             this._cat = 'pane';
-            this.put(F, archPanel(w - 1.4, jamb, rise - 0.7, y0, 0.2, 1, 9), cx, 0, 'glow', rng() < 0.25 ? [k * 1.0, k * 0.72, k * 0.4] : [k * 0.5, k * 0.95, k * 0.9]);
+            this.put(F, archPanel(w - 1.4, jamb, rise - 0.7, y0, 0.2, 1, 9), cx, 0, 'glow', farCold < 0.25 ? [k * 1.0, k * 0.72, k * 0.4] : [k * 0.5, k * 0.95, k * 0.9]);
           }
         }
       }
@@ -3269,14 +3288,20 @@ class Dresser {
           if (jamb < 1) continue;
           const box = frameBox(F, cx - lw / 2 - 0.15, cx + lw / 2 + 0.15, yBot - s.minY, yTop - s.minY, 0, 0.2);
           if (F.budget.lancets <= 0 || S.blocked(box, hosts, false)) continue;
+          // some of the blind lancets still hold a dim pane of old light: lit windows receding down the wall
+          const lit = g.inlay > 0.2 && rng() < 0.3 * g.inlay + 0.1;
+          const lum = lit ? (0.1 + rng() * 0.16) * Math.min(1, g.inlay + 0.2) : 0;
+          const warm = lit && rng() < 0.18;
+          if (this._window(F, cx, yBot - s.minY, w - 0.08, H - 0.05, g.stone, warm ? -lum : lum)) {
+            this.stats.lancets++;
+            F.budget.lancets--;
+            continue;
+          }
           this._cat = 'lancet';
           this._lancet(F, cx, yBot - s.minY, lw, jamb, rise, 0.16, 0.13, g.stone, 'stone', true, false);
-          // some of the blind lancets still hold a dim pane of old light: lit windows receding down the wall
-          if (g.inlay > 0.2 && rng() < 0.3 * g.inlay + 0.1) {
-            const k = (0.1 + rng() * 0.16) * Math.min(1, g.inlay + 0.2);
-            const warm = rng() < 0.18;
+          if (lit) {
             this._cat = 'pane';
-            this.put(F, archPanel(lw - 0.16, jamb, rise - 0.08, yBot - s.minY, 0.04, 1, 9), cx, 0, 'glow', warm ? [k * 1.15, k * 0.85, k * 0.45] : [k * 0.55, k * 1.0, k * 0.95]);
+            this.put(F, archPanel(lw - 0.16, jamb, rise - 0.08, yBot - s.minY, 0.04, 1, 9), cx, 0, 'glow', warm ? [lum * 1.15, lum * 0.85, lum * 0.45] : [lum * 0.55, lum * 1.0, lum * 0.95]);
           }
           this._cat = null;
           this.stats.lancets++;
@@ -4563,11 +4588,13 @@ export class LevelView {
       depthTest: false,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true, // three.js draws a double-sided transparent mesh twice otherwise
       fog: false,
       toneMapped: false,
     });
     const mesh = new THREE.Mesh(buildHighlightGeometry(hand), mat);
     mesh.name = `TargetHighlight_${hand}`;
+    mesh.userData.sharp = true; // never through the lens (depthOfField.js)
     mesh.renderOrder = 60;
     mesh.frustumCulled = false;
     mesh.visible = false;
@@ -4593,6 +4620,7 @@ export class LevelView {
     this._plaques.length = 0;
     if (this._chunkByKey) this._chunkByKey.clear();
     this._kitPlan = null;
+    this.heroList = null; // placements of the sculpted statues and windows (render/heroView.js), grows while the dressing job plans
     this._dressJob = null;
     this._cogs = null;
     this._decals = null;
@@ -5560,9 +5588,11 @@ export class LevelView {
       tris.procedural += n;
       if (detail) tris.detail += n;
     };
-    const plan = (part, m, tint, list, big = false) => {
+    const heroes = (this.heroList = []);
+    const plan = (part, m, tint, list, big = false, hero = null, k = 1, glow = 0) => {
       const y = m.elements[13];
-      this._kitPlan.push({ part, m, tint, list, big, sec: this._band(y), drawn: false });
+      this._kitPlan.push({ part, m, tint, list, big, sec: this._band(y), drawn: !!hero }); // (still in the plan: its colliders)
+      if (hero) heroes.push({ kind: hero, m: Array.from(m.elements), tint: tint ? tint.slice() : [1, 1, 1], k, glow });
     };
     try {
       const D = new Dresser(level, emit, plan);

@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../sim/config3d.js';
 import { ITEM } from '../sim/inventory3d.js';
 import { buildTemplates } from './pickupsView.js';
+import { attachRelief } from './reliefMaps.js';
 import { MODEL_REST } from './itemModels.js';
 import { boxFaceNormal } from './contactShadows.js';
 
@@ -127,15 +128,23 @@ export class DroppedProps {
     this._aPos = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
     this._aNor = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
     this._aCol = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
+    // the relief maps are projected in the item's own space (these positions are world space: the relief would swim as it tumbles)
+    this._aRel = new THREE.BufferAttribute(new Float32Array(cap), 1);
+    this._aRelP = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
+    this._aRelN = new THREE.BufferAttribute(new Float32Array(cap * 3), 3);
     this._aIdx = new THREE.BufferAttribute(new Uint16Array(DROP_MAX * maxI), 1);
-    for (const a of [this._aPos, this._aNor, this._aCol, this._aIdx]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this._aPos, this._aNor, this._aCol, this._aRel, this._aRelP, this._aRelN, this._aIdx]) a.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this._aPos);
     g.setAttribute('normal', this._aNor);
     g.setAttribute('color', this._aCol);
+    g.setAttribute('aRel', this._aRel);
+    g.setAttribute('aRelP', this._aRelP);
+    g.setAttribute('aRelN', this._aRelN);
     g.setIndex(this._aIdx);
     g.setDrawRange(0, 0);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
     mat.name = 'droppedProps';
+    attachRelief(mat, { attr: true, space: true });
     this.mesh = new THREE.Mesh(g, mat);
     this.mesh.name = 'DroppedProps';
     this.mesh.frustumCulled = false;
@@ -477,6 +486,9 @@ export class DroppedProps {
         C[o + 1] = col[a + 1];
         C[o + 2] = col[a + 2];
       }
+      this._aRel.array.set(tpl.rel, vo);
+      this._aRelP.array.set(pos, vo * 3);
+      this._aRelN.array.set(nor, vo * 3);
       for (let k = 0; k < tpl.idx.length; k++) X[io + k] = vo + tpl.idx[k];
       vo += tpl.verts;
       io += tpl.idx.length;
@@ -487,6 +499,9 @@ export class DroppedProps {
     this._aPos.needsUpdate = true;
     this._aNor.needsUpdate = true;
     this._aCol.needsUpdate = true;
+    this._aRel.needsUpdate = true;
+    this._aRelP.needsUpdate = true;
+    this._aRelN.needsUpdate = true;
     this._aIdx.needsUpdate = true;
   }
 

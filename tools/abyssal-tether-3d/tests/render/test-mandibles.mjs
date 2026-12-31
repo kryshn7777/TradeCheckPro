@@ -51,7 +51,7 @@ const ok = (c, msg) => {
   ok(bb.min.z < -Lm * 0.7 && bb.max.z < Lm * 0.15, `it sweeps FORWARD, the way the face looks (${(-bb.min.z).toFixed(1)} m in front of its root; the face looks down -z)`);
   ok(bb.min.y > -Lm * 0.45 && bb.max.y < Lm * 0.15, `it droops only a little (${bb.min.y.toFixed(1)} m) and never rises over the face (${bb.max.y.toFixed(1)} m): nothing sinks into the wall the creature clings to`);
   // the point looks along the line of sight, toed in by 20-45 degrees so the two points converge in front of the face
-  const [tdx, tdy, tdz] = tipDir;
+  const [tdx, , tdz] = tipDir;
   const toe = (Math.atan2(-tdx, -tdz) * 180) / Math.PI;
   ok(tdz < -0.6 && toe > 20 && toe < 45 && tip[2] < -Lm * 0.7, `the point aims forward (z ${tdz.toFixed(2)}) with ${toe.toFixed(0)} degrees of toe-in, ${(-tip[2]).toFixed(1)} m ahead of its root: it points at whoever the creature faces`);
   // seen head-on the whole tusk is in the picture
@@ -179,7 +179,7 @@ const ok = (c, msg) => {
     for (let i = 0; i < secs * 60; i++) m.update(1 / 60, null, 0, true);
     return [m.aim[0], m.aim[1], m.pivots[0].rotation.y, m.pivots[1].rotation.y];
   };
-  const none = run([0, 0, -9]);
+  run([0, 0, -9]);
   m.setTarget(null);
   for (let i = 0; i < 120; i++) m.update(1 / 60, null, 0, true);
   ok(Math.abs(m.aim[0]) < 1e-3 && Math.abs(m.aim[1]) < 1e-3, 'no target: the tusks keep their modelled toe-in (no aim)');

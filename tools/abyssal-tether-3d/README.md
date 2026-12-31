@@ -13,6 +13,40 @@ Verification and tests (each folder has its own README):
 | [`bake/`](bake/bake_gi.mjs) | `node tools/abyssal-tether-3d/bake/bake_gi.mjs` (`--verify` checks the asset against the level) | bakes the static lighting (AO, lamp/shaft bounce, key visibility) of Chapter I into `public/abyssal-tether-3d/assets/lighting/gi_ch1.bin` (~1 MB, ~10 s, deterministic, no Blender); re-run after any change to level solids or lights (the runtime ignores a stale bake and tests/render/test-lighting.mjs fails) |
 | [`bake/`](bake/bake_lightmaps.mjs) | `node tools/abyssal-tether-3d/bake/bake_lightmaps.mjs [--draft] [--budget N] [--workers N] [--preview DIR] [--verify]` | bakes Chapter I's LIGHTMAPS (Quest look): per-face charts on every visible static solid (0.1-0.6 m texels under a 5M-texel budget), direct light from the 13 lamps, light shafts and the shaft key (soft shadows), sky/abyss ambient with baked occlusion, 3 gather bounces with colour bleeding, denoise + dilation, sqrt RGBA8 pages (RGB static irradiance, A flame-lamp direct light that the runtime flickers) into `assets/lighting/lm_ch1_index.json` + `lm_ch1_p<N>.bin` (5 pages, 20 MB of GPU memory, ~4.2 MB on disk, ~1-1.5 min on 4 cores, deterministic for any worker count; last re-baked in LEVEL_FUN_PLAN P6 with the GI). Helpers: `lmCharts.mjs` (visibility, density, MaxRects packing), `lmTrace.mjs` (box-grid ray tracer), `lmTheme.mjs`, `lmWorker.mjs`. Re-run after any change to core solids, lamps, light shafts or shadow-casting decor (the runtime ignores a stale bake; tests/render/test-lighting.mjs fails). Format and design notes: `src/render/lightmapFormat.js`, `src/render/lighting.js` |
 
+## The Mason v3 (`mason_sculpt.py`, `build_mason_sculpt.py`): what the game draws
+
+`mason_rig.glb` comes from here now; the sections below describe the v2 kit, which is only loaded when the rig cannot be (or with `?mason=kit`).
+Every part is a numpy signed-distance volume that remembers what each voxel is made of (`STONE FLESH BONE IRON SKIN TOOTH WAX HAIR`): the triangles
+are cut from it, and the normal, occlusion, roughness and colour maps are read straight out of it.
+
+* **Look:** two clean colours, white and red. Bloodless skin, bone and teeth against wet raw meat, black only in the hair and in deep holes. `flay()`
+  leaves the skin in torn sheets, `hide()` wrinkles it, `tear()` splits it along the limb. Nothing on it is made by hand: no iron, no cut stone.
+* **Parts:** the face in two halves (`doorL/R`) with `strings` of flesh skinned to both (they draw out as it opens), `rowL/R` teeth, `jawL/R`, `cowl`
+  (the hood of hide), `nimbus` (the hair; the bone kept its old name), `fangs`, `gullet`, `arm`, `claw`, `tusk`, three ribcages `seg0..2`, `sting`,
+  `thigh`, `shin`, `pick` (the foot). Skin runs through the joints: shoulder, wrist, knee and column are blended, not rigid.
+* **`_MASK`:** r meat, g bone and teeth, b hair (0 at the scalp .. 1 at the tip), a skin. On the eyes: r big, g blind, b a number of its own.
+* **Motion in the game** (`src/render/mason/masonAppendages.js`): breath, cocked head, twitches, trembling jaw, blink, hair that hangs to the ground,
+  arms that reach for whoever is near. 221 bones: every hand has four fingers of two joints and a thumb (`arm_N_fMa/b`; `extras.mason.arms[].fingers` gives
+  the axis that closes each and the one that spreads it). They crawl, drum, jerk, clench, stand spread before a strike and grab with it.
+
+```
+export MASON_CACHE=/some/dir                      # the volumes: about 1 GB
+python build_mason_sculpt.py all OUT              # four parts at a time; the cowl alone needs about 5.5 GB of memory
+node compress_glbs.mjs --dir OUT --only mason_rig && node compress_glb_textures.mjs --dir OUT --only mason_rig   # in this order
+```
+
+
+### The Usher v2 (`usher_sculpt.py`, `build_usher_sculpt.py`)
+
+The same pipeline (it borrows `build_mason_sculpt.py`'s steps), five parts, one 2048 atlas. `USHER_CACHE=<dir>`:
+
+    python build_usher.py --out $USHER_CACHE/rig      # skeleton, clips, the throat's curve (bpy)
+    python build_usher_sculpt.py all <out>            # sculpt, mesh, bake, pack: about 5 minutes
+    node compress_glbs.mjs --dir <out> --only usher && node compress_glb_textures.mjs --dir <out> --only usher
+
+The throat is sculpted straight and bent onto the skeleton's curve when it is packed, with skin weights that are a partition of unity along its bones, so the
+Head Usher can stretch it 5.5 times without a tear. A joint that one clip moves keeps its track in every clip (or it would stay where that clip left it).
+
 ## The Mason (predator)
 
 `build_mason.py` is the production builder of the creature (Blender 5.2 / `bpy`, procedural, deterministic, seed 1313).

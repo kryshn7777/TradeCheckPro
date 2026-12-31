@@ -16,6 +16,7 @@
  *     the crown's aim (the rig's bones are not in the scene graph); shown with the full LOD only.
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from '../reliefMaps.js';
 
 export const MANDIBLE = {
   length: 6.0, // m at kit scale: big pincers on the sides of a ~7 m crown (the first, 4.6 m, were small; 9 m tusks were far too big)
@@ -253,13 +254,16 @@ export function mandibleOpen(snap, t, seed = 0) {
   return idle;
 }
 
-const MAT = () =>
-  new THREE.MeshStandardMaterial({
+const MAT = () => {
+  const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.5,
     metalness: 0.3,
     flatShading: false,
   });
+  attachRelief(m, { layer: REL.CHITIN, slope: 1.1, rm: 0.5 });
+  return m;
+};
 
 export class Mandibles {
   /**
@@ -268,6 +272,28 @@ export class Mandibles {
    */
   constructor(opts = {}) {
     this.seed = opts.seed || 0;
+    this.sign = [1, -1];
+    this.aim = [0, 0]; // eased aim yaw of each tusk (rad, in its own mirrored frame: + turns the point inward)
+    this.target = null; // the player's position in the head's frame (set by the view each frame), or null
+    this.hold = null; // debug: hold the opening angle (renders / tests)
+    this.open = MANDIBLE.yaw + 0.3;
+    this.vel = 0;
+    this.pivots = [];
+    this.meshes = [];
+    this.group = new THREE.Group();
+    this.group.name = 'Mandibles';
+    if (opts.rig) {
+      // the rig's own tusks (design v3): only the angles, for its two bones. opts.rig: {root, tip, dir} of the right one, in the head's frame
+      const { root, tip, dir } = opts.rig;
+      this.geometry = this.material = null;
+      this.triangles = 0;
+      this.tip = tip;
+      this.tipHead = [root[0] + tip[0], root[2] + tip[2]];
+      this.tipRest = Math.atan2(dir[0], -dir[2]);
+      this.pivots.push(new THREE.Group(), new THREE.Group());
+      this._apply(this.open);
+      return;
+    }
     const built = mandibleGeometry({ length: MANDIBLE.length * (opts.variant ? 0.8 : 1), baseRadius: MANDIBLE.baseRadius * (opts.variant ? 0.8 : 1) });
     this.geometry = built.geometry;
     this.triangles = built.triangles * 2;
@@ -275,16 +301,7 @@ export class Mandibles {
     // the right tusk's point and its heading in the head's frame (the left is the mirror): the yaw the aim steers from
     this.tipHead = [MANDIBLE.root.x + built.tip[0], MANDIBLE.root.z + built.tip[2]];
     this.tipRest = Math.atan2(built.tipDir[0], -built.tipDir[2]); // 0 = straight ahead, + toward +x
-    this.target = null; // the player's position in the head's frame (set by the view each frame), or null
-    this.aim = [0, 0]; // eased aim yaw of each tusk (rad, in its own mirrored frame: + turns the point inward)
-    this.hold = null; // debug: hold the opening angle (renders / tests)
     this.material = MAT();
-    this.group = new THREE.Group();
-    this.group.name = 'Mandibles';
-    this.pivots = [];
-    this.meshes = [];
-    this.open = MANDIBLE.yaw + 0.3;
-    this.vel = 0;
     for (const s of [1, -1]) {
       const pivot = new THREE.Group();
       pivot.position.set(s * MANDIBLE.root.x, MANDIBLE.root.y, MANDIBLE.root.z);
@@ -297,7 +314,6 @@ export class Mandibles {
       this.pivots.push(pivot);
       this.meshes.push(mesh);
     }
-    this.sign = [1, -1];
     this._apply(this.open);
   }
 
@@ -386,8 +402,8 @@ export class Mandibles {
   }
 
   dispose() {
-    this.geometry.dispose();
-    this.material.dispose();
+    if (this.geometry) this.geometry.dispose();
+    if (this.material) this.material.dispose();
     if (this.group.parent) this.group.parent.remove(this.group);
   }
 }

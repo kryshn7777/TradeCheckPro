@@ -15,6 +15,7 @@
  *   .stats                    { cans, flame }
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from './reliefMaps.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const MAX_CANS = 12;
@@ -30,7 +31,7 @@ function canGeometry() {
   const handle = new THREE.TorusGeometry(0.05, 0.01, 5, 10, Math.PI);
   handle.rotateZ(Math.PI / 2);
   handle.translate(0, 0.17, 0);
-  const paint = (g, r, gr, b) => {
+  const paint = (g, r, gr, b, rel) => {
     const n = g.getAttribute('position').count;
     const c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -39,9 +40,10 @@ function canGeometry() {
       c[i * 3 + 2] = b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    g.setAttribute('aRel', new THREE.BufferAttribute(new Float32Array(n).fill(rel), 1));
     return g;
   };
-  parts.push(paint(body, 0.62, 0.22, 0.09), paint(cap, 0.18, 0.18, 0.2), paint(band, 0.45, 0.85, 0.95), paint(handle, 0.15, 0.15, 0.17));
+  parts.push(paint(body, 0.62, 0.22, 0.09, REL.PAINT), paint(cap, 0.18, 0.18, 0.2, REL.IRON), paint(band, 0.45, 0.85, 0.95, REL.CERAMIC), paint(handle, 0.15, 0.15, 0.17, REL.IRON));
   const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)), false);
   g.computeVertexNormals();
   return g;
@@ -74,7 +76,7 @@ function coneMesh(len, rad, color, order) {
   const g = new THREE.ConeGeometry(rad, len, 14, 1, true);
   g.rotateX(Math.PI); // ConeGeometry's apex is +y: flip it down ...
   g.translate(0, -len / 2, 0); // ... and hang it: the base at the origin (the feet), the apex at -len
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
   const mesh = new THREE.Mesh(g, m);
   mesh.renderOrder = order;
   mesh.frustumCulled = false;
@@ -94,6 +96,7 @@ export class JetpackView {
     this._s = new THREE.Vector3(1, 1, 1);
     // cans
     this.canMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45, emissive: new THREE.Color(0.05, 0.16, 0.2) });
+    attachRelief(this.canMat, { attr: true });
     this.cans = new THREE.InstancedMesh(canGeometry(), this.canMat, MAX_CANS);
     this.cans.name = 'jetCans';
     this.cans.frustumCulled = false;

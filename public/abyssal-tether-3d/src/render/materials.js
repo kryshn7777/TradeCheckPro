@@ -21,6 +21,9 @@
 import * as THREE from 'three';
 import { LM_RANGE_LAMP, LM_RANGE_STATIC } from './lightmapFormat.js';
 import { installDither } from './vrShade.js';
+import { NOISE, NOISE_ASH, NOISE_COLOR, NOISE_DECL, NOISE_FOG, NOISE_HEAD, NOISE_NORMAL, noisePackTexture } from './surfaceNoise.js';
+import { REL, attachRelief } from './reliefMaps.js';
+import { PLANAR, PLANAR_FN, PLANAR_FRAG } from './planarReflection.js';
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
 function hyp(x, y, z = 0) {
@@ -52,6 +55,9 @@ export const PALETTE = {
 /** The baked sinew set is red; the level's growth is graded to a dark matte brown (linear multiplier). */
 const FLESH_GRADE = new THREE.Color(2.3, 8.2, 6.5);
 const _white = new THREE.Color(1, 1, 1);
+/** What the water leaves on a wall (surfaceNoise.js, linear): pale mineral crust on stone, rust on iron. */
+const MINERAL = [0.15, 0.14, 0.115];
+const RUST_RUN = [0.105, 0.036, 0.013];
 
 /**
  * Toward the shaft key light (Renderer3D's DirectionalLight: cold light from
@@ -594,32 +600,6 @@ function genCrackMask(size, seed) {
   return tex;
 }
 
-/** Low-frequency grey noise (R) used to break up texture tiling on big surfaces. */
-function genMacro(size, seed) {
-  const c = makeCanvas(size);
-  if (!c) return null;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const f = makeFbm(seed, 3, 5, 0.55);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const v = Math.round(clamp01(f(x / size, y / size) * 1.25 - 0.12) * 255);
-      const i = (y * size + x) * 4;
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function setFromBuilt(size, built, tile) {
   if (!built) return null;
   const map = canvasTexture(size, built.alb, true);
@@ -647,7 +627,7 @@ export function makeProceduralTextureSets(size = 512) {
     out.distant = out.rock;
     out.grate = { map: genGrate(256), tileMeters: 4, procedural: true };
     out.crack = { map: genCrackMask(256, 77), tileMeters: 3, procedural: true };
-    out.macro = { map: genMacro(128, 91), tileMeters: 40, procedural: true };
+    out.macro = { map: noisePackTexture(), tileMeters: 40, procedural: true }; // R mottling, GB hewn slope, A run-off (surfaceNoise.js)
   } catch (err) {
     if (typeof console !== 'undefined') console.warn('[AT3D] procedural textures failed', err);
   }
@@ -1219,13 +1199,17 @@ const LIGHTS_MAPS_LIT = `
 		#ifdef ENVMAP_TYPE_CUBE_UV
 		float atSO = mix( 1.0, atSpecOcc( saturate( dot( atEn, geometryViewDir ) ), atGv.a, material.roughness ), uGIK.y );
 		float atFlr = saturate( ( dot( nonPerturbedNormal, viewMatrix[ 1 ].xyz ) - 0.7 ) * 3.3 );
-		radiance += atIBLRadianceW( geometryViewDir, atEn, material.roughness, vAtW, uEnvK.w * saturate( atWet * 1.6 + atPud ) * atFlr ) * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y + atPud * uPudK.w ) * atSO );
+		// on a floor the probe (a painted room: windows as bright panels, lamps as discs) is read blurred and its highlights rolled off: read sharp, a
+		// puddle showed a white box with corners
+		vec3 atEp = atIBLRadianceW( geometryViewDir, atEn, mix( material.roughness, max( material.roughness, 0.34 ), atFlr ), vAtW, uEnvK.w * saturate( atWet * 1.6 + atPud ) * atFlr );
+		atEp /= 1.0 + 2.6 * atFlr * max( atEp.r, max( atEp.g, atEp.b ) );
+		radiance += atEp * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y + atPud * uPudK.w ) * atSO );
 		#else
 		radiance += getIBLRadiance( geometryViewDir, atEn, material.roughness ) * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y ) * mix( 1.0, atGv.a, uGIK.y ) );
 		#endif
 	}
 #endif
-if ( uLanternC.a > 0.001 && atWet > 0.03 ) {
+${PLANAR_FRAG}if ( uLanternC.a > 0.001 && atWet > 0.03 ) {
 	vec3 atLv = ( viewMatrix * vec4( uLanternW, 1.0 ) ).xyz - geometryPosition;
 	float atLd = length( atLv );
 	vec3 atLl = atLv / max( atLd, 1e-3 );
@@ -1309,7 +1293,7 @@ uniform vec4 uCrevK;
  * faces (UV swaps per face) and metric decor UVs need no tangents. Beyond uParallaxK.y metres it is skipped.
  * atHN is the height (0..1) at the shifted UV (0.5 when the set has none), atDt the shared detail texel (RG normal, B grain).
  */
-const HQ_PARALLAX = `vec2 atPUv = vAtUv;
+const HQ_PARALLAX = `${NOISE_HEAD}vec2 atPUv = atUv0;
 float atHN = 0.5;
 vec4 atDt = vec4( 0.5, 0.5, 0.5, 1.0 );
 float atDist = length( vViewPosition );
@@ -1335,13 +1319,13 @@ if ( uHeightM > 0.0 ) {
 			// the surface ends the march and the last two samples are linearly interpolated (the refine, no extra fetch). N falls with
 			// distance (to 2 over uParallaxS.z) and at grazing angles. The height is read from a blurred level (x2 gradients) so the
 			// fine grain of the packed field never makes the layers step noisily. Same sign convention as the 1-tap below: the surface
-			// at height h shifts the uv by atOff * ( h - 0.5 ), i.e. the ray at layer L sits at vAtUv + atOff * ( L - 0.5 ).
+			// at height h shifts the uv by atOff * ( h - 0.5 ), i.e. the ray at layer L sits at atUv0 + atOff * ( L - 0.5 ).
 			float atFd = 1.0 - smoothstep( uParallaxS.y - uParallaxS.z, uParallaxS.y, atDist );
 			float atN = clamp( floor( uParallaxS.x * atFd * mix( 0.6, 1.0, smoothstep( 0.2, 0.6, atNv ) ) + 0.5 ), 2.0, uParallaxS.x );
 			vec2 atG2x = atGx * 2.0;
 			vec2 atG2y = atGy * 2.0;
 			vec2 atStep = - atOff / atN;
-			vec2 atUc = vAtUv + atOff * 0.5;
+			vec2 atUc = atUv0 + atOff * 0.5;
 			float atLc = 1.0;
 			float atHc = textureGrad( normalMap, atUc, atG2x, atG2y ).b;
 			vec2 atUp = atUc;
@@ -1362,12 +1346,12 @@ if ( uHeightM > 0.0 ) {
 			atPUv = mix( atUp, atUc, atW );
 			atHN = mix( atHp, atHc, atW );
 		} else {
-			atHN = textureGrad( normalMap, vAtUv, atGx, atGy ).b;
-			atPUv = vAtUv + atOff * ( atHN - 0.5 );
+			atHN = textureGrad( normalMap, atUv0, atGx, atGy ).b;
+			atPUv = atUv0 + atOff * ( atHN - 0.5 );
 			atHN = textureGrad( normalMap, atPUv, atGx, atGy ).b;
 		}
 	} else {
-		atHN = textureGrad( normalMap, vAtUv, atGx, atGy ).b;
+		atHN = textureGrad( normalMap, atUv0, atGx, atGy ).b;
 	}
 }
 #endif
@@ -1379,6 +1363,12 @@ float atNear = uDetailK.w * ( 1.0 - smoothstep( 0.7, 2.2, atDist ) ) * smoothste
 vec4 atDt2 = vec4( 0.5, 0.5, 0.5, 1.0 );
 if ( atNear > 0.01 ) atDt2 = textureGrad( uDetailMap, atPUv * ( uDetailScale * 2.4 ) + vec2( 0.31, 0.77 ), atGx * ( uDetailScale * 2.4 ), atGy * ( uDetailScale * 2.4 ) );
 #define vMapUv atPUv
+// the ORM set is ONE texture bound three times (ao / roughness / metalness): read it through the ao sampler, so the two others are dead
+// uniforms (two texture units free on every level program, two fetches the driver can fold into one)
+#ifdef USE_AOMAP
+#define roughnessMap aoMap
+#define metalnessMap aoMap
+#endif
 #define vNormalMapUv atPUv
 #define vAoMapUv atPUv
 #define vRoughnessMapUv atPUv
@@ -1402,7 +1392,7 @@ function buildHQNormalChunk() {
 	mapN.xy *= 1.0 - 0.45 * smoothstep( 22.0, 70.0, atDist );
 	if ( atDf > 0.002 ) mapN.xy += ( atDt.xy * 2.0 - 1.0 ) * atDf;
 	if ( atNear > 0.01 ) mapN.xy += ( atDt2.xy * 2.0 - 1.0 ) * ( 0.24 * atNear );
-	normal = normalize( tbn * mapN );`,
+${NOISE_NORMAL}	normal = normalize( tbn * mapN );`,
   );
 }
 const HQ_NORMAL = buildHQNormalChunk();
@@ -1568,6 +1558,8 @@ const UV_ASSIGN = UV_TARGETS.map((t) => `#ifdef USE_${t}\n\t${UV_VARY[t]} = atUv
  *                flanks, shaded undersides — colossi read as carved masses, not cut-outs
  *  lit: true     rim (Fresnel haze edge light) + wetness response from the shared LOOK
  *                uniforms; `wetK` scales this material's wetness, `wetMin` floors it (flesh is always wet)
+ *  noise: [joint wobble (m), hewn slope, stains, deposits], deposit: [r, g, b]  what the procedural noise does to an hq surface
+ *                (surfaceNoise.js; live only while NOISE.uNzK.x > 0: Chapter I)
  *  fog: 'cap'    linear fog capped at fogCap (silhouettes survive)
  *       'fade'   additive materials: fade toward black instead of fog colour
  * Uniform objects live on material.userData.at so callers can drive them.
@@ -1592,6 +1584,9 @@ export function patchMaterial(mat, opts = {}) {
     uDetailScale: { value: 8 },
     uDetailAmt: { value: 0 },
     uHeightM: { value: 0 },
+    // procedural noise on this surface (surfaceNoise.js): x joint wobble (m), y hewn slope, z stains, w deposits; uNzRun the deposit's colour
+    uNzM: { value: new THREE.Vector4(...(opts.noise || [0, 0, 0, 0])) },
+    uNzRun: { value: new THREE.Color(...(opts.deposit || [0, 0, 0])) },
   };
   mat.userData.at = U;
   const uvMode = opts.uv || null;
@@ -1611,10 +1606,11 @@ export function patchMaterial(mat, opts = {}) {
   const hq = lit && !!uvMode && macro && !!opts.hq && HQ_NORMAL !== null;
   const grade = lit && !!opts.grade;
   const bevel = lit && uvMode === 'box' && !!opts.bevel;
+  const planar = lit && (hq || !!opts.planar); // flat wet parts read the mirror picture (planarReflection.js)
   mat.userData.hq = hq;
   if (lit) mat.userData.lsAttached = true; // receives the lantern shadow through this patch
   mat.userData.hqDetail = opts.detail != null ? opts.detail : 1;
-  const key = `at3d|hq:${hq ? 1 : 0}|gr:${grade ? 1 : 0}|uv:${uvMode}|ash:${ash ? 1 : 0}|crack:${crack ? 1 : 0}|macro:${macro ? 1 : 0}|bv:${bevel ? 1 : 0}|shapes:${shapes ? 1 : 0}|shaft:${shaft ? 1 : 0}|shade:${shade ? 1 : 0}|lit:${lit ? 1 : 0}|br:${breathe}|an:${aniso}|gi:${gi ? 1 : 0}|ls:${lit && LS_CHUNKS_OK ? 1 : 0}|fog:${fog}`;
+  const key = `at3d|hq:${hq ? 1 : 0}|gr:${grade ? 1 : 0}|uv:${uvMode}|ash:${ash ? 1 : 0}|crack:${crack ? 1 : 0}|macro:${macro ? 1 : 0}|bv:${bevel ? 1 : 0}|shapes:${shapes ? 1 : 0}|shaft:${shaft ? 1 : 0}|shade:${shade ? 1 : 0}|lit:${lit ? 1 : 0}|br:${breathe}|an:${aniso}|gi:${gi ? 1 : 0}|ls:${lit && LS_CHUNKS_OK ? 1 : 0}|pl:${planar ? 1 : 0}|fog:${fog}`;
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
@@ -1627,6 +1623,14 @@ export function patchMaterial(mat, opts = {}) {
       // the lantern's real-time shadow (render/lanternShadow.js): shared uniforms + the AT_LSHADOW define (see patchLanternShadow)
       Object.assign(shader.uniforms, LSHADOW);
       fs = '#define AT_LSHADOW\n' + fs;
+    }
+    if (planar) {
+      Object.assign(shader.uniforms, PLANAR);
+      fs = '#define AT_PLANAR\n' + fs;
+    }
+    if (hq) {
+      Object.assign(shader.uniforms, NOISE);
+      fDecl += NOISE_DECL;
     }
 
     if (uvMode) {
@@ -1716,7 +1720,7 @@ ${UV_ASSIGN}
   }
 `;
       }
-      if (ash) inject += '  diffuseColor.rgb = mix( diffuseColor.rgb, uAshColor, smoothstep( 0.55, 0.95, vAtTop ) * uAsh );\n';
+      if (ash) inject += hq ? NOISE_ASH : '  diffuseColor.rgb = mix( diffuseColor.rgb, uAshColor, smoothstep( 0.55, 0.95, vAtTop ) * uAsh );\n';
       fs = fs.replace('#include <map_fragment>', inject);
     }
 
@@ -1749,6 +1753,9 @@ ${UV_ASSIGN}
         `#include <project_vertex>
   {
     vec4 atWp4 = vec4( transformed, 1.0 );
+    #ifdef USE_BATCHING
+      atWp4 = batchingMatrix * atWp4;
+    #endif
     #ifdef USE_INSTANCING
       atWp4 = instanceMatrix * atWp4;
     #endif
@@ -1771,7 +1778,7 @@ ${LM_VERT_BODY}`,
     }
     if (lit) {
       fDecl += 'uniform vec3 uRimColor;\nuniform float uRim;\nuniform float uWet;\nuniform float uVG;\n' + LOOK_FRAG_DECL;
-      if (fs.includes('#include <envmap_physical_pars_fragment>')) fs = fs.replace('#include <envmap_physical_pars_fragment>', '#include <envmap_physical_pars_fragment>\n' + LOOK_ENV_FN);
+      if (fs.includes('#include <envmap_physical_pars_fragment>')) fs = fs.replace('#include <envmap_physical_pars_fragment>', '#include <envmap_physical_pars_fragment>\n' + LOOK_ENV_FN + (planar ? PLANAR_FN : ''));
       const dry = uvMode ? 'smoothstep( 0.55, 0.95, vAtTop )' : '0.0';
       // porous stone darkens when wet; the water film drops roughness (sharp lantern glints)
       fs = fs.replace('#include <map_fragment>', `#include <map_fragment>
@@ -1788,22 +1795,23 @@ ${
     float atPw = clamp( uWet * ${wetK.toFixed(3)} * 1.7, 0.0, 1.0 );
     atWet = max( atWet, atPw * smoothstep( 0.4, 0.62, atPn ) * ${dry} );
     if ( uPudK.x > 0.001 && atPw > 0.12 ) {
-      float atPl = 0.74 - 0.22 * atPw;
+      float atPl = 0.74 - 0.22 * atPw${hq ? ' - 0.14 * uNzK.x' : ''}; // Chapter I: wider pools, so the planar mirror has water to show in
       atWet = max( atWet, 0.8 * smoothstep( atPl - 0.09, atPl, atPn ) * ${dry} * atPw );
       atPud = smoothstep( atPl, atPl + 0.07, atPn ) * ${dry} * uPudK.x;
-${hq ? '      if ( uHeightM > 0.0 ) atPud *= 1.0 - 0.75 * smoothstep( 0.4, 0.62, atHN );\n' : ''}      atWet = max( atWet, atPud );
+${hq ? '      if ( uHeightM > 0.0 ) atPud *= 1.0 - 0.75 * smoothstep( 0.4, 0.62, atHN ) * ( 1.0 - uNzK.x * smoothstep( atPl + 0.03, atPl + 0.1, atPn ) ); // Chapter I: the middle of a pool drowns the relief\n' : ''}      atWet = max( atWet, atPud );
     }
   }`
     : ''
 }
-${hq ? HQ_CREVICE : ''}  diffuseColor.rgb *= 1.0 - ( 0.32 - 0.14 * ${dry} ) * atWet;
-  diffuseColor.rgb *= 1.0 - uPudK.z * atPud;
+${hq ? HQ_CREVICE + NOISE_COLOR : ''}  diffuseColor.rgb *= 1.0 - ( 0.32 - 0.14 * ${dry} ) * atWet;
+  diffuseColor.rgb *= 1.0 - ${planar ? 'mix( uPudK.z, 0.7, uPlK.x )' : 'uPudK.z'} * atPud; // under a true mirror the pool is black water
   diffuseColor.rgb *= 1.0 + uVG * clamp( ( vAtW.y - cameraPosition.y ) * ( 1.0 / 24.0 ), - 1.0, 1.0 );`);
       fs = fs.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 ${
   hq
     ? `  roughnessFactor *= 0.9 + 0.2 * texture2D( uMacroMap, vAtUv * 0.083 + vec2( 0.31, 0.17 ) ).r;
-  roughnessFactor = mix( roughnessFactor, 0.92, atMossV );
+  roughnessFactor = clamp( roughnessFactor * atNzG, 0.08, 1.0 );
+  roughnessFactor = mix( roughnessFactor, 0.92, max( atMossV, atNzS ) );
 `
     : ''
 }  roughnessFactor = mix( roughnessFactor, roughnessFactor * 0.42 + 0.06, atWet );
@@ -1811,6 +1819,10 @@ ${
   // VR: a mirror-sharp wet film sparkles in motion (every head tremor moves the glint across a pixel): floor the roughness
   // (standing water is flat, so its floor is lower: the probe reflection stays crisp but never a pinpoint)
   roughnessFactor = max( roughnessFactor, ( 0.14 - 0.08 * atPud ) * clamp( atWet * 3.0, 0.0, 1.0 ) );`);
+      if (hq) {
+        fs = fs.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.0 - 0.9 * atNzM; // rust is not metal');
+        if (!fog) fs = fs.replace('#include <fog_fragment>', NOISE_FOG);
+      }
       fs = fs.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + SPEC_AA);
       // everything that reshapes the shading normal, in order, right after the normal map: brushed grain, mirror-flat puddles, box bevels
       const nrmAnchor = hq ? HQ_NORMAL : '#include <normal_fragment_maps>';
@@ -1832,8 +1844,9 @@ ${
     }
   }`;
       }
-      // standing water is flat: the stone's relief (and the detail normal) is flattened inside a puddle
-      if (macro) post += '\n  normal = normalize( mix( normal, nonPerturbedNormal, atPud * 0.92 ) );';
+      // standing water is flat: the stone's relief (and the detail normal) is flattened inside a puddle; in Chapter I a wet film fills the
+      // fine relief too, so a glossy floor carries one clean highlight and a clean reflection instead of a sparkle per texel
+      if (macro) post += `\n  normal = normalize( mix( normal, nonPerturbedNormal, ${hq ? `max( atPud * mix( 0.92, 1.0, uNzK.x ), min( uNzK.x, 1.0 ) * atWet * mix( 0.3, 0.82, ${dry} ) )` : 'atPud * 0.92'} ) );`;
       if (bevel) post += BEVEL_FRAG;
       if (post) fs = fs.replace(nrmAnchor, nrmAnchor + post);
       if (gi) {
@@ -1849,7 +1862,7 @@ ${
     float atRim = pow( 1.0 - clamp( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 );
     atRim *= 1.0 - 0.75 * clamp( dot( normalize( normal ), viewMatrix[ 1 ].xyz ), 0.0, 1.0 ); // floors keep their stone: the haze edge belongs to verticals
     totalEmissiveRadiance += uRimColor * ( atRim * uRim ) * ( 0.25 + diffuseColor.rgb );
-    totalEmissiveRadiance += uRimColor * ( atPud * 0.1 ); // standing water carries the haze's colour even when it mirrors a dark wall
+    totalEmissiveRadiance += uRimColor * ( atPud * ${planar ? '0.1 * ( 1.0 - uPlK.x )' : '0.1'} ); // standing water carries the haze's colour even when it mirrors a dark wall
   }`,
       );
       // the hint blip wave (PING above, sim/hintWave.js): shared uniforms, one uniform branch when idle
@@ -2044,11 +2057,11 @@ export class MaterialLibrary {
     const m = this.m;
     const macro = S.macro && S.macro.map;
     // Level solids (InstancedMesh, box-projected world UVs, ash on tops).
-    m.rock = this._std(S.rock, { envMapIntensity: 0.5 }, { uv: 'box', ash: 0.32, macro, role: 'rock', lit: true, hq: true, grade: true, bevel: true });
-    m.masonry = this._std(S.masonry, { envMapIntensity: 0.5 }, { uv: 'box', ash: 0.38, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
+    m.rock = this._std(S.rock, { envMapIntensity: 0.5 }, { uv: 'box', noise: [0.024, 0.34, 1, 0.5], deposit: MINERAL, ash: 0.32, macro, role: 'rock', lit: true, hq: true, grade: true, bevel: true });
+    m.masonry = this._std(S.masonry, { envMapIntensity: 0.5 }, { uv: 'box', noise: [0.014, 0.22, 0.85, 0.4], deposit: MINERAL, ash: 0.38, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
     // Crumbling ledges read differently by PATTERN (dense dark cracks) and value (paler, dusty), not hue alone.
-    m.crumble = this._std(S.masonry, { color: 0xf0e2c8, envMapIntensity: 0.4 }, { uv: 'box', ash: 0.55, crack: S.crack && S.crack.map, crackScale: 1 / 1.6, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
-    m.metal = this._std(S.metal, { envMapIntensity: 1.25 }, { uv: 'box', ash: 0.22, macro, role: 'metal', lit: true, wetK: 0.6, aniso: 0.4, hq: true, grade: true, detail: 0.6, bevel: true });
+    m.crumble = this._std(S.masonry, { color: 0xf0e2c8, envMapIntensity: 0.4 }, { uv: 'box', noise: [0.02, 0.3, 0.7, 0.3], deposit: MINERAL, ash: 0.55, crack: S.crack && S.crack.map, crackScale: 1 / 1.6, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
+    m.metal = this._std(S.metal, { envMapIntensity: 1.25 }, { uv: 'box', noise: [0, 0.1, 0.8, 0.85], deposit: RUST_RUN, ash: 0.22, macro, role: 'metal', lit: true, wetK: 0.6, aniso: 0.4, hq: true, grade: true, detail: 0.6, bevel: true });
     m.grate = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: S.grate && S.grate.map,
@@ -2059,14 +2072,15 @@ export class MaterialLibrary {
     });
     m.grate.envMapIntensity = 0.8;
     patchMaterial(m.grate, { uv: 'box', tile: 4 });
+    attachRelief(m.grate, { layer: REL.IRON, wear: 0.8 });
     // Merged decor + environment dressing (uv already in metres; vertex colour =
     // baked AO × the section grade).
-    m.decorStone = this._std(S.masonry, { vertexColors: true, envMapIntensity: 0.5 }, { uv: 'metric', ash: 0.3, macro, role: 'masonry', lit: true, hq: true, grade: true });
-    m.decorMetal = this._std(S.metal, { vertexColors: true, envMapIntensity: 1.2 }, { uv: 'metric', ash: 0.15, macro, role: 'metal', lit: true, wetK: 0.5, aniso: 0.3, hq: true, grade: true, detail: 0.6 });
-    m.decorRock = this._std(S.distant || S.rock, { vertexColors: true, envMapIntensity: 0.45 }, { uv: 'metric', ash: 0.25, macro, role: 'distant', lit: true, hq: true, grade: true, detail: 0.5 });
+    m.decorStone = this._std(S.masonry, { vertexColors: true, envMapIntensity: 0.5 }, { uv: 'metric', noise: [0.012, 0.3, 0.95, 0.45], deposit: MINERAL, ash: 0.3, macro, role: 'masonry', lit: true, hq: true, grade: true });
+    m.decorMetal = this._std(S.metal, { vertexColors: true, envMapIntensity: 1.2 }, { uv: 'metric', noise: [0, 0.12, 0.8, 0.85], deposit: RUST_RUN, ash: 0.15, macro, role: 'metal', lit: true, wetK: 0.5, aniso: 0.3, hq: true, grade: true, detail: 0.6 });
+    m.decorRock = this._std(S.distant || S.rock, { vertexColors: true, envMapIntensity: 0.45 }, { uv: 'metric', noise: [0.03, 0.4, 0.8, 0.3], deposit: MINERAL, ash: 0.25, macro, role: 'distant', lit: true, hq: true, grade: true, detail: 0.5 });
     // Organic growth (the predator's sinew through the masonry): the flesh set's
     // relief, graded to a dark, MATTE bruise-brown (art bible: never wet red).
-    m.decorFlesh = this._std(S.flesh || S.rock, { vertexColors: true, envMapIntensity: 0.8, color: S.flesh ? FLESH_GRADE : 0x3a2c28 }, { uv: 'metric', macro, role: 'flesh', lit: true, wetK: 1.4, wetMin: 0.45, breathe: 0.03, hq: true, grade: true, detail: 0.35 });
+    m.decorFlesh = this._std(S.flesh || S.rock, { vertexColors: true, envMapIntensity: 0.8, color: S.flesh ? FLESH_GRADE : 0x3a2c28 }, { uv: 'metric', noise: [0, 0.2, 0.6, 0], macro, role: 'flesh', lit: true, wetK: 1.4, wetMin: 0.45, breathe: 0.03, hq: true, grade: true, detail: 0.35 });
     m.decorFlesh.userData.matte = 0.82;
     m.decorFlesh.roughnessMap = null;
     m.decorFlesh.roughness = 0.82;
@@ -2091,6 +2105,7 @@ export class MaterialLibrary {
     // Anchor mounts: shape-selected iron with phosphor inlays.
     m.mount = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.75, envMapIntensity: 0.9 });
     patchMaterial(m.mount, { shapes: true, glowColor: PALETTE.phos, splitGap: 0.05 });
+    attachRelief(m.mount, { layer: REL.IRON });
     // Anchor glyphs (billboards): additive phosphor, fades (not fogs) with distance.
     m.glyph = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -2103,6 +2118,7 @@ export class MaterialLibrary {
     // Hazards: shape-selected rusted iron with a dull warning inlay.
     m.hazard = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.3, envMapIntensity: 0.5 });
     patchMaterial(m.hazard, { shapes: true, glowColor: 0x8a2c18 });
+    attachRelief(m.hazard, { layer: REL.IRON, slope: 1.2 });
     // Colossal silhouettes: unlit, colour follows the fog, fog capped.
     m.colossal = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, toneMapped: false });
     patchMaterial(m.colossal, { fog: 'cap', fogCap: 0.5, shade: true });

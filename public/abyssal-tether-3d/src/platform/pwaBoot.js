@@ -17,12 +17,17 @@
  * build that works). When it is ready `updates.ready` becomes true and bus 'app:update-ready' fires; the new
  * build then starts on the next cold launch, or immediately via `updates.apply()`. apply() reloads the page,
  * which ends an XR session: call it from the main menu only (it refuses while an XR session is active).
+ * The hand-over takes as long as the old worker is still answering a request (up to 5 minutes in Chromium), so the
+ * reload is decided when it HAPPENS, not when it was asked for: apply({ idle: true }) waits until the player is back in
+ * the menu, and a hand-over that hangs gets one reload, which ends those requests (applyUpdateNow).
  */
 import { BUILD } from './buildInfo.js';
 export { detectLaunchMode } from './earlyXR.js';
 
 const SW_URL = new URL('../../sw.js', import.meta.url).href;
 const SCOPE_URL = new URL('../../', import.meta.url).href;
+const HANDOVER_MS = 20 * 1000; // a waiting build that has not taken over by then: reload once
+const NUDGE_KEY = 'at3d-update-nudge'; // sessionStorage: that one reload was used in this tab (never a reload loop)
 const UPDATE_CHECK_MS = 30 * 60 * 1000; // an installed app can stay open for hours (Quest suspends, never closes)
 
 function isLocalHost(host) {
@@ -53,9 +58,10 @@ export function isStoreInstall() {
  * Registers sw.js. Resolves to an `updates` controller (never rejects):
  *   { supported, registered, ready, version, apply(), check(), onReady(fn), registration }
  * `ready` becomes true when a new build is installed and waiting; `apply()` activates it and reloads once it
- * controls the page (returns false when nothing is waiting or an XR session is running).
+ * controls the page (returns false when nothing is waiting or an XR session is running); apply({ idle: true }): the reload
+ * also waits while isBusy() (a run).
  */
-export async function registerServiceWorker({ onUpdateReady = null, isXRActive = () => false, win = typeof window !== 'undefined' ? window : null } = {}) {
+export async function registerServiceWorker({ onUpdateReady = null, isXRActive = () => false, isBusy = isXRActive, win = typeof window !== 'undefined' ? window : null } = {}) {
   const listeners = [];
   const updates = {
     supported: false,
@@ -68,10 +74,10 @@ export async function registerServiceWorker({ onUpdateReady = null, isXRActive =
       listeners.push(fn);
       if (updates.ready) fn(updates);
     },
-    apply() {
+    apply({ idle = false } = {}) {
       const reg = updates.registration;
       if (!reg || !reg.waiting || isXRActive()) return false;
-      return applyUpdateNow(reg);
+      return applyUpdateNow(reg, idle ? isBusy : isXRActive);
     },
     check() {
       const reg = updates.registration;
@@ -135,16 +141,37 @@ export async function registerServiceWorker({ onUpdateReady = null, isXRActive =
   return updates;
 }
 
-/** Activates the waiting worker and reloads once it controls the page. */
-export function applyUpdateNow(reg) {
+/** Activates the waiting worker and reloads once it controls the page and `busy()` is false (asked again every second). */
+export function applyUpdateNow(reg, busy = () => false) {
   if (!reg || !reg.waiting) return false;
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloaded) return;
-    reloaded = true;
+  let started = false;
+  let done = false;
+  const reload = () => {
+    if (done) return;
+    if (busy()) {
+      setTimeout(reload, 1000);
+      return;
+    }
+    done = true;
     window.location.reload();
-  });
+  };
+  const go = () => {
+    if (started) return;
+    started = true;
+    reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', go);
   reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+  setTimeout(() => {
+    if (started) return;
+    try {
+      if (window.sessionStorage.getItem(NUDGE_KEY)) return;
+      window.sessionStorage.setItem(NUDGE_KEY, '1');
+    } catch {
+      return; // no way to remember it: the build then waits for the next launch
+    }
+    go();
+  }, HANDOVER_MS);
   return true;
 }
 

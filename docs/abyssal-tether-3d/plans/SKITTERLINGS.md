@@ -47,6 +47,12 @@ Driven entirely by the sim's public body state, no change to the sim:
   surface point), `clearSkitter()`, `spawnSkitter(n)` (real ones), `skitter()`; `AT3D.debug.skitterlings.hunters()`. The swarm's API is
   `AT3D.debug.skitterlings.{state, burst, clear}`; `AT3D.debug.roaches` is the same object.
 
+**The hunter up close, now (LOD0, 2,360 triangles, still built from code, nothing to download).** The 160-triangle shield read as a toy at arm's length. It is a
+starved cockroach: a flared shield over a hanging head, black glass eyes, jaws that work, two veined wing cases, the left one half torn off a wet
+segmented back that breathes, thighs, thorned shins and jointed feet, whips for antennae. Three live at once at most, and only those within 6 m (Quest) draw it:
+7 k triangles, 14 k stereo, at the very worst. The far LOD is the swarm's 27 triangles as before. Its light rolls off near the lamp, so the shell stays dark
+red instead of burning out to orange. (The numbers below were measured with the 160-triangle model.)
+
 What it replaced: three skinned clones of the original Mason rig (`skitter_rig.glb`, 5.4 MB, LOD0 56.7 k / LOD1 20.7 k triangles, about 7 draw
 calls and 40 k stereo triangles EACH at LOD1, BUDGET_CH1.md's open "S6 Nightmare / Abyss over budget" item), with mandibles, eyes, maw,
 stinger, leg IK and a mixer per clone. The GLB, `mason/skitterClone.js` and `SKITTER_VIEW` / `makeSkitterViews` / `cloneSkitterScenes` are

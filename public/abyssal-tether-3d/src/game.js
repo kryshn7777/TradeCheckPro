@@ -138,7 +138,7 @@ const RIG_URL = new URL('../assets/models/mason_rig.glb', import.meta.url).href;
 // 383 k -> 293 k stereo triangles; past the fog only its glow mesh draws, MasonRigView fogHide). Desktop (high) keeps LOD0 at every
 // distance. Quest 12 (was 25): the Mason up close cost 381 k stereo triangles in S6 (budget 350 k); 12-25 m away it now draws LOD1 (-80 k).
 // The hunter skitterlings are red cockroaches now (render/skitterlingView.js: 156 / 27 triangles, <= 2 calls for all of them, its own LOD table).
-const CREATURE_LOD = { low: 10, quest: 12, high: Infinity };
+const CREATURE_LOD = { low: 4, quest: 0, high: Infinity }; // Quest: LOD1 at every range (two eyes x 64 k is a third of the frame; side by side they differ only within 3 m)
 const TEXTURE_MANIFEST_URL = new URL('../assets/textures/manifest.json', import.meta.url).href;
 
 /** Optional subsystem modules (dynamic imports; a missing/broken file → stand-in). */
@@ -1428,7 +1428,7 @@ export class Game3D {
     this._setupHoldfastView();
     this._setupComms();
     this._setupHighlights();
-    this._loadCreatureKit(); // async; the creature view attaches when the GLB arrives
+    this._loadCreature(); // async; the creature view attaches when the GLB arrives
 
     // UI last: it may read any game field during init.
     try {
@@ -1934,6 +1934,14 @@ export class Game3D {
     }
   }
 
+  /**
+   * The Mason: the rigged, skinned model (mason_rig.glb). The older kit view (mason_kit.glb, 4.3 MB) is only its fallback, so it is fetched when
+   * the rig cannot load or breaks, or with `?mason=kit`.
+   */
+  _loadCreature() {
+    if (!this._loadMasonRig()) this._loadCreatureKit();
+  }
+
   _loadCreatureKit() {
     const M = this.modules;
     const hasView = M.creatureView && typeof M.creatureView.CreatureView === 'function';
@@ -1962,7 +1970,6 @@ export class Game3D {
             this.creatureView = cv;
             this._precompile(); // the creature's programs, while still on the menu
             this.bus.emit('assets:kit', { ok: true });
-            this._loadMasonRig(cv); // async: the rigged Mason replaces the kit view when it arrives (the kit view stays as the fallback)
             // Masonry / metal / flesh detail for the creature: the level's own texture
             // sets (same manifest key as buildLevel → the renderer's cached load), so
             // nothing is decoded or uploaded twice. Optional; degrades gracefully.
@@ -1996,60 +2003,61 @@ export class Game3D {
   }
 
   /**
-   * WP-CREATURE-RIG: loads the rigged, skinned Mason (mason_rig.glb) and swaps it in for the kit view. Any failure (module, asset,
-   * construction, a later update fault) leaves / returns the creature to the kit CreatureView. `?mason=kit` keeps the kit view.
+   * WP-CREATURE-RIG: loads the rigged, skinned Mason (mason_rig.glb). Any failure (module, asset, construction, a later update fault) brings
+   * in the kit CreatureView. `?mason=kit` asks for the kit view. @returns {boolean} true when the load has started
    */
-  _loadMasonRig(kitView) {
+  _loadMasonRig() {
     const M = this.modules;
-    if (!M.masonRigView || typeof M.masonRigView.MasonRigView !== 'function' || !M.gltf || typeof M.gltf.GLTFLoader !== 'function') return;
+    if (!M.masonRigView || typeof M.masonRigView.MasonRigView !== 'function' || !M.gltf || typeof M.gltf.GLTFLoader !== 'function') return false;
     try {
-      if (typeof location !== 'undefined' && /[?&]mason=kit/.test(location.search || '')) return;
+      if (typeof location !== 'undefined' && /[?&]mason=kit/.test(location.search || '')) return false;
     } catch {
       /* no location */
     }
+    const failed = (name, err) => {
+      this._fault(name, err);
+      if (!this.creatureView) this._loadCreatureKit();
+    };
     try {
       const loader = new M.gltf.GLTFLoader();
       if (M.glbLoad && typeof M.glbLoad.attachKTX2 === 'function') M.glbLoad.attachKTX2(loader); // KTX2 textures of the GLB
       loader.load(
         RIG_URL,
         (gltf) => {
-          if (this.creatureView !== kitView) return;
+          if (this.creatureView) return;
           try {
             const rig = new M.masonRigView.MasonRigView(this.renderer.scene, gltf);
             rig.bindBus(this.bus);
             const dust = this.renderer && this.renderer.fx && this.renderer.fx.creatureDust;
             rig.bindDust(dust);
-            this._kitView = kitView;
-            if (kitView.root && kitView.root.parent) kitView.root.parent.remove(kitView.root); // its textures are never uploaded while it is out of the scene
             this.creatureView = rig;
             this._precompile(); // both LOD programs + atlases, on the menu
             this.bus.emit('assets:rig', { ok: true });
           } catch (err) {
-            this._fault('masonRigView', err);
+            this.creatureView = null;
+            failed('masonRigView', err);
           }
         },
         undefined,
-        (err) => this._fault('masonRigAsset', err),
+        (err) => failed('masonRigAsset', err),
       );
     } catch (err) {
       this._fault('masonRigAsset', err);
+      return false;
     }
+    return true;
   }
 
-  /** The rigged view failed at run time: back to the kit CreatureView. */
+  /** The rigged view failed at run time: fetch the kit CreatureView. */
   _fallbackToKit(rig) {
-    const kit = this._kitView;
     if (this.creatureView !== rig) return;
     try {
       rig.dispose();
     } catch {
       /* already broken */
     }
-    this._kitView = null;
-    if (kit) {
-      if (kit.root && !kit.root.parent && this.renderer && this.renderer.scene) this.renderer.scene.add(kit.root);
-      this.creatureView = kit;
-    } else this.creatureView = null;
+    this.creatureView = null;
+    this._loadCreatureKit();
   }
 
   /** Compiles every shader program the scene can need (Renderer3D.precompile; rare calls only). */
@@ -5722,8 +5730,8 @@ export class Game3D {
     const cv = this.creatureView;
     if (cv) {
       try {
-        // LOD0 (63 k triangles, x2 eyes) only within CREATURE_LOD on Quest / low: LOD1 (~23 k) beyond; high keeps LOD0 at every range
-        if (cv.opts && !cv.opts.variant) cv.opts.lodDistance = CREATURE_LOD[this.renderer && this.renderer.qualityTier] || CREATURE_LOD.high;
+        // LOD0 (64 k triangles) only within CREATURE_LOD, LOD1 (~22 k) beyond; high keeps LOD0 at every range
+        if (cv.opts && !cv.opts.variant) cv.opts.lodDistance = CREATURE_LOD[this.renderer && this.renderer.qualityTier] ?? CREATURE_LOD.high;
         if (cv.opts) cv.opts.reducedEffects = !!this.settings.reducedEffects; // the Mason's seam ember and wet film
         cv.update(this.creature, dt, this.renderer && this.renderer.camera); // camera drives LOD / far hiding
       } catch (err) {

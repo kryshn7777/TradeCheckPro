@@ -123,9 +123,11 @@ const atlasTex = () => new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2,
   ok(drawn === 0, 'view: nothing is drawn until the assets arrive');
   v.buildFromGLTF(mkGltf(['Bones_LyingA', 'Bones_LyingB', 'Bones_SittingWall', 'Bones_Hanging', 'Bones_Ribcage']));
   const kinds = new Set(sk.map((s) => s.kind));
-  ok(v.byKind.size >= 3 && v.byKind.size <= kinds.size + 2, `view: one instanced mesh per model mesh in use (${v.byKind.size} for ${kinds.size} kinds); kinds with no pose in the model fall back to one that exists`);
+  ok(v.byKind.size >= 3 && v.byKind.size <= kinds.size + 2, `view: ${v.byKind.size} poses of the model in use for ${kinds.size} kinds; kinds with no pose in the model fall back to one that exists`);
   const tot = [...v.byKind.values()].reduce((a, k) => a + k.items.length, 0);
-  ok(tot === sk.length, 'view: every planned skeleton is in exactly one instanced mesh');
+  ok(tot === sk.length, 'view: every planned skeleton has exactly one pose');
+  const packs = scene.children.filter((c) => /^remains-/.test(c.name) && c.name !== 'remains-blood');
+  ok(packs.length === 1 && !packs[0].isInstancedMesh && v.packs[0].stats.items === sk.length, `view: all ${sk.length} skeletons are ONE draw call (${v.packs[0].stats.verts} vertices)`);
   v.setAtlas(atlasTex(), { cells });
   ok(v.stainMesh && v.stainMesh.count === 0, 'view: the blood is ONE instanced mesh');
   // stand next to the first skeleton
@@ -134,6 +136,25 @@ const atlasTex = () => new THREE.DataTexture(new Uint8Array(16).fill(255), 2, 2,
   v.update(0.016, game);
   const near = Math.min(MAX_SHOWN.quest, sk.filter((s) => Math.hypot(s.x - cam.position.x, s.y - cam.position.y, s.z - cam.position.z) <= RANGE.quest).length);
   ok(v.stats.shown === near && near >= 1 && near <= MAX_SHOWN.quest, `view: Quest range ${RANGE.quest} m, at most ${MAX_SHOWN.quest}: ${v.stats.shown} of ${sk.length} skeletons in the buffers`);
+  {
+    // the index window holds exactly the triangles of the shown ones, and their vertices are where the plan put them
+    const g = v.packs[0].mesh.geometry;
+    const win = v.packs[0].win;
+    const want = win.items.map((it, i) => ({ i, d: Math.hypot(it.x - cam.position.x, it.y - cam.position.y, it.z - cam.position.z) })).filter((o) => o.d <= RANGE.quest).sort((p, q2) => p.d - q2.d).slice(0, MAX_SHOWN.quest);
+    const count = want.reduce((s, o) => s + win.items[o.i].count, 0);
+    ok(g.drawRange.count === count && count > 0, `view: the draw range is the near ones' ${count / 3} triangles, not the level's ${v.packs[0].stats.tris}`);
+    let far = 0;
+    for (let i = 0; i < g.drawRange.count; i++) {
+      const vi = g.index.getX(i);
+      const d = Math.hypot(g.attributes.position.getX(vi) - cam.position.x, g.attributes.position.getY(vi) - cam.position.y, g.attributes.position.getZ(vi) - cam.position.z);
+      far = Math.max(far, d);
+    }
+    ok(far <= RANGE.quest + 3, `view: every index in the window belongs to a near skeleton (farthest vertex ${far.toFixed(1)} m)`);
+    const ver = g.index.version;
+    v._last.set(1e9, 1e9, 1e9);
+    v.update(0.016, game);
+    ok(g.index.version === ver, 'view: the same set uploads nothing');
+  }
   const nearSt = st.filter((s) => Math.hypot(s.x - cam.position.x, s.y - cam.position.y, s.z - cam.position.z) <= 45).length;
   ok(v.stats.stainsShown === nearSt && nearSt >= 1, `view: ${v.stats.stainsShown} of ${st.length} stains within 45 m`);
   game.renderer.qualityTier = 'high';

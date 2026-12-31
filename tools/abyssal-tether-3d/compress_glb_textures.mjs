@@ -45,7 +45,9 @@ if (!gltfTools || !ktxTools) {
 const PLAN = {
   player_arms: { albedo: 2048, normal: 2048, orm: 2048, emissive: 1024 },
   player_body: { albedo: 1024, normal: 1024, orm: 1024, emissive: 1024, etc1s: ['albedo', 'emissive'] },
-  mason_rig: { albedo: 1024, normal: 1024, orm: 512, emissive: 512, etc1s: ['albedo', 'emissive'] },
+  // v3 (build_mason_sculpt.py): baked at 2048. The face fills the headset and keeps it; the body's normal map ships at 1024 (the close-up relief of
+  // reliefMaps.js carries the grain there) and so do both ORMs. `only`: per-texture overrides of the size and the RDO strength
+  mason_rig: { albedo: 2048, normal: 2048, orm: 1024, emissive: 512, etc1s: ['albedo', 'emissive'], linearRdo: 3.0, only: { Mason_Body_normal: { size: 1024, rdo: 1.5 } } },
   // the kit is only the rig's fallback view: its linear maps take a stronger RDO (smaller download; keeps the core precache under 80 MiB)
   mason_kit: { albedo: 1024, normal: 1024, orm: 512, emissive: 512, etc1s: ['albedo', 'emissive'], linearRdo: 2.0 },
   mason_hero: { albedo: 1024, normal: 1024, orm: 512, emissive: 512, etc1s: ['albedo', 'emissive'] },
@@ -53,6 +55,8 @@ const PLAN = {
   holdfast: { albedo: 1024, normal: 1024, orm: 1024, emissive: 512, etc1s: ['albedo'] },
   // THE DRESSER v2 (build_dresser.py): baked at 2048, shipped at 1024 (normal / ORM UASTC, ORM B = the eye-slit glow mask; albedo ETC1S)
   dresser: { albedo: 1024, normal: 1024, orm: 1024, emissive: 512, etc1s: ['albedo'] },
+  // THE USHER v2 (build_usher_sculpt.py): one 2048 atlas for the whole man; the colours keep it (ETC1S), the linear maps ship at 1024. Fetched for Chapter II only
+  usher: { albedo: 2048, normal: 1024, orm: 1024, emissive: 512, etc1s: ['albedo'], linearRdo: 1.5 },
 };
 // etc1s: roles encoded as ETC1S (about 5x smaller downloads, same 1 byte / texel on the GPU); everything else is UASTC (clean normals,
 // the close-up hands)
@@ -126,9 +130,10 @@ for (const name of only) {
     const img = t.getImage();
     if (!img || t.getMimeType() === 'image/ktx2' || Math.max(...t.getSize()) <= MIN_EDGE) continue;
     const r = role.get(t) || 'albedo';
-    const size = PLAN[name][r];
+    const own = (PLAN[name].only || {})[t.getName()] || {};
+    const size = own.size || PLAN[name][r];
     const t0 = Date.now();
-    const ktx = await encode(Buffer.from(img), { srgb: r === 'albedo' || r === 'emissive', size, uastc: !(PLAN[name].etc1s || []).includes(r), linearRdo: PLAN[name].linearRdo || 0.8 });
+    const ktx = await encode(Buffer.from(img), { srgb: r === 'albedo' || r === 'emissive', size, uastc: !(PLAN[name].etc1s || []).includes(r), linearRdo: own.rdo || PLAN[name].linearRdo || 0.8 });
     t.setImage(ktx).setMimeType('image/ktx2');
     changed++;
     console.log(`    ${t.getName().padEnd(22)} ${r.padEnd(8)} <=${size}  ${(img.length / 1e6).toFixed(2)} MB -> ${(ktx.length / 1e6).toFixed(2)} MB  ${((Date.now() - t0) / 1000).toFixed(0)} s`);

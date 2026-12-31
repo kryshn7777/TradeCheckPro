@@ -3,6 +3,30 @@
 > "This guy must be a villain. Make him in Blender." (a screen recording of a Blender sculpt: rows of grey, headless men in suits standing in a drained
 > pool, a long ribbed tube coiling out of a collar, veins and spines round it, a bright ring where a face should be; "Nightmares can be beautiful too.")
 
+## v2: re-sculpted (what the game shows now)
+
+| | the mouth | the walk |
+| --- | --- | --- |
+| ![front](img/usher_v2_front.jpg) | ![mouth](img/usher_v2_mouth.jpg) | ![walk](img/usher_v2_walk.jpg) |
+
+(Photos from the game.) The same man, the same skeleton, clips, size and behaviour; everything you see of him is new. `usher_sculpt.py` sculpts five parts as
+distance fields (coat, throat, arm, leg, mouth), `build_usher_sculpt.py` cuts three levels of detail out of them and bakes albedo, normal and
+occlusion / roughness / metal. A double-breasted coat with brass buttons, cord and epaulettes, rotted through over the ribs, its skirts in rags; what came
+up through the collar is muscle, skin and broken hoops of gristle, no two alike, set with thorns; the mouth has two rows of teeth round a light with a hole in
+the middle, which looks at you.
+
+* `usher.glb`: 3.3 MB (one 2048 atlas, KTX2), lazy: only Chapter II fetches it. 30,900 / 7,360 / 1,948 triangles + 168 for the light. **2 draws** at every level
+  of detail (it was 6 up close).
+* 53 bones: the 34 of v1, nine per hand (`Hand_X_fMa/b`), and `Bell` (the toll bell on his hip). `extras.usher` says which axis closes a finger.
+* `usherView.js` moves what the clips do not: at rest his fingers drum, one after the other; they stiffen when he listens, open before a lunge and shut with
+  it; the bell lags behind him; a swallow travels up the throat, in all of them at the same moment.
+* The lunge used to wring the throat like a cloth where it straightened (the clip undid each joint's turn along with its bend). `build_usher.py` now
+  takes out the bend only. The mouth ends up in the same place.
+
+`build_usher.py` stays the source of the skeleton, the clips and the throat's curve; its own mesh is thrown away. The rest of this page describes v1.
+
+---
+
 This is NOT a copy of that artwork. It is an original character built from code for the game's second chapter (see CHAPTER_II_PLAN.md): the owner's
 sculpt gave the idea (a suit, no head, a throat that goes on, a ring of light), not the shapes.
 

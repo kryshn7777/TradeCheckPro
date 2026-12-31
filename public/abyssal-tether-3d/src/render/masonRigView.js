@@ -4,7 +4,7 @@
  * camera), setTextures, info, dispose) plus bindBus(bus) and isRig. game.js loads it asynchronously and keeps the kit CreatureView
  * as the automatic fallback: any error while constructing or updating this view hands the creature back to the kit.
  *
- *   - Skeleton: 170 bones: neck, spine_00..17 (one per sim block), tail_0/1, the crown subtree (crown, portal archivolts, combs,
+ *   - Skeleton: 221 bones: neck, spine_00..17 (one per sim block), tail_0/1, the crown subtree (crown, portal archivolts, combs,
  *     ventral hinges, gullet rings, 7 pits, 5 stone arms x 2) and 36 legs (10 lead, 26 follower). LOD0 (<= 60 k tris) and LOD1
  *     (<= 25 k) share the skeleton and the two atlases; 4 draw calls per LOD.
  *   - Procedural layers (zero allocation): the spine follows the sim's body (one bone per block, per-bone scale from the link
@@ -24,10 +24,12 @@ import { HeadFit, headExtents } from './mason/masonFit.js';
 import { Mandibles } from './mason/masonMandibles.js';
 import { Eyes, Maw } from './mason/masonFace.js';
 import { Stinger } from './mason/masonStinger.js';
+import { Appendages } from './mason/masonAppendages.js';
 import { GAIT_MASON, GAIT_SKITTER, MasonLegs } from './mason/masonLegs.js';
 import { BodyMotion, MOTION_MASON, MOTION_SKITTER } from './mason/masonMotion.js';
 import { sectionWet, boostOf } from './creatureDust.js';
-import { makeMasonUniforms, patchMasonMaterial } from './mason/masonMaterial.js';
+import { skinUnit } from './reliefMaps.js';
+import { makeMasonUniforms, patchMasonBody, patchMasonEye, patchMasonMaterial } from './mason/masonMaterial.js';
 import { makeSkitterUniforms, patchSkitterMaterial } from './mason/skitterMaterial.js';
 import { blockScales, clamp, computeFrames, mul3, quat3, sectionHeadScale } from './mason/masonPose.js';
 
@@ -85,6 +87,7 @@ export class MasonRigView {
     const meta = parserJson && parserJson.extras && parserJson.extras.mason;
     if (!meta || !gltf.scene) throw new Error('mason_rig.glb: missing rig metadata');
     this.meta = meta;
+    this.v3 = meta.design === 'v3' && !this.opts.variant;
     this.gltf = gltf;
     this._collect(gltf);
     this._buildMaterials();
@@ -106,12 +109,18 @@ export class MasonRigView {
     this._camD = 0;
     this.fit = new HeadFit(headExtents(meta.headBounds));
     // giant mandibles on the head bone: they follow the head fit and the crown's aim; opening / snapping is driven by the clip graph's state
-    this.mandibles = new Mandibles({ variant: !!this.opts.variant, seed: (this.opts.variant ? 0.37 : 0.11) });
+    // (design v3: the tusks, the jaw, the eyes and the sting are bones and skin of the rig itself, driven by mason/masonAppendages.js; these
+    // objects then only compute the angles, the gape and the glow, and the eyes keep their halo)
+    const v3 = this.v3;
+    this.app = v3 ? new Appendages(this.bones, meta) : null;
+    this._app = { gape: 0, tusk: [0, 0], aim: null, target: null, snap: this.graph.snapshot, snake: null, t: 0, jitter: 0, reduced: false };
+    this._look = [0, 0, 0];
+    this.mandibles = new Mandibles({ variant: !!this.opts.variant, seed: (this.opts.variant ? 0.37 : 0.11), rig: v3 ? meta.tusks : null });
     this.mandibles.mount(this.root); // (the bones are detached from the scene: the horns follow the neck's world matrix each frame)
     // the face (red slit eyes, a maw that opens with the jaw) and a big stinger on the tail: all mounted on the root, driven from bone world matrices
-    this.eyes = new Eyes({ variant: !!this.opts.variant, seed: this.opts.variant ? 0.61 : 0.23 }).mount(this.root);
-    this.maw = new Maw({ variant: !!this.opts.variant }).mount(this.root);
-    this.stinger = new Stinger({ variant: !!this.opts.variant }).mount(this.root);
+    this.eyes = new Eyes({ variant: !!this.opts.variant, seed: this.opts.variant ? 0.61 : 0.23, pits: v3 ? meta.pits : null }).mount(this.root);
+    this.maw = new Maw({ variant: !!this.opts.variant, bones: v3 }).mount(this.root);
+    this.stinger = v3 ? null : new Stinger({ variant: !!this.opts.variant }).mount(this.root);
     this._baseCalls = 0;
     // per-frame scratch
     this.F = new Float32Array(SEG * 12);
@@ -221,6 +230,12 @@ export class MasonRigView {
     this.uniforms.uGlowPierce.value = this.opts.glowPierce;
     this.materials = [];
     this.emissive = null;
+    if (this.v3 && this.meshes[0][0].skeleton) {
+      // the head at rest, for the light in its throat: the crown's inverse bind matrix also undoes the quantisation of the positions
+      const sk = this.meshes[0][0].skeleton;
+      const e = sk.boneInverses[Math.max(0, sk.bones.findIndex((b) => b.name === 'crown'))].elements;
+      this.uniforms.uRest.value.set(e[12], e[13], e[14], Math.hypot(e[0], e[1], e[2]));
+    }
     const seen = new Set();
     for (const l of this.meshes) {
       for (const m of l) {
@@ -230,7 +245,9 @@ export class MasonRigView {
           seen.add(mat);
           mat.vertexColors = false;
           if (skit) patchSkitterMaterial(mat, this.uniforms);
-          else patchMasonMaterial(mat, this.uniforms);
+          else if (!this.v3) patchMasonMaterial(mat, this.uniforms);
+          else if (/Emissive/i.test(mat.name)) patchMasonEye(mat, this.uniforms);
+          else patchMasonBody(mat, this.uniforms, skinUnit(m));
           this.materials.push(mat);
           if (/Emissive/i.test(mat.name)) {
             this.emissive = mat;
@@ -312,6 +329,17 @@ export class MasonRigView {
   // ---------------------------------------------------------------------------------------------------------------
   // LOD
   // ---------------------------------------------------------------------------------------------------------------
+  /** The floor's mirror (planarReflection.js) draws the far model whatever the eye sees: on = before its pass, off = after. */
+  mirrorLod(on) {
+    if (this.meshes[1] === this.meshes[0] || (on ? this._lod !== 0 : !this._mir)) return;
+    this._mir = on;
+    if (on) {
+      const s = this.meshes[0][0] && this.meshes[0][0].boundingSphere;
+      if (s) for (const m of this.meshes[1]) m.boundingSphere.copy(s);
+      this._setLod(1, true);
+    } else this._setLod(0, true);
+  }
+
   _setLod(lod, force) {
     if (!force && lod === this._lod) return;
     this._lod = lod;
@@ -329,7 +357,7 @@ export class MasonRigView {
     }
     this.info.lod = lod;
     this._baseCalls = calls;
-    this.info.drawCalls = calls + (this.mandibles && this.mandibles.group.visible ? 2 : 0);
+    this.info.drawCalls = calls + (this.mandibles && !this.v3 && this.mandibles.group.visible ? 2 : 0);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -412,6 +440,7 @@ export class MasonRigView {
       this.legs.reset();
       this.motion.reset();
       this.fit.reset();
+      if (this.app) this.app.reset();
       const f = this._focus;
       f.yaw = f.pitch = f.vyaw = f.vpitch = f.gain = 0;
       this._speed = 0;
@@ -472,8 +501,10 @@ export class MasonRigView {
 
     // ---- bones ----
     this._poseSpine(F, S);
+    if (this.v3) this._appendages(dt, C, B, F, camera, sn, hs);
     this._poseCrown();
-    if (this.mandibles) {
+    if (this.v3) this._finishRig();
+    else if (this.mandibles) {
       // What shows at which level of detail. The EYES are what is seen from afar (two red lights in the dark), so they show at both LODs and
       // even when only the glow mesh draws (they were LOD0-only: on Quest, where LOD1 starts at 12 m, a Mason seen from further off had no red
       // eyes at all). The tusks and the stinger are long silhouettes: shown whenever the body is drawn (the small hunters only at LOD0: three of
@@ -802,6 +833,63 @@ export class MasonRigView {
       e[15] = 1;
     }
     if (this.tail1) this.tail1.matrixWorld.copy(sp[SEG - 1].matrixWorld);
+  }
+
+  /** Design v3: the jaw, the tusks, the eyes, the arms' weight, the halo and the sting (mason/masonAppendages.js), after the clips. */
+  _appendages(dt, C, B, F, camera, sn, hs) {
+    const a = this._app;
+    const nw = this.neck.matrixWorld;
+    const body = !this._glowOnly;
+    a.target = null;
+    if (camera) {
+      camera.getWorldPosition(_v1).applyMatrix4(_m4aim.copy(nw).invert());
+      const l = this._look;
+      l[0] = _v1.x;
+      l[1] = _v1.y;
+      l[2] = _v1.z;
+      a.target = l;
+      if (body) this.mandibles.setTarget(l[0], l[1], l[2]);
+    } else this.mandibles.setTarget(null);
+    // the snake's jaw (the gape on the lock, the snap on the strike) unless a cinematic / debug hold has it
+    const hold0 = this.mandibles.hold;
+    if (sn && hold0 == null && sn.jaw > -0.9) this.mandibles.hold = sn.jaw;
+    this.mandibles.update(dt, this.graph.snapshot, this._time, true);
+    this.mandibles.hold = hold0;
+    this.maw.update(dt, this.mandibles.open, true);
+    a.gape = this.maw.gape;
+    a.tusk[0] = this.mandibles.pivots[0].rotation.y;
+    a.tusk[1] = this.mandibles.pivots[1].rotation.y;
+    a.aim = this._focus;
+    a.t = this._time;
+    a.dist = this._camD;
+    a.snake = sn || null;
+    a.jitter = B.jitter || 0;
+    a.reduced = !!this.opts.reducedEffects;
+    this.app.update(dt, F, a);
+    this.eyes.update(this.graph.snapshot, this._time, true);
+    if (sn && sn.eyes > this.eyes.glow) this.eyes.boost(sn.eyes);
+    {
+      // the split face (its doors' yaw) or the jaw, whichever stands wider
+      const door = Math.max(Math.abs(this.bones.portal_comb_L0.quaternion.y), Math.abs(this.bones.portal_comb_R0.quaternion.y)) * 2;
+      const open = Math.max((door - 0.1) / 0.42, (a.gape - 0.15) * 0.75);
+      this.uniforms.uThroat.value = open < 0 ? 0 : open > 1 ? 1 : open;
+    }
+    this.uniforms.uEye.value.set(this.eyes.glow, this._camD, hs, this._time % 1000);
+    this.uniforms.uLife.value.set(this.app.breath, a.reduced ? 0.4 : 1, this.app.blink, this.app.rouse);
+  }
+
+  /** Once per frame after the pose: the halos of the two big eyes, on their bones (the doors carry them apart when the face opens), and the sting's chain. */
+  _finishRig() {
+    this.eyes.ride(this.bones, this.root.matrixWorld, this._camD);
+    this.info.drawCalls = this._baseCalls + this.eyes.calls();
+    this.uniforms.uThroatPos.value.set(0, 0.75, 0.75).applyMatrix4(this.bones.crown.matrixWorld);
+    // the sting hangs on the tail bone (the spine bones are written straight in world space, their children are not composed)
+    let p = this.spine[SEG - 1];
+    for (const b of this.app.sting) {
+      b.updateMatrix();
+      b.matrixWorld.multiplyMatrices(p.matrixWorld, b.matrix);
+      p = b;
+    }
   }
 
   _poseCrown() {

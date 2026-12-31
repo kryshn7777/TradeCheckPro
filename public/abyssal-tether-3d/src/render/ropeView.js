@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../sim/config3d.js';
 import { PALETTE } from './materials.js';
 import { RopeFx } from './ropeFx.js';
+import { RELIEF } from './reliefMaps.js';
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
 function hyp(x, y, z = 0) {
@@ -117,11 +118,12 @@ class RopeStrand {
     });
     this.mat.dithering = true;
     this.mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRelK = RELIEF.uRelK;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec3 aRope;\nvarying vec3 vRope;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRope = aRope;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vRope;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRope;\nuniform vec4 uRelK;')
         .replace(
           '#include <normal_fragment_maps>',
           `  {
@@ -131,6 +133,15 @@ class RopeStrand {
     float atH = 0.5 - 0.5 * cos( 6.28318 * atP );
     float atF = step( 0.5, dot( vRope.xy, vRope.xy ) ) * ( 1.0 - smoothstep( 1.5, 4.5, length( vViewPosition ) ) );
     diffuseColor.rgb *= 1.0 + ${STRAND_TINT.toFixed(2)} * ( atH - 0.5 ) * atF;
+    // the roughness of twisted fibre: greasy grooves, dry worn crowns, and wear that wanders along the length (procedural, no texture)
+    float atW = fract( sin( floor( vRope.z * 9.0 ) * 12.9898 ) * 43758.5453 );
+    float atW1 = fract( sin( ( floor( vRope.z * 9.0 ) + 1.0 ) * 12.9898 ) * 43758.5453 );
+    float atWn = mix( atW, atW1, smoothstep( 0.0, 1.0, fract( vRope.z * 9.0 ) ) );
+    float atY = 0.5 + 0.5 * sin( 75.4 * atP + 44.0 * vRope.z ); // the yarns inside a strand
+    float atRk = min( uRelK.x, 1.0 ) * atF;
+    roughnessFactor = clamp( roughnessFactor * mix( 1.0, 0.72 + 0.5 * atH + 0.25 * atWn, atRk ), 0.1, 1.0 );
+    metalnessFactor *= mix( 1.0, 0.35, atRk );
+    diffuseColor.rgb *= mix( 1.0, ( 0.78 + 0.3 * atWn ) * ( 0.88 + 0.2 * atY ), atRk );
   }
 #include <normal_fragment_maps>`,
         );

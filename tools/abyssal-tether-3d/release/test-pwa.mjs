@@ -8,7 +8,7 @@
  *  2. offline      server STOPPED, reload (and a deep link): the game boots to the menu, zero failed requests,
  *                  every same-origin request the game made is in the precache list (nothing needed is excluded),
  *                  a run starts and plays offline, and the VR mock enters
- *  3. update       a new build is deployed: it downloads only the changed file, 'update ready' is signalled,
+ *  3. update       a new build is deployed during a run: it downloads only the changed file, 'update ready' is signalled,
  *                  apply() activates it, the page then runs the new build and the old cache is gone
  *  4. bad deploy   sw.js lists a revision the server does not serve (half-finished upload) and a file that 404s:
  *                  the install is rejected, the player stays on the previous build; a repaired deploy then updates
@@ -98,6 +98,9 @@ async function scenarioInstallOffline(label, prefix, browser) {
   copyGame(dir);
   const d1 = await deploy(dir, '9.0.0+{hash}');
   const core = new Set(d1.core.map((e) => e.url));
+  // art the game runs without (gen-precache.mjs DEFAULT_LAZY: big models with a stand-in, the voice clips), cached on first use
+  const lazy = new Set(d1.lazy.map((e) => e.url || e));
+  const optional = (rel) => lazy.has(rel) && !/\.m?js$/.test(rel);
   const srv = await createStaticServer({ root: dir, prefix }).start();
   const ctx = await browser.newContext();
   const page = await newPage(ctx, { xr: true });
@@ -158,10 +161,12 @@ async function scenarioInstallOffline(label, prefix, browser) {
   const notInCache = [...requests].filter((p) => {
     const rel = decodeURIComponent(p).slice(new URL(base).pathname.length);
     if (rel === '' || rel === 'sw.js') return false;
-    return !core.has(rel);
+    return !core.has(rel) && !optional(rel);
   });
-  check(`[${label}] offline: no request failed`, failed.length === 0, failed.slice(0, 5));
-  check(`[${label}] offline: every request the game made is in the precache list (nothing needed excluded)`, notInCache.length === 0, notInCache.slice(0, 10));
+  const hard = failed.filter((f) => !optional(decodeURIComponent(new URL(f.split(' ')[0]).pathname).slice(new URL(base).pathname.length)));
+  check(`[${label}] offline: no request failed but the optional art`, hard.length === 0, hard.slice(0, 5));
+  check(`[${label}] offline: every request the game made is in the precache list, or optional art`, notInCache.length === 0, notInCache.slice(0, 10));
+  check(`[${label}] no code is optional: every script is precached`, !d1.lazy.some((e) => /\.m?js$/.test(e.url || e)), d1.lazy.map((e) => e.url || e).filter((u) => /\.m?js$/.test(u)));
   check(`[${label}] offline: a run starts and VR enters`, await page.evaluate(() => window.AT3D.debug.state().state === 'playing' && window.AT3D.game.xrActive));
   // deep link: any navigation inside the scope gets the app shell
   const deep = await ctx.newPage();
@@ -180,33 +185,40 @@ async function scenarioUpdate(browser) {
   const srv = await createStaticServer({ root: dir, prefix: SUB }).start();
   const ctx = await browser.newContext();
   const page = await newPage(ctx, { xr: true });
-  await page.goto(srv.base + QS);
+  await page.goto(srv.base + QS + (QS ? '&' : '?') + 'fx=low'); // (nothing here looks at the picture: a software renderer needs seconds for a full frame)
   await waitBooted(page);
   await until(async () => (await swState(page)).controller, { timeout: 60000, label: 'sw controlling' });
   await until(async () => (await swVersion(page)) === d1.version, { timeout: 30000, label: 'v1 active' });
 
-  // ---- deploy v2: one file changes -------------------------------------------------------------------------------
+  // The rule (main.js startPlatformServices): a waiting build is taken at once while the player is only in the menu, never in a run or in VR.
+  await waitUpdatesApi(page);
+  await page.evaluate(() => {
+    window.AT3D.game.start('normal');
+    window.AT3D.debug.step(1);
+  });
+
+  // ---- deploy v2 during a run: one file changes -------------------------------------------------------------------------------
   const marker = `/* at3d-test-v2 ${Date.now()} */`;
   fs.appendFileSync(path.join(dir, 'style.css'), `\n${marker}\n`);
   const d2 = await deploy(dir, '9.2.0+{hash}');
   const changed = d2.core.filter((e) => d1.core.find((o) => o.url === e.url)?.rev !== e.rev).map((e) => e.url);
+  const later = new Set(d2.lazy.map((e) => e.url || e)); // optional art the run fetches on its own
   srv.clearHits();
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90000 });
-  await waitBooted(page);
-  await waitUpdatesApi(page);
+  await page.evaluate(() => void window.AT3D.game.updates.check());
   const ready = await until(() => page.evaluate(() => !!(window.AT3D.game.updates && window.AT3D.game.updates.ready)), { timeout: 150000, label: 'update ready' }).catch(() => false);
   check('[update] a new build downloads in the background and "update ready" is signalled', !!ready, { changed });
   const fetched = [...new Set(srv.state.hits.filter((h) => h.method === 'GET').map((h) => h.path.slice(SUB.length)))];
-  const heavy = fetched.filter((f) => /\.(glb|jpg|png|js|json)$/.test(f) && !['sw.js'].includes(f) && !/^icons\//.test(f) && f !== 'manifest.webmanifest');
+  const heavy = fetched.filter((f) => /\.(glb|jpg|png|js|json)$/.test(f) && !['sw.js'].includes(f) && !later.has(f) && !/^icons\//.test(f) && f !== 'manifest.webmanifest');
   check('[update] only the changed file was downloaded again (unchanged files copied from the previous cache)', heavy.length === 0 && fetched.includes('style.css'), { changed, fetched });
-  check('[update] the old build keeps running until the player applies it', (await swVersion(page)) === d1.version, await swVersion(page));
+  check('[update] a run is never interrupted: the old build keeps running', (await swVersion(page)) === d1.version && (await page.evaluate(() => window.AT3D.game.state)) === 'playing', await swVersion(page));
   const st = await swState(page);
   check('[update] both builds are cached while the update waits', Object.keys(st.caches).filter((n) => n.includes(':core-')).length === 2, Object.keys(st.caches));
   // apply (only from the menu / outside XR)
-  const applied = await page.evaluate(() => window.AT3D.game.updates.apply());
+  // apply() reloads the page: that may land before its answer does, and while the next question is being asked
+  await page.evaluate(() => (window.__oldPage = true));
+  const applied = await page.evaluate(() => window.AT3D.game.updates.apply()).catch((e) => /navigation/.test(String(e)) || Promise.reject(e));
   check('[update] apply() activates the waiting build', applied === true);
-  await sleep(1500);
-  await waitBooted(page);
+  await until(() => page.evaluate(() => !window.__oldPage && !!(window.AT3D && window.AT3D.game && window.AT3D.game.booted)).catch(() => false), { timeout: 120000, label: 'the page reloaded into the new build' });
   await until(async () => (await swVersion(page)) === d2.version, { timeout: 30000, label: 'v2 active' });
   await waitUpdatesApi(page);
   const css = await page.evaluate(() => fetch('style.css').then((r) => r.text()));
@@ -218,7 +230,7 @@ async function scenarioUpdate(browser) {
   fs.appendFileSync(path.join(dir, 'style.css'), '\n/* at3d-test-v3 */\n');
   const d3 = await deploy(dir, '9.3.0+{hash}');
   fs.writeFileSync(path.join(dir, 'style.css'), goodCss); // the upload of style.css "has not landed"
-  await page.evaluate(() => window.AT3D.game.updates.check());
+  await page.evaluate(() => void window.AT3D.game.updates.check());
   await sleep(4000);
   const bad = await page.evaluate(async () => {
     const r = (await navigator.serviceWorker.getRegistrations())[0];
@@ -236,7 +248,7 @@ async function scenarioUpdate(browser) {
   fs.appendFileSync(path.join(dir, 'style.css'), '\n/* at3d-test-v3b */\n');
   const d3b = await deploy(dir, '9.3.1+{hash}');
   srv.state.blocked.add(SUB + 'style.css');
-  await page.evaluate(() => window.AT3D.game.updates.check());
+  await page.evaluate(() => void window.AT3D.game.updates.check());
   await sleep(5000);
   const bad2 = await page.evaluate(async () => {
     const r = (await navigator.serviceWorker.getRegistrations())[0];
@@ -248,9 +260,9 @@ async function scenarioUpdate(browser) {
 
   // repaired deploy: the next check succeeds
   srv.state.blocked.clear();
-  await page.evaluate(() => window.AT3D.game.updates.check());
-  const fixed = await until(() => page.evaluate(() => !!window.AT3D.game.updates.ready), { timeout: 60000, label: 'repaired update ready' }).catch(() => false);
-  check('[bad deploy] once the deploy is repaired the update goes through', !!fixed);
+  await page.evaluate(() => void window.AT3D.game.updates.check()).catch(() => 0); // (the menu reloads into the new build)
+  const fixed = await until(async () => (await swVersion(page)) === d3b.version && (await page.evaluate(() => !!(window.AT3D && window.AT3D.game && window.AT3D.game.booted))), { timeout: 90000, label: 'repaired update taken' }).catch(() => false);
+  check('[bad deploy] once the deploy is repaired the update goes through, and the idle menu takes it by itself', !!fixed, await page.evaluate(async () => { const r = (await navigator.serviceWorker.getRegistrations())[0]; const G = window.AT3D && window.AT3D.game; return { waiting: !!r.waiting, installing: r.installing && r.installing.state, state: G && G.state, ready: G && G.updates && G.updates.ready, xr: G && G.xrActive }; }).catch(String).then(async (o) => ({ o, runs: await swVersion(page).catch(String), want: d3b.version })));
   await ctx.close();
   await srv.stop();
 }

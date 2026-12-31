@@ -134,10 +134,12 @@ function startPlatformServices(game) {
       pwa.requestPersistentStorage().then((persisted) => (game.persisted = persisted));
       const updates = await pwa.registerServiceWorker({
         isXRActive: () => game.xrActive,
+        isBusy: () => game.xrActive || game.state !== 'menu',
         onUpdateReady: (u) => {
           game.bus.emit('app:update-ready', { apply: () => u.apply() });
           // A new build is waiting: take it right away while the player is only in the menu (never in VR or mid-run).
-          if (!game.xrActive && game.state === 'menu') u.apply();
+          // If a run starts before the new build has taken over, the reload waits until the player is back in the menu.
+          if (!game.xrActive && game.state === 'menu') u.apply({ idle: true });
         },
       });
       game.updates = updates;

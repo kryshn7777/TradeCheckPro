@@ -652,7 +652,8 @@ def key_rot(pb, frame, e):
     pb.keyframe_insert("rotation_euler", frame=frame)
 
 
-REST_STRAIGHT = {}  # neck bone -> the pose rotation that makes it parallel to its parent (the inverse of its rest bend)
+REST_STRAIGHT = {}  # neck bone -> the pose rotation that makes it point where its parent points: the bend alone, no turn about its own length (that wrung the throat like a cloth)
+LEAN_AXIS = {}  # neck bone -> the X axis all of the straightened throat shares, in this bone's own frame
 
 
 def key_quat(pb, frame, q):
@@ -661,12 +662,14 @@ def key_quat(pb, frame, q):
     pb.keyframe_insert("rotation_quaternion", frame=frame)
 
 
-def neck_q(i, sway=(0.0, 0.0, 0.0), straighten=0.0, lean=0.0):
-    """Pose rotation of throat bone i (0-based): a sway (euler), blended toward straight, and a forward lean about its local X."""
+def neck_q(i, sway=(0.0, 0.0, 0.0), straighten=0.0, lean=0.0, arc=0.0):
+    """Pose rotation of throat bone i (0-based): a sway (euler), blended toward straight, a lean about its local X, a forward arc about the straightened throat's X."""
     from mathutils import Quaternion
     q = Quaternion((1, 0, 0, 0))
     if straighten > 0:
         q = Quaternion((1, 0, 0, 0)).slerp(REST_STRAIGHT[f"Neck{i + 1:02d}"], min(1.0, straighten))
+    if arc:
+        q = q @ Quaternion(LEAN_AXIS[f"Neck{i + 1:02d}"], arc)
     if lean:
         q = q @ Euler((lean, 0, 0), "XYZ").to_quaternion()
     return q @ Euler(sway, "XYZ").to_quaternion()
@@ -752,9 +755,10 @@ def clip_lunge(pbs, frame, t):
     for i in range(NECK_BONES):
         k = (i + 1) / NECK_BONES
         straight = 1.0 * fwd
-        lean = 0.100 * fwd - 0.035 * back  # an even forward arc: 14 bones x 0.1 rad = 80 degrees at the ring
+        lean = -0.035 * back
+        arc = 0.100 * fwd  # an even forward arc: 14 bones x 0.1 rad = 80 degrees at the ring
         sway = (-0.10 * k * back, 0, 0.03 * math.sin(2 * math.pi * t * 3 + i))
-        key_quat(pbs[f"Neck{i + 1:02d}"], frame, neck_q(i, sway, straight, lean))
+        key_quat(pbs[f"Neck{i + 1:02d}"], frame, neck_q(i, sway, straight, lean, arc))
     key_rot(pbs["Spine2"], frame, (0.20 * fwd - 0.08 * back, 0, 0))
     key_rot(pbs["Spine3"], frame, (0.14 * fwd - 0.05 * back, 0, 0))
     key_rot(pbs["Pelvis"], frame, (0.12 * fwd, 0, 0))
@@ -849,10 +853,14 @@ def main():
     mod = ob.modifiers.new("Armature", "ARMATURE")
     mod.object = arm
     # the rest bend of every throat bone (what 'straight' means for the lunge)
+    twist = Matrix.Identity(3)
     for i in range(NECK_BONES):
         pb = arm.pose.bones[f"Neck{i + 1:02d}"]
         rrel = (pb.parent.bone.matrix_local.inverted() @ pb.bone.matrix_local).to_3x3()
-        REST_STRAIGHT[pb.name] = rrel.inverted().to_quaternion()
+        swing = (rrel @ Vector((0, 1, 0))).rotation_difference(Vector((0, 1, 0))).to_matrix()  # its direction onto its parent's
+        REST_STRAIGHT[pb.name] = (rrel.inverted() @ swing @ rrel).to_quaternion()
+        twist = twist @ (swing @ rrel)  # what is left of the rest frames once the bends are out: turns about the common axis
+        LEAN_AXIS[pb.name] = twist.inverted() @ Vector((1, 0, 0))
     # clips
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="POSE")
@@ -874,8 +882,9 @@ def main():
     bb = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
     height = max(c.z for c in bb)
     report = {"tris": tris, "verts": len(mesh.vertices), "bones": len(arm.data.bones), "clips": list(acts.keys()), "height": round(height, 3),
-              "throat_length": round(float(NECK_S[-1]), 3), "materials": list(PALETTE.keys())}
-    log(json.dumps(report))
+              "throat_length": round(float(NECK_S[-1]), 3), "materials": list(PALETTE.keys()),
+              "throat": [[round(float(p[0]), 6), round(float(p[2]), 6), round(float(-p[1]), 6)] for p in NECK_PATH]}  # (glTF frame: build_usher_sculpt.py bends the new throat along it)
+    log({k: v for k, v in report.items() if k != "throat"})
     with open(os.path.join(args.out, "usher_report.json"), "w") as fh:
         json.dump(report, fh, indent=1)
     export_glb(arm, ob)

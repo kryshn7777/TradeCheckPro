@@ -219,8 +219,9 @@ Properties:
 - **Integrity check.** Each download must match its revision, or the install fails and is retried
   later, so a half-finished upload never reaches players (tested).
 - **No mid-session swaps.** No automatic `skipWaiting()`. A new build activates on the next cold
-  launch, or from the main menu via `applyUpdateNow()` (it reloads, which ends XR, so never call it
-  in a session).
+  launch, or in the main menu: the game takes it there by itself (`apply({ idle: true })`). The browser may
+  hold the hand-over back for minutes while the old worker answers a request, so the reload is decided when it
+  happens: if a run has started by then it waits for the menu. A hand-over that hangs gets one reload after 20 s.
 - **Scoped cache names** (`at3d/play/:...` vs `at3d/beta/:...`) so staging and production on one
   origin never delete each other's caches.
 - `requestPersistentStorage()` asks the browser not to evict caches and saves (Functional.4).
