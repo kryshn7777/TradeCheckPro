@@ -33,7 +33,7 @@ export const CHAPTERS = {
     name: 'Chapter I: The Descent',
     data: LEVEL_DATA_3D,
     /** Level3D for a variant. ch1: the default data, exactly as Game3D builds it today. */
-    makeLevel: (variant) => withDecor(new Level3D(BARE ? Object.assign({}, LEVEL_DATA_3D, { setPieces: null }) : undefined, variant)),
+    makeLevel: (variant) => withDecor(new Level3D(BARE ? Object.assign({}, LEVEL_DATA_3D, { setPieces: null, wayPieces: null }) : undefined, variant)),
     routes: CH1,
   },
 };
