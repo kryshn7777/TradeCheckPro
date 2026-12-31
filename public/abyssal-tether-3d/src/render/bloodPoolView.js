@@ -45,7 +45,7 @@ const FRAG = /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
 uniform sampler2D uPool; // r: the root of the depth, g: the mark on the stone
-uniform vec4 uInkVR[ 5 ];
+uniform vec4 uInkVR[ 6 ];
 uniform float uT;
 varying vec2 vC;
 varying vec3 vW;

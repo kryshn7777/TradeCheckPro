@@ -857,7 +857,7 @@ flat varying highp vec4 vLmRect;
 #endif
 `;
 const LM_VERT_BODY = `#ifdef AT_LM
-  vLmLayer = - 1.0;
+  vLmLayer = iLm < - 0.5 ? - 2.0 : - 1.0; // (-2: a thing to use, inkShade.js markMaterial)
   vLmUv = vec2( 0.0 );
   vLmRect = vec4( 0.0 );
   if ( iLm > 0.5 ) {

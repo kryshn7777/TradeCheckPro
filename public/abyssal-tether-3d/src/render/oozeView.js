@@ -51,7 +51,7 @@ const FRAG = /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
 uniform sampler2D uMap;
-uniform vec4 uInkVR[ 5 ];
+uniform vec4 uInkVR[ 6 ];
 varying vec2 vUv;
 varying vec3 vW;
 varying vec3 vN;

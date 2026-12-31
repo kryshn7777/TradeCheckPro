@@ -205,7 +205,7 @@ const tone = THREE.ShaderChunk.tonemapping_fragment;
   ok(/#ifdef AT_PEN_STONE/.test(drawn) && !/AT_PEN_STONE/.test(R.areaPatch('dress').finish('#include <map_fragment>')), 'walls and floors, not carved stone');
   ok(/#if defined\( TONE_MAPPING \) && defined\( STANDARD \)\s*#define AT_PEN_STONE/.test(R.areaPatch('solid').decl), 'not in the mirror and the probes');
   ok(new RegExp(`gl_FragColor\\.a = 1\\.0 - ${S.INK.pen.toFixed(3).replace('.', '\\.')} \\* atPenStone`).test(THREE.ShaderChunk.tonemapping_fragment) && S.INK.pen < 0.7 && /\( 1\.0 - qa \) \/ \$\{INK\.pen/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha (never as deep as the mark of the Mason)');
-  const out = new Float32Array(20);
+  const out = new Float32Array(24);
   const pal = A.INK_PALETTES[1];
   const lum = (i) => out[i] * 0.2126 + out[i + 1] * 0.7152 + out[i + 2] * 0.0722;
   for (const p of pal) {
@@ -222,7 +222,40 @@ const tone = THREE.ShaderChunk.tonemapping_fragment;
   S.setPalette(pal[0], pal[1], 0.5, 0, out);
   ok(mid > 0.5 && out[7] === 0 && out[11] === 0 && out[15] === 0 && out[16] === 0, 'none of it through the night vision goggles');
   S.setPalette(null, null, 0, 1, out);
-  ok(out[7] === 0 && out[15] === 0, 'a place without a palette is left alone');
+  ok(out[7] === 0 && out[15] === 0 && out[23] === 0, 'a place without a palette is left alone');
+
+  // never grey, never a hole (INK_STYLE.md, "Not grey, not black")
+  const sat = (i) => 1 - Math.min(out[i], out[i + 1], out[i + 2]) / Math.max(out[i], out[i + 1], out[i + 2]);
+  const hueOf = (i) => (Math.atan2(Math.sqrt(3) * (out[i + 1] - out[i + 2]), 2 * out[i] - out[i + 1] - out[i + 2]) * 180) / Math.PI;
+  let palest = 1;
+  let grass = 0;
+  for (let a = 0; a < pal.length; a++) {
+    for (let w = 0; w <= 1; w += 0.05) {
+      S.setPalette(pal[a], pal[Math.min(a + 1, pal.length - 1)], w, 1, out);
+      palest = Math.min(palest, sat(20));
+      if (a >= 3 && hueOf(20) > 80 && hueOf(20) < 150) grass++;
+      if (Math.abs(lum(20) - 1) > 1e-5) ok(false, 'the middle colour moves hue, not lightness');
+    }
+  }
+  ok(palest > 0.45, 'the colour between light and shadow is a colour everywhere, borders of two areas too (teal + rust in equal parts was grey): ' + palest.toFixed(2));
+  ok(grass === 0, 'and from teal to rust it goes through violet, not through a meadow');
+  const press = S.INK_GLSL;
+  ok(/uInkVR\[ 5 \]\.a \* mine/.test(press) && /float mine = smoothstep\( 0\.75, 1\.50, d \)/.test(press), 'your own hands keep their colours');
+  ok(S.INK.deep > 0.08 && S.INK.deep < 0.2 && S.INK.deepFar[2] < 0.5, 'near you the dark is a dark colour, far away it stays dark');
+  ok(S.INK.calm[2] > S.INK.keep && S.INK.calm[2] < 1, 'far stone is calmer, but still in steps');
+}
+
+// things to take or to use have a gold edge
+{
+  const u = { a: S.INK.mark, pen: 1 - S.INK.pen };
+  ok(u.a < u.pen - 0.05 && 1 - u.a < 0.72 && u.a >= 0.3, 'its number in the alpha is neither the Mason nor a joint nor the edge of the Mason');
+  const m = S.markMaterial(new THREE.MeshStandardMaterial());
+  ok(m.defines.AT_MARK === '' && m.defines.STANDARD === '', 'a marked material stays the material it was');
+  for (const f of ['pickupsView', 'knockerView', 'weaponView', 'droppedProps', 'jetpackView', 'climbView']) if (!/markMaterial\(/.test(read(`render/${f}.js`))) ok(false, f + ' is not marked');
+  const pk = read('render/pickupsView.js');
+  ok(/blendSrcAlpha: THREE\.ZeroFactor,\s*blendDstAlpha: THREE\.OneFactor/.test(pk), 'the glow round the loot leaves that number alone');
+  const ov = read('render/objectivesView.js');
+  ok(/!this\._objectives\.fixtureDone\(fs\.fi\)\) mark\.array\.fill\(-1, from, n\)/.test(ov) && /iLm < - 0\.5 \? - 2\.0 : - 1\.0/.test(read('render/materials.js')), 'bells, weights and gates are gold until they are done');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

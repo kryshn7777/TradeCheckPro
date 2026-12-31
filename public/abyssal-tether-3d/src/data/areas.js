@@ -81,14 +81,14 @@ export const JOINTS = Object.freeze({
  */
 export const INK_PALETTES = Object.freeze({
   1: Object.freeze([
-    { shade: ['#3f6fa8', 0.6], light: ['#ffe2b0', 0.25], haze: ['#5d7f9c', 0.5], gloom: 0.15 }, // The Threshold: lamp gold, night blue
-    { shade: ['#5a4aa0', 0.62], light: ['#ffcf8a', 0.25], haze: ['#7a5a78', 0.45], gloom: 0.75 }, // The Long Swing: orange, violet
-    { shade: ['#7a3f78', 0.6], light: ['#e8f0a0', 0.3], haze: ['#7f8f58', 0.45], gloom: 0.75 }, // Broken Gallery: sick green, plum
-    { shade: ['#2f3f9a', 0.55], light: ['#ffd9a0', 0.35], haze: ['#2f8a94', 0.5], gloom: 0.6 }, // The Listening Vault: teal, indigo, a little gold
-    { shade: ['#1f6a80', 0.6], light: ['#ffb48a', 0.3], haze: ['#8a3f34', 0.45], gloom: 0.85 }, // The Gullet Stair: red, petrol
-    { shade: ['#35588a', 0.62], light: ['#ffc8a0', 0.3], haze: ['#6a5a74', 0.45], gloom: 0.8 }, // The Two Descents: rust, steel blue
-    { shade: ['#3a52b0', 0.5], light: ['#fff0c8', 0.4], haze: ['#8296c0', 0.55], gloom: 0.5 }, // The Hollow Nave: moonlight, candle
-    { shade: ['#2f6a8a', 0.62], light: ['#ffe09a', 0.3], haze: ['#a8803c', 0.45], gloom: 0.85 }, // The Last Throat: gold, sea blue
+    { shade: ['#3f6fa8', 0.6], light: ['#ffe2b0', 0.25], haze: ['#5d7f9c', 0.5], mid: ['#3f8f8f', 0.75], gloom: 0.15 }, // The Threshold: lamp gold, night blue
+    { shade: ['#5a4aa0', 0.62], light: ['#ffcf8a', 0.25], haze: ['#7a5a78', 0.45], mid: ['#b0603a', 0.75], gloom: 0.75 }, // The Long Swing: orange, violet
+    { shade: ['#7a3f78', 0.6], light: ['#e8f0a0', 0.3], haze: ['#7f8f58', 0.45], mid: ['#8f9a3a', 0.75], gloom: 0.75 }, // Broken Gallery: sick green, plum
+    { shade: ['#2f3f9a', 0.55], light: ['#ffd9a0', 0.35], haze: ['#2f8a94', 0.5], mid: ['#2a9c9c', 0.75], gloom: 0.6 }, // The Listening Vault: teal, indigo, a little gold
+    { shade: ['#1f6a80', 0.6], light: ['#ffb48a', 0.3], haze: ['#8a3f34', 0.45], mid: ['#a8452e', 0.65], gloom: 0.85 }, // The Gullet Stair: red, petrol
+    { shade: ['#35588a', 0.62], light: ['#ffc8a0', 0.3], haze: ['#6a5a74', 0.45], mid: ['#b0603c', 0.75], gloom: 0.8 }, // The Two Descents: rust, steel blue
+    { shade: ['#3a52b0', 0.5], light: ['#fff0c8', 0.4], haze: ['#8296c0', 0.55], mid: ['#5674cc', 0.58], gloom: 0.5 }, // The Hollow Nave: moonlight, candle
+    { shade: ['#2f6a8a', 0.62], light: ['#ffe09a', 0.3], haze: ['#a8803c', 0.45], mid: ['#c08a34', 0.75], gloom: 0.85 }, // The Last Throat: gold, sea blue
   ]),
 });
 

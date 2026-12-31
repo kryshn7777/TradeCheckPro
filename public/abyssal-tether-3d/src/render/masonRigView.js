@@ -45,7 +45,6 @@ const DEFAULTS = {
   size: 1,
   clipRate: 1, // mixer speed (the skitterling twitches 1.5x faster)
   twitch: 0, // procedural quiver amplitude (fraction of the link length)
-  farDistance: 40, // beyond this the pose is refreshed every 2nd frame (CPU LOD; the haze has hidden all but the glow well before 40 m)
   // Beyond the fog's far distance + this margin (m, nearest spine point) only the emissive mesh is drawn: the stone and the crown have
   // no emissive, so there they shade to the pure fog colour and cannot be seen; the glow (uGlowPierce) still shows through the haze.
   // Never during a sighting (the fog cap shows the silhouette on purpose). 0 = off (the skitterlings: their veins glow on every mesh).
@@ -169,8 +168,6 @@ export class MasonRigView {
     this._speed = 0;
     this._wasVisible = false;
     this._hug = 3.2 * this.opts.size;
-    this._farAcc = 0;
-    this._farTick = 0;
     this._focus = { yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, gain: 0 };
     this._gaze = new THREE.Vector3();
     this.dread = null; // mason/masonDread.js, from masonAttackGlue.js
@@ -449,14 +446,8 @@ export class MasonRigView {
       this._setLod(lodWant, true);
     } else this._setLod(lodWant);
     const lodFar = this._lod === 1;
-    if (o.farDistance && camD > o.farDistance) {
-      // far skitterlings: the whole pose is refreshed every 2nd frame (the stale pose is drawn in between)
-      this._farAcc += dt;
-      this._farTick ^= 1;
-      if (this._farTick) return;
-      dt = this._farAcc;
-      this._farAcc = 0;
-    } else this._farAcc = 0;
+    // (It is posed on every frame at every distance. Past 40 m it used to be every second one, hidden by the haze of the time: a thing that crawls at
+    // 5-14 m/s then stands still and jumps, and it is seen from much further now. The cost is the one a near Mason has anyway.)
 
     // ---- teleports / respawns: forget footholds and springs ----
     const hx0 = sp[0];

@@ -19,6 +19,7 @@
  */
 
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { CONFIG } from '../sim/config3d.js';
 import { ITEM } from '../sim/inventory3d.js';
 import { buildTemplates } from './pickupsView.js';
@@ -143,6 +144,7 @@ export class DroppedProps {
     g.setIndex(this._aIdx);
     g.setDrawRange(0, 0);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
+    markMaterial(mat);
     mat.name = 'droppedProps';
     attachRelief(mat, { attr: true, space: true });
     this.mesh = new THREE.Mesh(g, mat);

@@ -15,6 +15,7 @@
  */
 
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { REL, attachRelief } from './reliefMaps.js';
 import { holdfastMode, onPatch, resolveHoldfastSites } from '../sim/holdfast3d.js';
 
@@ -48,6 +49,7 @@ export class ClimbView {
     this.geometry = new THREE.BoxGeometry(0.2, 0.07, 0.12);
     this.material = new THREE.MeshStandardMaterial({ color: CHALK, roughness: 0.92, metalness: 0, emissive: 0x6d6858, emissiveIntensity: 0.42 });
     this.material.name = 'climbStuds';
+    markMaterial(this.material);
     attachRelief(this.material, { layer: REL.STONE, tile: 0.6, wear: 0.5, cav: 1.2 });
     this.meshes = []; // { mesh, minY, maxY }
     this._level = null;

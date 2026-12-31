@@ -100,7 +100,7 @@ void main() {
   float ink = smoothstep( 0.9, 2.4, o * k );
   ink = max( ink, 0.75 * smoothstep( 1.3, 3.0, i2 * k ) * step( d0 * 0.93, lo ) ); // (the near side of an outline is not a corner)
   ink = mix( ink, smoothstep( 1.6, 3.4, o * k ) * smoothstep( 0.05, 0.11, dn / max( d0, 1e-4 ) - 1.0 ), me ); // on the Mason: one limb before another, no more
-  ink = max( ink, clamp( ( 1.0 - qa ) / ${INK.pen.toFixed(2)}, 0.0, 1.0 ) * ( 1.0 - me ) ); // the joints of the masonry (areaStone.js), drawn by the stone itself
+  ink = max( ink, clamp( ( 1.0 - qa ) / ${INK.pen.toFixed(2)}, 0.0, 1.0 ) * step( ${(INK.mark + 0.04).toFixed(2)}, qa ) ); // the joints of the masonry (areaStone.js), drawn by the stone itself
   ink = max( ink, smoothstep( 0.72, 0.95, rim ) * ( 1.0 - me ) * step( d0, dn * 0.999 ) );
   ink *= 1.0 - smoothstep( uPx.w * 0.45, uPx.w, 1.0 / max( dn, 1e-4 ) );
   gl_FragColor = vec4( c, ink );
@@ -112,10 +112,11 @@ uniform sampler2D tPaint;
 uniform sampler2D tScene;
 uniform vec2 uTexel;
 uniform float uPx1;  // tangent of one pixel
+uniform float uGold; // width of the gold edge (px)
 uniform vec4 uPen;  // stroke distance (px), haze distance (m), show the ink alone, strength of the hatching
 uniform mat4 uRay;  // clip -> world, of the camera
 uniform vec3 uEye;
-uniform vec4 uInkVR[ 5 ];
+uniform vec4 uInkVR[ 6 ];
 varying vec2 vUv;
 ${DIO}
 ${INK_GLSL}void main() {
@@ -129,16 +130,25 @@ ${INK_GLSL}void main() {
   float dist = 1.0 / max( dio( vUv ), 1e-4 );
   vec4 q = uRay * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
   vec3 w = q.xyz / q.w - uEye;
+  vec3 P = uEye + w * dist; // (uRay's far point is one metre deep: see render())
+  vec3 N = abs( cross( dFdx( P ), dFdy( P ) ) );
   if ( uPen.w > 0.0 && dist < uPen.y ) {
-    vec3 P = uEye + w * dist; // (uRay's far point is one metre deep: see render())
-    vec3 N = abs( cross( dFdx( P ), dFdy( P ) ) );
     vec2 s = N.y > max( N.x, N.z ) ? P.xz : N.x > N.z ? P.zy : P.xy;
     h = atStrokes( s, uPen.x, uPx1 * dist ) * uPen.w * ( 1.0 - smoothstep( uPen.y * 0.35, uPen.y, dist ) );
   }
   bool open = dist > 300.0 && uInkVR[ 3 ].a > 0.0; // the sky dome brings its picture with it (inkShade.js patchVoid)
-  float me = 1.0 - smoothstep( 0.1, 0.3, texture2D( tScene, vUv ).a ); // the Mason: it is drawn already
-  if ( ! open ) c = mix( atPress( c, h ), c, me );
+  float tag = texture2D( tScene, vUv ).a;
+  float me = 1.0 - smoothstep( 0.1, 0.3, tag ); // the Mason: it is drawn already
+  if ( ! open ) c = mix( atPress( c, h, dist, atSide( N / max( max( N.x, N.y ), max( N.z, 1e-9 ) ) ) ), c, me );
   c = mix( c, ${f3(INK.color)}, ink );
+  if ( abs( tag - ${INK.mark.toFixed(2)} ) < 0.012 && dist < ${INK.goldFar[1].toFixed(1)} ) { // something to take or to use: gold along the inside of its outline
+    float n = 0.0; // how many of its neighbours are it too (a lone one is a blend of two other things)
+    for ( int i = 0; i < 8; i ++ ) {
+      vec2 o = floor( vec2( cos( 0.7853982 * float( i ) ), sin( 0.7853982 * float( i ) ) ) * uGold + 0.5 );
+      n += step( abs( textureLod( tScene, vUv + o * uTexel, 0.0 ).a - ${INK.mark.toFixed(2)} ), 0.012 );
+    }
+    if ( n > 1.5 ) c = mix( c, ${f3(INK.gold)}, clamp( ( 8.0 - n ) * 0.6, 0.0, 1.0 ) * ( 1.0 - smoothstep( ${INK.goldFar[0].toFixed(1)}, ${INK.goldFar[1].toFixed(1)}, dist ) ) );
+  }
   if ( ! open ) c = mix( c, atFar( c, dist, w.y * dist ), 1.0 - 0.5 * me );
   if ( uPen.z > 0.5 ) c = vec3( 1.0 - ink );
   gl_FragColor = vec4( c, 1.0 );
@@ -194,11 +204,11 @@ export class InkStyle {
     const nf = { value: new THREE.Vector2(0.05, 400) };
     const texel = { value: new THREE.Vector2() };
     const tDepth = { value: depth };
-    this.u = { nf, texel, px: { value: new THREE.Vector4() }, px1: { value: 0.001 }, pen: { value: new THREE.Vector4() }, ray: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() } };
+    this.u = { nf, texel, px: { value: new THREE.Vector4() }, px1: { value: 0.001 }, gold: { value: 2 }, pen: { value: new THREE.Vector4() }, ray: { value: new THREE.Matrix4() }, eye: { value: new THREE.Vector3() } };
     const make = (name, frag, uniforms, defines) => new THREE.ShaderMaterial({ name, vertexShader: VERT, fragmentShader: frag, uniforms, defines: defines || {}, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: THREE.NoBlending });
     this.mats = {
       paint: make('ink.paint', PAINT_FRAG, { tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPx: this.u.px }, brush),
-      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
+      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uGold: this.u.gold, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
     };
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -267,6 +277,7 @@ export class InkStyle {
     u.nf.value.set(camera.near, camera.far);
     u.px.value.set(Math.max(1.5, INK.paint * k), Math.max(1, INK.line * k), tan, haze);
     u.px1.value = tan * 4;
+    u.gold.value = Math.max(1, Math.round(3 * k));
     u.pen.value.set(Math.max(5, INK.gap * k), haze, this.show ? 1 : 0, INK.hatch);
     // the ray of a pixel, one metre deep: x and y of the clip corner at view z = -1
     const e = camera.projectionMatrixInverse.elements;

@@ -52,6 +52,32 @@ mapping step hands them to a drawing of their own:
 On the flat screen it tells the page with its alpha (0 = drawn already; the joints of the stone use 1 to 0.4). `bloodBlend()` writes the same mark for blood, so blood
 stays red in every area's colours. All colours and limits: `DREAD_INK`. The realistic look is unchanged.
 
+## Not grey, not black
+
+Request: "Brainstorm what can be done to improve visuals some looks so grey-ish and unable to see". All eight areas were photographed in four directions each and measured
+(upper three quarters of the picture, without the hands). Two causes, five answers:
+
+- The lamp is orange, the shadows are blue. Where the two meet they cancel each other out: **grey**. The same between two areas whose colours are opposites (teal + rust).
+- The darkest shadow was black and so is the pen: an outline on black is **invisible**.
+
+| What | Where |
+|---|---|
+| **A third colour per area** (`mid` in `INK_PALETTES`): a middle tone that has no colour of its own takes the place's | `atPress`, not within 0.75 to 1.5 m of the eye (your hands) |
+| **Borders go round the colour wheel** (`blend`), long ways through violet, and more weakly there; a place is itself soon after its border | `setPalette` |
+| **Dark things are a dark colour** (`INK.deep`): the area's shadow colour, one tone for the top of a block and one for each flank (`atSide`), so corners show without light | `atPress` |
+| **Darkness by distance** (`INK.deepFar`): 30 % of it is left at 34 m. The Mason is not lifted at all: it is the only black thing in a dark room | `atPress` |
+| **Calmer far stone** (`INK.calm`): the light goes softer from step to step with the distance, so the grain of a scan is no longer black and white dots | `atPress` |
+| **A gold edge** on what can be taken or used: loot, weapons, knockers, fuel, climbing holds, and bells, weights and gates until they are done | `markMaterial`, see there |
+
+Measured on the same 32 views (per cent, areas 1 to 8, then the mean):
+
+| | before | after |
+|---|---|---|
+| Practically black (luminance under 0.06) | 15 21 30 38 28 40 14 16, **25** | 6 10 7 10 8 14 5 8, **8** |
+| Grey (saturation under 0.25, of what is lit) | 17 2 13 11 28 31 58 14, **22** | 14 1 9 0 11 4 12 7, **7** |
+
+Cost: 1 % of a frame (area 5, software rendering, old and new taking turns).
+
 ## What it costs, and what it no longer computes
 
 Request: "Now reason well with images and reduce unnecessary performance consumers by looking at the new shader."
