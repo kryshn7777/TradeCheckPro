@@ -320,6 +320,7 @@ export class CreatureSync {
     const v = m._begin(name, prio, minGap, dur + sp.delay, m.busCreature, lvl, 0, Math.max(sp.send, send || 0), cut, m._cPos(sp), 'near');
     if (!v) return null;
     this._t = v.t0 + sp.delay;
+    v.at = this._t;
     this._d = sp.d;
     return v;
   }

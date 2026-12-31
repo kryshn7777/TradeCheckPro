@@ -24,8 +24,9 @@ const server = http.createServer((req, res) => {
     res.end(PAGE);
     return;
   }
-  const file = u.startsWith('/game/') ? path.join(GAME, u.slice(6)) : null;
-  if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end('nf'); return; }
+  const file = u.startsWith('/game/') ? path.join(GAME, u.slice(6)) : u.startsWith('/assets/') ? path.join(GAME, u) : null;
+  if (u === '/favicon.ico') { res.writeHead(204); res.end(); return; } // (the browser asks for it on its own)
+  if (!file || !fs.existsSync(file)) { console.log('  404', u); res.writeHead(404); res.end('nf'); return; }
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
   fs.createReadStream(file).pipe(res);
 });
@@ -144,7 +145,7 @@ const server = http.createServer((req, res) => {
       peak = Math.max(peak, p);
       secs.push({ s, peak: +p.toFixed(3), rms: +Math.sqrt(q / (2 * sr)).toFixed(4) });
     }
-    return { seconds: SECONDS, wall, ratio: wall / SECONDS, peak, rms: Math.sqrt(sumsq / (2 * L.length)), nan, over, secs, log, state: audio.debugState(), errors: stepsDone };
+    return { seconds: SECONDS, wall, ratio: wall / SECONDS, peak, rms: Math.sqrt(sumsq / (2 * L.length)), nan, over, secs, log, recorded: [audio._pack.state, audio._pack.played], state: audio.debugState(), errors: stepsDone };
   }, { SECONDS, REDUCED, BASELINE });
   await browser.close();
   server.close();
@@ -153,6 +154,7 @@ const server = http.createServer((req, res) => {
   console.log(`  overall peak ${result.peak.toFixed(3)} rms ${result.rms.toFixed(4)} NaN ${result.nan} samples>0.99: ${result.over}`);
   for (const [n, a, b] of [['0-6 calm S1 + steps', 0, 6], ['6-12 rope friction', 6, 12], ['12-16 jump/land/hurt/fall', 12, 16], ['16-30 hunt (clips, listen hush)', 16, 30], ['30-36 sighting/gate', 30, 36], ['36-60 sections 1-8', 36, 60], ['60-70 victory', 60, 70]]) if (a < result.seconds) console.log(`  ${n.padEnd(34)} ${seg(a, Math.min(b, result.seconds))}`);
   console.log(`  voices: peak ${result.log.peakVoices} (cap ${result.state.caps.voices}), HRTF peak ${result.log.hrtf}; modules broken: ${result.state.broken}; music notes ${result.state.music.notes}, ambient events ${result.state.ambience.events}`);
+  console.log(`  recorded sounds: ${result.recorded[0]}, ${result.recorded[1]} played`);
   const bad = errors.filter((e) => !/AudioContext was not allowed|autoplay/i.test(e));
   if (bad.length || result.errors.length) console.log('  console/errors:', bad.concat(result.errors).slice(0, 8));
   fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });

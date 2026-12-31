@@ -41,3 +41,18 @@ seed and its measurements are in `voice/takes.json`, so a build is repeatable. A
 
 Learned on the way: at full strength `afraid` and `bright` threw Tick's voice up by most of an octave, another person; those lines have the pitch and
 the excitement taken down. A whisper at full strength swallows the ends of sentences; those lines have some voice put back.
+
+## Do the feelings come across? (measured, not heard)
+
+`voice/measure_emotion.py` lets a speech emotion classifier hear every clip and compares each line with the same speaker's other lines. Result for the shipped
+takes: **46 of the 93 lines that were directed to a feeling have more of it than their speaker usually has.** That is about what chance would give, so as a
+whole this check does not prove the emotions work. Read by mood it says more:
+
+- Heard as written: urgent 4/4, awe 3/3, hushed 6/7, uneasy 4/5, bright 3/4.
+- Not heard: Maren's curious lines 1/15 (heard as angry), Tick's and Elias's jokes 7/21 (heard as fearful).
+- Odessa's warm and proud lines are heard as happy nearly every time (0.8 to 1.0); they count as misses only because all of her lines are.
+
+The classifier hears the speaker first: nearly everything Maren says is "angry" and nearly everything Tick says "fearful", whatever the direction. Stronger
+directions for the jokes and the curious lines were tried on three lines (happy 4 and 6, interested 4 and 6, content): the voices jumped to twice
+their pitch (Tick 160 to about 300 Hz, Maren 160 to about 300 Hz), words went missing, and the classifier heard fear, not joy. The shipped takes stayed.
+The next step here is a person's ear, or an actor.

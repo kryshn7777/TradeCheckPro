@@ -1,0 +1,1128 @@
+{
+ "about": "Which seconds of which CC0 recording (Freesound id) each slot of the sound pack takes: build_sfx.py. Chosen by a sound-text model (CLAP) and by noise floor, clipping and a clean end.",
+ "licence": "CC0 1.0 (public domain), every one",
+ "sources": {
+  "39473": {
+   "title": "0129_Walking on Metal 1.wav",
+   "by": "hello_flowers"
+  },
+  "46654": {
+   "title": "carbine debris.wav",
+   "by": "cognito perceptu"
+  },
+  "48980": {
+   "title": "Metal Door Slam_SoundSmith.wav",
+   "by": "Lunardrive"
+  },
+  "50623": {
+   "title": "water_splash_10shots.wav",
+   "by": "vibe_crc"
+  },
+  "76888": {
+   "title": "Small bowl.wav",
+   "by": "airtaxi"
+  },
+  "90801": {
+   "title": "Ripping Paper.wav",
+   "by": "fotoshop"
+  },
+  "103998": {
+   "title": "Wood_Knocks.aif",
+   "by": "RutgerMuller"
+  },
+  "121546": {
+   "title": "tap dripping in sink.wav",
+   "by": "odilonmarcenaro"
+  },
+  "127197": {
+   "title": "fast simple chop 5.aif",
+   "by": "dave.des"
+  },
+  "137252": {
+   "title": "Keys.wav",
+   "by": "xenognosis"
+  },
+  "141680": {
+   "title": "Tins and Bottles being thrown into box_onto floor.aif",
+   "by": "DJ Burnham"
+  },
+  "144159": {
+   "title": "BreakingNeck.wav",
+   "by": "cinevid"
+  },
+  "144184": {
+   "title": "pan scraping.wav",
+   "by": "lolamadeus"
+  },
+  "156996": {
+   "title": "Freewheel clicks.wav",
+   "by": "donkpow"
+  },
+  "162260": {
+   "title": "Railgun - Extremely LOUD Cannon",
+   "by": "qubodup"
+  },
+  "164649": {
+   "title": "Lock rattle 1.wav",
+   "by": "Adam_N"
+  },
+  "166550": {
+   "title": "spray burst + fire.wav",
+   "by": "Nic3_one"
+  },
+  "170501": {
+   "title": "Footsteps, Tile, Male Tennis Shoes, Fast Pace.wav",
+   "by": "SpliceSound"
+  },
+  "174941": {
+   "title": "Snapping Carrot.wav",
+   "by": "ABouch"
+  },
+  "177959": {
+   "title": "CrashingMetalAndGlass.wav",
+   "by": "Sclolex"
+  },
+  "183451": {
+   "title": "Wood Crack 4",
+   "by": "corkscr3w"
+  },
+  "188209": {
+   "title": "Individual child gasps.wav",
+   "by": "SpliceSound"
+  },
+  "194433": {
+   "title": "Gong2_96Khz24bit.wav",
+   "by": "psuess"
+  },
+  "202072": {
+   "title": "h\u00e4rg9.0.wav",
+   "by": "harleto"
+  },
+  "209393": {
+   "title": "Kung Fu punch 2",
+   "by": "peridactyloptrix"
+  },
+  "209772": {
+   "title": "Metal Boom",
+   "by": "Johnnyfarmer"
+  },
+  "218894": {
+   "title": "human grunts 2",
+   "by": "Halgrimm"
+  },
+  "234237": {
+   "title": "Eating Juicy Meat.wav",
+   "by": "ProductionNow"
+  },
+  "245204": {
+   "title": "Machette drawn from a sheath",
+   "by": "Mafon2"
+  },
+  "249159": {
+   "title": "RatchetStrap_Tightening.wav",
+   "by": "MHockett"
+  },
+  "249911": {
+   "title": "footsteps in a water puddle",
+   "by": "hintringer"
+  },
+  "249931": {
+   "title": "pressing a light toggle switch",
+   "by": "hintringer"
+  },
+  "254971": {
+   "title": "Penny Drop x3",
+   "by": "dauser"
+  },
+  "256307": {
+   "title": "Short Ripping Sound",
+   "by": "Kodack"
+  },
+  "262583": {
+   "title": "Ripping Cloth",
+   "by": "sampson021"
+  },
+  "263595": {
+   "title": "swoosh.wav",
+   "by": "PorkMuncher"
+  },
+  "263619": {
+   "title": "metal on concrete",
+   "by": "zaneclampett"
+  },
+  "264042": {
+   "title": "easy breathing 7/14.mp3",
+   "by": "Jeffreys2"
+  },
+  "276968": {
+   "title": "My First Recorded Explosion.wav",
+   "by": "hoffy1138"
+  },
+  "320330": {
+   "title": "jump into water splash sound.wav",
+   "by": "NIkhill Kumar"
+  },
+  "336630": {
+   "title": "shell crunch - wide 08.wav",
+   "by": "Anthousai"
+  },
+  "337731": {
+   "title": "Eating, crunching",
+   "by": "mrmunk"
+  },
+  "339184": {
+   "title": "squeak_01.wav",
+   "by": "joedeshon"
+  },
+  "340566": {
+   "title": "Metallic_Smash.wav",
+   "by": "mickyman5000"
+  },
+  "346694": {
+   "title": "Body fall_02.wav",
+   "by": "Adam_N"
+  },
+  "346905": {
+   "title": "Revolver calibre 38 - dois disparos",
+   "by": "reishugo"
+  },
+  "347944": {
+   "title": "Knocking on wooden door",
+   "by": "grizzlypwn"
+  },
+  "348244": {
+   "title": "PUNCH-BOXING-01.wav",
+   "by": "newagesoup"
+  },
+  "351312": {
+   "title": "Sledgehammer Hitting Spike",
+   "by": "petebuchwald"
+  },
+  "353233": {
+   "title": "Ship Bell Single Ring",
+   "by": "Sojan"
+  },
+  "364702": {
+   "title": "Walk Gravel",
+   "by": "alegemaate"
+  },
+  "366083": {
+   "title": "wind up car.wav",
+   "by": "simone_ds"
+  },
+  "366086": {
+   "title": "Huge Explosion Part 3 - Long Crash",
+   "by": "benjaminharveydesign"
+  },
+  "366897": {
+   "title": "Flashlight clicking.wav",
+   "by": "Marissrar"
+  },
+  "369293": {
+   "title": "Drinking_Water.wav",
+   "by": "georgisound"
+  },
+  "369981": {
+   "title": "Stone dropping to ground_northern87",
+   "by": "northern87"
+  },
+  "370710": {
+   "title": "Vomiting on the ground - Remixed",
+   "by": "Podsburgh"
+  },
+  "376195": {
+   "title": "toy ratchet.wav",
+   "by": "monotraum"
+  },
+  "378311": {
+   "title": "gas burner",
+   "by": "13F_Panska_Koprivikova_Klara"
+  },
+  "378799": {
+   "title": "BELL.wav",
+   "by": "kgeshev"
+  },
+  "386255": {
+   "title": "Pneumatic drill - Fama x41 - Start 4",
+   "by": "ldezem"
+  },
+  "394099": {
+   "title": "Whip Crack Swish",
+   "by": "deleted_user_6479820"
+  },
+  "395361": {
+   "title": "Hit 1",
+   "by": "ihitokage"
+  },
+  "401198": {
+   "title": "GettingCloserThumps.wav",
+   "by": "eardeer"
+  },
+  "403644": {
+   "title": "Wood_Bones_Break_Quick_Dry - 02.wav",
+   "by": "LamaMakesMusic"
+  },
+  "405043": {
+   "title": "metal clips and climbing gear handling ext rattling strap dummy victim to gurney for air lift rescue.flac",
+   "by": "kyles"
+  },
+  "406197": {
+   "title": "door metal big heavy close kinda slam thud echo offmic.wav",
+   "by": "kyles"
+  },
+  "406660": {
+   "title": "Pill bottles open, pour out, close_quieter.wav",
+   "by": "tlcolbe"
+  },
+  "414515": {
+   "title": "Big Firecracker",
+   "by": "Kinoton"
+  },
+  "423792": {
+   "title": "Little Whoosh 1",
+   "by": "ch_ase"
+  },
+  "427365": {
+   "title": "Man Breathing",
+   "by": "balloonhead"
+  },
+  "431533": {
+   "title": "Ballisong Click",
+   "by": "supersound23"
+  }
+ },
+ "slots": {
+  "step_stone": [
+   {
+    "id": "170501",
+    "t": 2.06,
+    "d": 0.45
+   },
+   {
+    "id": "170501",
+    "t": 3.52,
+    "d": 0.45
+   },
+   {
+    "id": "170501",
+    "t": 5.0,
+    "d": 0.45
+   },
+   {
+    "id": "170501",
+    "t": 2.79,
+    "d": 0.45
+   },
+   {
+    "id": "170501",
+    "t": 4.25,
+    "d": 0.45
+   }
+  ],
+  "step_metal": [
+   {
+    "id": "39473",
+    "t": 4.17,
+    "d": 0.5
+   },
+   {
+    "id": "39473",
+    "t": 6.27,
+    "d": 0.5
+   },
+   {
+    "id": "39473",
+    "t": 0.82,
+    "d": 0.5
+   },
+   {
+    "id": "39473",
+    "t": 7.36,
+    "d": 0.5
+   }
+  ],
+  "step_wet": [
+   {
+    "id": "249911",
+    "t": 5.26,
+    "d": 0.38
+   },
+   {
+    "id": "249911",
+    "t": 1.39,
+    "d": 0.5
+   },
+   {
+    "id": "249911",
+    "t": 3.86,
+    "d": 0.41
+   },
+   {
+    "id": "249911",
+    "t": 6.4,
+    "d": 0.43
+   }
+  ],
+  "step_grit": [
+   {
+    "id": "364702",
+    "t": 2.16,
+    "d": 0.44
+   },
+   {
+    "id": "364702",
+    "t": 0.93,
+    "d": 0.36
+   },
+   {
+    "id": "364702",
+    "t": 3.47,
+    "d": 0.45
+   },
+   {
+    "id": "364702",
+    "t": 4.08,
+    "d": 0.41
+   }
+  ],
+  "body_fall": [
+   {
+    "id": "346694",
+    "t": 0.46,
+    "d": 0.87
+   },
+   {
+    "id": "401198",
+    "t": 9.35,
+    "d": 0.86
+   },
+   {
+    "id": "401198",
+    "t": 1.96,
+    "d": 0.87
+   }
+  ],
+  "splash": [
+   {
+    "id": "320330",
+    "t": 2.27,
+    "d": 1.0
+   },
+   {
+    "id": "320330",
+    "t": 6.32,
+    "d": 1.0
+   }
+  ],
+  "metal_hit": [
+   {
+    "id": "351312",
+    "t": 8.69,
+    "d": 0.55
+   },
+   {
+    "id": "351312",
+    "t": 6.77,
+    "d": 0.63
+   },
+   {
+    "id": "351312",
+    "t": 1.67,
+    "d": 0.59
+   }
+  ],
+  "pick_stone": [
+   {
+    "id": "369981",
+    "t": 13.15,
+    "d": 0.7
+   },
+   {
+    "id": "369981",
+    "t": 4.58,
+    "d": 0.7
+   },
+   {
+    "id": "369981",
+    "t": 0.47,
+    "d": 0.7
+   }
+  ],
+  "metal_crash": [
+   {
+    "id": "177959",
+    "t": 0.23,
+    "d": 1.8
+   },
+   {
+    "id": "340566",
+    "t": 0.1,
+    "d": 1.39
+   }
+  ],
+  "grate_rattle": [
+   {
+    "id": "164649",
+    "t": 0.0,
+    "d": 0.61
+   },
+   {
+    "id": "209772",
+    "t": 0.22,
+    "d": 0.8
+   },
+   {
+    "id": "263619",
+    "t": 5.15,
+    "d": 0.8
+   }
+  ],
+  "chain_small": [
+   {
+    "id": "137252",
+    "t": 4.91,
+    "d": 0.66
+   },
+   {
+    "id": "137252",
+    "t": 1.87,
+    "d": 0.9
+   },
+   {
+    "id": "137252",
+    "t": 3.93,
+    "d": 0.9
+   }
+  ],
+  "chain_drop": [
+   {
+    "id": "263619",
+    "t": 0.44,
+    "d": 1.4
+   },
+   {
+    "id": "263619",
+    "t": 11.37,
+    "d": 0.25
+   }
+  ],
+  "ratchet": [
+   {
+    "id": "376195",
+    "t": 5.47,
+    "d": 1.0
+   },
+   {
+    "id": "376195",
+    "t": 3.34,
+    "d": 1.0
+   },
+   {
+    "id": "376195",
+    "t": 0.42,
+    "d": 1.0
+   }
+  ],
+  "strap": [
+   {
+    "id": "249159",
+    "t": 1.59,
+    "d": 0.56
+   },
+   {
+    "id": "249159",
+    "t": 4.37,
+    "d": 0.9
+   },
+   {
+    "id": "249159",
+    "t": 5.41,
+    "d": 0.9
+   }
+  ],
+  "whip": [
+   {
+    "id": "394099",
+    "t": 0.07,
+    "d": 0.7
+   },
+   {
+    "id": "174941",
+    "t": 2.83,
+    "d": 0.3
+   },
+   {
+    "id": "174941",
+    "t": 0.11,
+    "d": 0.26
+   }
+  ],
+  "whoosh": [
+   {
+    "id": "263595",
+    "t": 1.05,
+    "d": 0.31
+   },
+   {
+    "id": "263595",
+    "t": 0.52,
+    "d": 0.33
+   },
+   {
+    "id": "263595",
+    "t": 0.0,
+    "d": 0.34
+   }
+  ],
+  "whoosh_big": [
+   {
+    "id": "423792",
+    "t": 0.37,
+    "d": 1.4
+   },
+   {
+    "id": "127197",
+    "t": 0.0,
+    "d": 0.49
+   }
+  ],
+  "air_gun": [
+   {
+    "id": "386255",
+    "t": 3.02,
+    "d": 0.6
+   },
+   {
+    "id": "386255",
+    "t": 0.0,
+    "d": 0.6
+   },
+   {
+    "id": "386255",
+    "t": 8.98,
+    "d": 0.6
+   }
+  ],
+  "gun_click": [
+   {
+    "id": "156996",
+    "t": 1.06,
+    "d": 0.16
+   },
+   {
+    "id": "156996",
+    "t": 0.28,
+    "d": 0.16
+   },
+   {
+    "id": "156996",
+    "t": 0.78,
+    "d": 0.2
+   }
+  ],
+  "revolver": [
+   {
+    "id": "346905",
+    "t": 2.38,
+    "d": 0.93
+   },
+   {
+    "id": "346905",
+    "t": 0.5,
+    "d": 0.79
+   }
+  ],
+  "explosion": [
+   {
+    "id": "276968",
+    "t": 0.0,
+    "d": 2.4
+   },
+   {
+    "id": "162260",
+    "t": 2.96,
+    "d": 2.4
+   }
+  ],
+  "clip": [
+   {
+    "id": "431533",
+    "t": 6.13,
+    "d": 0.35
+   },
+   {
+    "id": "431533",
+    "t": 0.65,
+    "d": 0.35
+   },
+   {
+    "id": "431533",
+    "t": 2.77,
+    "d": 0.35
+   }
+  ],
+  "cloth": [
+   {
+    "id": "262583",
+    "t": 2.15,
+    "d": 0.42
+   },
+   {
+    "id": "262583",
+    "t": 10.89,
+    "d": 0.8
+   },
+   {
+    "id": "262583",
+    "t": 12.03,
+    "d": 0.78
+   }
+  ],
+  "tape": [
+   {
+    "id": "256307",
+    "t": 0.13,
+    "d": 0.9
+   },
+   {
+    "id": "90801",
+    "t": 3.39,
+    "d": 0.46
+   },
+   {
+    "id": "90801",
+    "t": 4.49,
+    "d": 0.4
+   }
+  ],
+  "pills": [
+   {
+    "id": "406660",
+    "t": 3.74,
+    "d": 0.7
+   },
+   {
+    "id": "406660",
+    "t": 2.39,
+    "d": 0.7
+   }
+  ],
+  "box": [
+   {
+    "id": "141680",
+    "t": 8.64,
+    "d": 0.8
+   },
+   {
+    "id": "141680",
+    "t": 1.85,
+    "d": 0.8
+   },
+   {
+    "id": "141680",
+    "t": 0.72,
+    "d": 0.8
+   }
+  ],
+  "plastic_drop": [
+   {
+    "id": "254971",
+    "t": 8.26,
+    "d": 0.6
+   },
+   {
+    "id": "254971",
+    "t": 5.25,
+    "d": 0.6
+   }
+  ],
+  "battery": [
+   {
+    "id": "249931",
+    "t": 0.7,
+    "d": 0.4
+   },
+   {
+    "id": "366897",
+    "t": 7.23,
+    "d": 0.4
+   }
+  ],
+  "inject": [
+   {
+    "id": "166550",
+    "t": 0.36,
+    "d": 0.46
+   },
+   {
+    "id": "166550",
+    "t": 1.52,
+    "d": 0.54
+   },
+   {
+    "id": "166550",
+    "t": 5.8,
+    "d": 0.71
+   }
+  ],
+  "flame": [
+   {
+    "id": "378311",
+    "t": 0.61,
+    "d": 1.4
+   },
+   {
+    "id": "378311",
+    "t": 2.03,
+    "d": 1.4
+   }
+  ],
+  "jet": [
+   {
+    "id": "414515",
+    "t": 0.29,
+    "d": 2.2
+   }
+  ],
+  "squish": [
+   {
+    "id": "234237",
+    "t": 0.22,
+    "d": 0.8
+   },
+   {
+    "id": "234237",
+    "t": 2.12,
+    "d": 0.8
+   },
+   {
+    "id": "234237",
+    "t": 1.12,
+    "d": 0.8
+   }
+  ],
+  "splat": [
+   {
+    "id": "370710",
+    "t": 1.6,
+    "d": 0.8
+   },
+   {
+    "id": "370710",
+    "t": 5.7,
+    "d": 0.8
+   },
+   {
+    "id": "370710",
+    "t": 0.59,
+    "d": 0.8
+   }
+  ],
+  "bone_crack": [
+   {
+    "id": "144159",
+    "t": 0.15,
+    "d": 0.7
+   },
+   {
+    "id": "403644",
+    "t": 0.03,
+    "d": 0.48
+   },
+   {
+    "id": "183451",
+    "t": 0.84,
+    "d": 0.63
+   }
+  ],
+  "bite": [
+   {
+    "id": "337731",
+    "t": 0.11,
+    "d": 1.0
+   },
+   {
+    "id": "337731",
+    "t": 1.13,
+    "d": 1.0
+   },
+   {
+    "id": "337731",
+    "t": 2.3,
+    "d": 1.0
+   }
+  ],
+  "chew": [
+   {
+    "id": "234237",
+    "t": 2.67,
+    "d": 2.0
+   }
+  ],
+  "gulp": [
+   {
+    "id": "369293",
+    "t": 7.3,
+    "d": 0.75
+   },
+   {
+    "id": "369293",
+    "t": 5.79,
+    "d": 0.36
+   }
+  ],
+  "monster_breath": [
+   {
+    "id": "264042",
+    "t": 0.68,
+    "d": 3.2
+   },
+   {
+    "id": "202072",
+    "t": 0.03,
+    "d": 2.83
+   }
+  ],
+  "gasp": [
+   {
+    "id": "188209",
+    "t": 10.32,
+    "d": 1.0
+   },
+   {
+    "id": "188209",
+    "t": 4.76,
+    "d": 1.0
+   },
+   {
+    "id": "188209",
+    "t": 2.72,
+    "d": 0.77
+   }
+  ],
+  "sigh": [
+   {
+    "id": "427365",
+    "t": 5.52,
+    "d": 0.78
+   },
+   {
+    "id": "427365",
+    "t": 2.79,
+    "d": 0.76
+   }
+  ],
+  "grunt": [
+   {
+    "id": "218894",
+    "t": 6.11,
+    "d": 0.8
+   },
+   {
+    "id": "218894",
+    "t": 0.0,
+    "d": 0.8
+   },
+   {
+    "id": "218894",
+    "t": 9.18,
+    "d": 0.53
+   }
+  ],
+  "punch": [
+   {
+    "id": "348244",
+    "t": 0.0,
+    "d": 0.6
+   },
+   {
+    "id": "209393",
+    "t": 0.2,
+    "d": 0.32
+   },
+   {
+    "id": "395361",
+    "t": 0.07,
+    "d": 0.6
+   }
+  ],
+  "slice": [
+   {
+    "id": "245204",
+    "t": 2.67,
+    "d": 0.6
+   },
+   {
+    "id": "245204",
+    "t": 1.14,
+    "d": 0.6
+   }
+  ],
+  "rock_fall": [
+   {
+    "id": "366086",
+    "t": 6.88,
+    "d": 1.8
+   },
+   {
+    "id": "46654",
+    "t": 0.12,
+    "d": 1.8
+   }
+  ],
+  "pebbles": [
+   {
+    "id": "50623",
+    "t": 8.68,
+    "d": 0.42
+   },
+   {
+    "id": "50623",
+    "t": 0.09,
+    "d": 0.46
+   },
+   {
+    "id": "50623",
+    "t": 7.21,
+    "d": 0.41
+   }
+  ],
+  "stone_drag": [
+   {
+    "id": "144184",
+    "t": 3.75,
+    "d": 0.87
+   },
+   {
+    "id": "144184",
+    "t": 0.1,
+    "d": 1.52
+   }
+  ],
+  "metal_creak": [
+   {
+    "id": "339184",
+    "t": 3.73,
+    "d": 1.26
+   },
+   {
+    "id": "339184",
+    "t": 5.68,
+    "d": 1.11
+   },
+   {
+    "id": "339184",
+    "t": 2.14,
+    "d": 1.0
+   }
+  ],
+  "metal_slam": [
+   {
+    "id": "406197",
+    "t": 0.16,
+    "d": 1.8
+   },
+   {
+    "id": "48980",
+    "t": 0.03,
+    "d": 1.12
+   }
+  ],
+  "gears": [
+   {
+    "id": "405043",
+    "t": 5.92,
+    "d": 1.16
+   }
+  ],
+  "clock_wind": [
+   {
+    "id": "366083",
+    "t": 3.27,
+    "d": 1.4
+   }
+  ],
+  "knock": [
+   {
+    "id": "347944",
+    "t": 0.0,
+    "d": 0.5
+   },
+   {
+    "id": "103998",
+    "t": 1.32,
+    "d": 0.5
+   },
+   {
+    "id": "103998",
+    "t": 0.08,
+    "d": 0.5
+   }
+  ],
+  "drip": [
+   {
+    "id": "121546",
+    "t": 2.69,
+    "d": 0.43
+   },
+   {
+    "id": "121546",
+    "t": 13.3,
+    "d": 0.32
+   },
+   {
+    "id": "121546",
+    "t": 10.53,
+    "d": 0.32
+   },
+   {
+    "id": "121546",
+    "t": 7.85,
+    "d": 0.37
+   }
+  ],
+  "squash": [
+   {
+    "id": "336630",
+    "t": 1.15,
+    "d": 0.5
+   },
+   {
+    "id": "336630",
+    "t": 2.32,
+    "d": 0.5
+   },
+   {
+    "id": "336630",
+    "t": 1.68,
+    "d": 0.5
+   }
+  ],
+  "bell_big": [
+   {
+    "id": "378799",
+    "t": 0.09,
+    "d": 4.41
+   }
+  ],
+  "bell_soft": [
+   {
+    "id": "353233",
+    "t": 0.12,
+    "d": 2.6
+   },
+   {
+    "id": "76888",
+    "t": 12.28,
+    "d": 2.6
+   }
+  ],
+  "gong": [
+   {
+    "id": "194433",
+    "t": 0.19,
+    "d": 3
+   }
+  ]
+ }
+}
