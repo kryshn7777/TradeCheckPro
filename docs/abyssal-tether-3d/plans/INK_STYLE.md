@@ -16,7 +16,7 @@ It is a separate switch from `settings.look` / `?look=`, which picks the light a
 The realistic frame is the drawing's model. Nothing in the world knows about it.
 
 1. The scene is drawn into a buffer, with its depth.
-2. **Paint**: each pixel takes the calmest of the eight (five on the middle tier) wedges around it. Stone, cloth and skin turn into brush strokes, edges stay hard. The low
+2. **Paint**: each pixel takes the calmest of the eight (six on the middle tier) wedges around it. Stone, cloth and skin turn into brush strokes, edges stay hard. The low
    tier skips this.
 3. **Ink**: lines from the depth alone. `1 / distance` is a flat plane on the screen for every flat surface, whatever its slant, so its bends are corners and its jumps are
    outlines. There are no false lines on floors seen at a low angle. Lines sit on the far side of a shape, so ropes and chains are never eaten; they are thicker on near
@@ -51,6 +51,36 @@ mapping step hands them to a drawing of their own:
 
 On the flat screen it tells the page with its alpha (0 = drawn already; the joints of the stone use 1 to 0.4). `bloodBlend()` writes the same mark for blood, so blood
 stays red in every area's colours. All colours and limits: `DREAD_INK`. The realistic look is unchanged.
+
+## What it costs, and what it no longer computes
+
+Request: "Now reason well with images and reduce unnecessary performance consumers by looking at the new shader."
+
+Every part of a frame was switched off on its own, timed, and the two pictures compared. Drifting dust alone changes 1 to 2 % of the pixels between two pictures of the same
+thing: a part that changes no more than that is not seen. The world itself is about nine tenths of the frame (the paint and the press 7 to 9 %, all shadows 1 %), nearly all
+of it the stone's own shading, so that is where the cuts are.
+
+| Part | Share of the frame | Seen in the drawing | Now |
+| --- | --- | --- | --- |
+| Planar mirror (the whole place drawn a second time, 1024 px, every frame) | 54 % in the flooded area | its puddles only: black mirrors | off: they are blue water with the lamp's glint, as elsewhere |
+| 8x sharpening of the noise picture, read a dozen times in every pixel | 11 % | no (soft clouds) | read plainly, in both looks |
+| Steep parallax, detail grain, bevelled box edges, wisps in the haze | 5 to 8 % | no, checked 1.6 m from a wall | off while the drawing is on (`renderer3d.js` `_driveSurfaceLook`) |
+| Puddle lookup in dry places | two reads a pixel | no (same result) | skipped, in both looks |
+| The sky's three rings of arches, drawn first and then covered | the whole screen | no | drawn last, only where they show |
+| Paint | 33 reads, now 25 (middle tier 19) | no | neighbouring wedges share a read |
+| Search for the Mason's edge | 8 reads in every pixel | only at the Mason and its blood | only where the brush touched one of them |
+
+Tried and **kept**, because the picture suffers: the roughness that calms glints (white sparks along beams without it), reflections on metal (it turns black), the noise itself,
+the 4x edge smoothing (thin lines break up), the sharpening of the stone scans (costs nothing).
+
+Frame times, old and new version in turns on the same machine, software rendering at 640 x 360 (ms; **only the ratio means something**, a graphics card weighs the parts differently):
+
+| Area | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | headset version, areas 1 / 4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| before | 1491 | 1505 | 1624 | 3174 | 3300 | 1719 | 1495 | 1238 | 1226 / 1332 |
+| after | 954 | 1208 | 1045 | 1103 | 941 | 1100 | 1113 | 946 | 813 / 980 |
+
+(The view in area 5 stands at the border of the flooded one: the mirror was on there too.) F3 shows the frame rate in the game. **Not measured on a real graphics card or Quest.**
 
 ## Numbers
 

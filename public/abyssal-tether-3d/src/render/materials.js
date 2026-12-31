@@ -1830,8 +1830,8 @@ ${
     // and turns it glossy, and, where the macro noise rises above a wetness-driven level, real puddles (crisp edge, a mirror-flat
     // surface that reflects the probe with parallax correction, deepest where the relief dips; see uPudK). A darker damp ring
     // follows each puddle's edge.
-    float atPn = texture2D( uMacroMap, vAtUv * 0.13 + vec2( 0.37, 0.11 ) ).r + 0.25 * ( texture2D( uMacroMap, vAtUv * 0.41 ).r - 0.5 );
     float atPw = clamp( uWet * ${wetK.toFixed(3)} * 1.7, 0.0, 1.0 );
+    float atPn = atPw > 0.0 ? texture2D( uMacroMap, vAtUv * 0.13 + vec2( 0.37, 0.11 ) ).r + 0.25 * ( texture2D( uMacroMap, vAtUv * 0.41 ).r - 0.5 ) : 0.0; // (dry places: nothing to look up)
     atWet = max( atWet, atPw * smoothstep( 0.4, 0.62, atPn ) * ${dry} );
     if ( uPudK.x > 0.001 && atPw > 0.12 ) {
       float atPl = 0.74 - 0.22 * atPw${hq ? ' - 0.14 * uNzK.x' : ''}; // Chapter I: wider pools, so the planar mirror has water to show in
@@ -2064,7 +2064,8 @@ export class MaterialLibrary {
     for (const k of Object.keys(sets)) {
       const s = sets[k];
       if (!s) continue;
-      for (const t of [s.map, s.normalMap, s.ormMap]) if (t && t.isTexture) t.anisotropy = this.maxAniso;
+      const n = s === sets.macro ? 1 : this.maxAniso; // (soft clouds, read a dozen times in every pixel: nothing in them to keep sharp)
+      for (const t of [s.map, s.normalMap, s.ormMap]) if (t && t.isTexture) t.anisotropy = n;
     }
   }
 
@@ -2170,7 +2171,7 @@ export class MaterialLibrary {
     patchFar(m.colossal);
     m.plaque = this._std(S.distant || S.rock, { emissive: new THREE.Color(PALETTE.phos), emissiveIntensity: 0.0, envMapIntensity: 0.4 }, { uv: 'metric', role: 'distant' });
     // Sky dome (Renderer3D): fully fogged, so it shows exactly the graded fog colour.
-    m.sky = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: true });
+    m.sky = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false, toneMapped: true });
     patchVoid(m.sky); // the stylized look: not empty air but arcades behind arcades
     // Decals (levelView): alpha-blended lit quads cut from the decal atlas; rgb = colour, a = coverage, vertex colour
     // (rgb tint, a strength). The atlas only exists as baked sets: nothing is drawn until it loads (LevelView checks .map).

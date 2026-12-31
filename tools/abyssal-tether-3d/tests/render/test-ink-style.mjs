@@ -169,6 +169,25 @@ const tone = THREE.ShaderChunk.tonemapping_fragment;
   ink.dispose();
 }
 
+// what the drawing cannot show is not paid for (docs INK_STYLE.md, "What it costs")
+{
+  const PL = await import(new URL('src/render/planarReflection.js', PUB).href);
+  const r3d = { lighting: { tier: 'high' }, governor: { level: 0 }, ink: { on: false } };
+  const m = new PL.PlanarReflection(r3d, 1);
+  ok(m._tier() === PL.PLANAR_TIERS.high, 'realistic: the wet floor has its mirror');
+  r3d.ink.on = true;
+  ok(m._tier() === null, 'drawn: no second look at the whole place for a floor that is laid flat');
+  const r3 = read('render/renderer3d.js');
+  const cut = /if \(this\.ink\.on\) \{([\s\S]*?)\n {4}\}/.exec(r3.slice(r3.indexOf('LOOK.uPudK.value.x = ')));
+  ok(cut && /uParallaxS\.value\.x = 0/.test(cut[1]) && /uDetailK\.value\.x = LOOK\.uDetailK\.value\.w = 0/.test(cut[1]) && /uBevelK\.value\.x = 0/.test(cut[1]) && /uNzK\.value\.w = 0/.test(cut[1]), 'nothing finer than the brush');
+  ok(!/uEnvK|uFilmK|uParallaxK/.test(cut[1]), 'what does show stays: reflections on metal, the grade, the depth of the joints');
+  ok(/this\.sky\.renderOrder = 10;/.test(r3) && !/m\.sky = new THREE\.MeshBasicMaterial\(\{[^}]*depthTest: false/.test(read('render/materials.js')), 'the sky is drawn last, where it shows');
+  const lib = read('render/materials.js');
+  ok(/s === sets\.macro \? 1 : this\.maxAniso/.test(lib) && /atPw > 0\.0 \? texture2D\( uMacroMap/.test(lib), 'the clouds of noise are read plainly, and not for puddles in a dry place');
+  const paint = read('render/inkStyle.js');
+  ok((paint.match(/= (?:i < BRUSH - 1 \? )?dab\(/g) || []).length === 4 && /if \( low < 0\.6 \) rim = /.test(paint), 'three reads a wedge (neighbours share one); the edge of the Mason only where the brush touched it');
+}
+
 // the drawn masonry and the colours of the places
 {
   const A = await import(new URL('src/data/areas.js', PUB).href);

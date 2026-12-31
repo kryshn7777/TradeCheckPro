@@ -32,35 +32,43 @@ uniform vec4 uPx;   // brush radius, outline radius (px), tangent of one pixel, 
 varying vec2 vUv;
 ${DIO}
 #ifdef BRUSH
-vec3 paint() {
-  vec3 c0 = texture2D( tScene, vUv ).rgb;
+float low = 1.0; // the lowest alpha under the brush: only where the Mason (or its blood) is near does its edge have to be looked for
+vec4 dab( float turn, float r ) {
+  float a = 6.2831853 * turn / float( BRUSH );
+  vec4 t = textureLod( tScene, vUv + vec2( cos( a ), sin( a ) ) * uTexel * uPx.x * r, 0.0 );
+  low = min( low, t.a );
+  return t;
+}
+vec3 paint( vec3 c0 ) {
   vec3 sum = vec3( 0.0 );
   float wt = 0.0;
+  vec3 first = dab( -0.25, 0.77 ).rgb; // between two wedges: both use it
+  vec3 p1 = first;
   for ( int i = 0; i < BRUSH; i ++ ) {
-    float a = 6.2831853 * ( float( i ) + 0.25 ) / float( BRUSH );
-    vec2 u = vec2( cos( a ), sin( a ) ) * uTexel * uPx.x;
-    vec2 v = vec2( - u.y * uTexel.x / uTexel.y, u.x * uTexel.y / uTexel.x ) * 0.5;
-    vec3 p0 = texture2D( tScene, vUv + u * 0.35 ).rgb;
-    vec3 p1 = texture2D( tScene, vUv + u * 0.72 + v * 0.55 ).rgb;
-    vec3 p2 = texture2D( tScene, vUv + u * 0.72 - v * 0.55 ).rgb;
-    vec3 p3 = texture2D( tScene, vUv + u ).rgb;
+    float n = float( i ) + 0.25;
+    vec3 p0 = dab( n, 0.35 ).rgb;
+    vec3 p2 = i < BRUSH - 1 ? dab( n + 0.5, 0.77 ).rgb : first;
+    vec3 p3 = dab( n, 1.0 ).rgb;
     vec3 m = ( c0 * 0.5 + p0 + p1 + p2 + p3 ) / 4.5;
     vec3 s = ( c0 * c0 * 0.5 + p0 * p0 + p1 * p1 + p2 * p2 + p3 * p3 ) / 4.5 - m * m;
     float d = ( s.r + s.g + s.b ) / ( 0.0006 + dot( m, m ) ); // relative: a dark wall has strokes too
     float w = 1.0 / ( 1e-3 + d * d * d * 4.0e4 );
     sum += m * w;
     wt += w;
+    p1 = p2;
   }
   return sum / wt;
 }
 #endif
 void main() {
+  vec4 t0 = texture2D( tScene, vUv );
+  vec3 c0 = t0.rgb;
+  float qa = t0.a;
   #ifdef BRUSH
-    vec3 c0 = texture2D( tScene, vUv ).rgb;
-    vec3 c = paint();
+    vec3 c = paint( c0 );
     c = mix( c, c0, smoothstep( 0.09, 0.2, abs( dot( c0 - c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ) ); // what stands out stays: writing, cracks, sparks
   #else
-    vec3 c = texture2D( tScene, vUv ).rgb;
+    vec3 c = c0;
   #endif
   // the nearest thing around here decides how thick the pen is
   float d0 = dio( vUv );
@@ -72,7 +80,6 @@ void main() {
   float o = 0.0; // bends toward us and outlines, seen from the far side
   float i2 = 0.0; // bends away
   float lo = d0;
-  float qa = texture2D( tScene, vUv ).a;
   float me = 1.0 - smoothstep( 0.1, 0.3, qa ); // the Mason draws itself (inkShade.js atDread)
   float rim = 0.0; // ... and stands out of the picture in a heavy, uneven edge
   float thick = 2.1 + 0.7 * sin( vUv.x * 83.0 + 2.0 * sin( vUv.y * 61.0 ) );
@@ -80,7 +87,7 @@ void main() {
     float a = 0.7853982 * float( i );
     vec2 r = vec2( cos( a ), sin( a ) ) * e;
     #ifdef BRUSH
-      rim = max( rim, max( 1.0 - texture2D( tScene, vUv + r * thick ).a, 1.0 - texture2D( tScene, vUv - r * thick ).a ) );
+      if ( low < 0.6 ) rim = max( rim, max( 1.0 - textureLod( tScene, vUv + r * thick, 0.0 ).a, 1.0 - textureLod( tScene, vUv - r * thick, 0.0 ).a ) );
     #endif
     float p = dio( vUv + r );
     float q = dio( vUv - r );
@@ -177,7 +184,7 @@ export class InkStyle {
     if (this._built) return;
     this._built = true;
     const low = this._tier === 'low';
-    const brush = low ? null : { BRUSH: this._tier === 'high' ? 8 : 5 }; // (the weakest devices get the ink and the steps, not the paint)
+    const brush = low ? null : { BRUSH: this._tier === 'high' ? 8 : 6 }; // (the weakest devices get the ink and the steps, not the paint)
     const depth = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     // (isXRRenderTarget + sRGB: the canvas' own programs, see depthOfField.js)
     this.rtScene = new THREE.WebGLRenderTarget(4, 4, { samples: low ? 0 : 4, depthTexture: depth, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8' });

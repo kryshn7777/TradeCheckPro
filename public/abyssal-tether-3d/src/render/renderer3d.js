@@ -66,7 +66,7 @@ import { maxPixelRatio } from '../platform/deviceProfile.js';
 import { HeroView } from './heroView.js';
 import { LevelCache } from './levelCache.js'; // LOADING_OPTIMIZATION.md: the dressed level cached in IndexedDB
 import { depthDarknessAt, foldDarkness } from '../sim/nightVision3d.js';
-import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
+import { NOISE, driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
 import { driveRelief } from './reliefMaps.js';
 import { driveSubsurface } from './subsurface.js';
 import { DepthOfField } from './depthOfField.js'; // the lens on the flat screen (DEPTH_OF_FIELD.md)
@@ -340,7 +340,7 @@ export class Renderer3D {
     this.lightingReady = Promise.resolve(false);
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS, 24, 12), this.materials.get('sky'));
     this.sky.name = 'SkyDome';
-    this.sky.renderOrder = -1000;
+    this.sky.renderOrder = 10; // after everything solid: only the pixels where it shows are paid for (its arches are not cheap: inkShade.js patchVoid)
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
     this.levelView = new LevelView(this.scene, this.materials);
@@ -1097,6 +1097,13 @@ export class Renderer3D {
     // edge bevel (box solids) and standing water: tier levers; the governor drops the bevel first at level 2 (pure ALU)
     LOOK.uBevelK.value.set(lvl >= 2 ? 0 : P.bevel, 0.035, lvl >= 1 ? P.bevelFar * 0.7 : P.bevelFar, 0);
     LOOK.uPudK.value.x = (lvl >= 3 ? 0.5 : 1) * P.pud;
+    if (this.ink.on) {
+      // A drawing holds nothing finer than its brush: what the paint melts and the steps of light swallow is not computed (docs INK_STYLE.md, "What it costs")
+      LOOK.uParallaxS.value.x = 0; // the march into the relief: the single tap stays
+      LOOK.uDetailK.value.x = LOOK.uDetailK.value.w = 0; // the grain of the stone
+      LOOK.uBevelK.value.x = 0; // the worn box edges: the pen draws them
+      NOISE.uNzK.value.w = 0; // wisps in the haze: the page has its own
+    }
     // Grade: a little contrast, the sections' warmth/cold in the highlights, slight desaturation, more with depth.
     const a = th.accent;
     const m = Math.max(a.r, a.g, a.b, 1e-3);
