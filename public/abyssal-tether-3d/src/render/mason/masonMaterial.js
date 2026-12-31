@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { REL, attachRelief } from '../reliefMaps.js';
+import { STUFF, attachSubsurface, varyBone } from '../subsurface.js';
 
 export function makeMasonUniforms() {
   return {
@@ -274,6 +275,8 @@ if ( uThroat > 0.002 ) { // the face stands open: something burns down in the gu
   };
   mat.customProgramCacheKey = () => 'mason-rig-v9' + (/atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? '-rf' : '');
   attachRelief(mat, { expr: MASON_LAYER, slope: 0.55, wear: 0.0, cav: 0.35, rm: 0, unit });
+  // the lantern gets into it: skin and lips go red round their edge and glow with the light behind them, tusks and teeth like old horn
+  attachSubsurface(mat, { stuff: STUFF.flesh, mask: 'clamp( vMasonMask.r + vMasonMask.a * 0.8, 0.0, 1.0 ) * ( 0.35 + 0.65 * mAo )', vary: varyBone('vMasonMask.g * mAo') });
 }
 
 /**

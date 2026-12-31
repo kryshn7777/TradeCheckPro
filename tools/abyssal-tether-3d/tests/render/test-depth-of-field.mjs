@@ -30,7 +30,7 @@ const ok = (c, m) => {
 const T = D.DOF_TUNE;
 
 // ---- 1. the blur of a distance ----------------------------------------------------------------------------------------
-for (const mode of ['soft', 'high']) {
+for (const mode of ['low', 'strong']) {
   const P = D.DOF[mode];
   for (const f of [0.4, 1, 3, 8, 20, 60]) {
     ok(D.cocOf(f, f, P) === 0, `${mode}: what is in focus (${f} m) is perfectly sharp`);
@@ -54,32 +54,33 @@ for (const mode of ['soft', 'high']) {
 }
 {
   const px = (c) => c * 1080;
-  ok(px(D.cocOf(30, 3, D.DOF.high)) > 12, 'high is strong: a wall far behind a thing 3 m away spreads over 12+ px at 1080p');
-  ok(D.DOF.high.far > 1.8 * D.DOF.soft.far && D.DOF.high.k > 1.5 * D.DOF.soft.k, 'high is clearly more than soft');
-  ok(px(Math.max(D.DOF.high.far, D.DOF.high.near)) < 24, 'and bounded: a disc stays under 24 px radius at 1080p');
+  ok(px(D.cocOf(30, 3, D.DOF.strong)) > 12, 'strong: a wall far behind a thing 3 m away spreads over 12+ px at 1080p');
+  ok(D.DOF.strong.far > 3 * D.DOF.low.far && D.DOF.strong.k > 3 * D.DOF.low.k, 'strong is clearly more than low');
+  ok(px(D.cocOf(30, 3, D.DOF.low)) < 5.5 && px(D.DOF.low.near) < 3 && px(D.DOF.low.hand) < 1, 'low is a hint: 5 px at most at 1080p, what you hold stays crisp');
+  ok(px(Math.max(D.DOF.strong.far, D.DOF.strong.near)) < 24, 'and bounded: a disc stays under 24 px radius at 1080p');
 }
 
 // ---- 2. when the lens is on -------------------------------------------------------------------------------------------
 {
   const out = {};
-  const lens = (o) => D.dofLens({ mode: 'high', tier: 'high', xr: false, reduced: false, film: false, speed: 0, lite: false, ...o }, out);
-  ok(lens({}) && out.taps === 48 && out.k === D.DOF.high.k, 'on by default on a desktop, 48 taps');
+  const lens = (o) => D.dofLens({ mode: 'strong', tier: 'high', xr: false, reduced: false, film: false, speed: 0, lite: false, ...o }, out);
+  ok(lens({}) && out.taps === 48 && out.k === D.DOF.strong.k, 'on a desktop, 48 taps');
   ok(!lens({ xr: true }) && out.k === 0 && out.taps === 0, 'never in a headset');
   ok(!lens({ tier: 'low' }), 'never on the low tier (phones)');
   ok(!lens({ reduced: true }), 'never with Reduced effects');
   ok(!lens({ mode: 'off' }), "off means off");
-  ok(lens({ mode: 'nonsense' }) && out.k === D.DOF.high.k, 'an unknown mode is the default');
-  ok(lens({ mode: 'soft' }) && out.k === D.DOF.soft.k, 'soft');
+  ok(lens({ mode: 'nonsense' }) && out.k === D.DOF.low.k, 'an unknown mode is the default: low');
+  ok(lens({ mode: 'low' }) && out.k === D.DOF.low.k && out.taps === 24, 'low: a small disc, half the taps');
   ok(lens({ tier: 'quest' }) && out.taps === 24 && lens({ lite: true }) && out.taps === 24, 'half the taps on the lighter tier and when frames are missed');
   lens({ film: true });
-  ok(out.k > D.DOF.high.k * 1.2 && out.far <= D.DOF.high.far * 1.2 + 1e-9, 'the opening film opens the aperture, still bounded');
+  ok(out.k > D.DOF.strong.k * 1.2 && out.far <= D.DOF.strong.far * 1.2 + 1e-9, 'the opening film opens the aperture, still bounded');
   const wide = out.k;
   lens({ film: true, subject: 4 });
   const near = out.k;
   lens({ film: true, subject: 9 });
-  ok(near < wide * 0.7 && out.k === wide && Math.abs(D.cocOf(3.2, 4, { ...D.DOF.high, k: near })) * 1080 < 4, 'on a close subject it closes again: the front bars of a cradle 4 m away hold');
+  ok(near < wide * 0.7 && out.k === wide && Math.abs(D.cocOf(3.2, 4, { ...D.DOF.strong, k: near })) * 1080 < 4, 'on a close subject it closes again: the front bars of a cradle 4 m away hold');
   lens({ speed: 25 });
-  ok(Math.abs(out.k - D.DOF.high.k * T.fast) < 1e-9, 'at speed it closes a little: rings stay readable in a swing');
+  ok(Math.abs(out.k - D.DOF.strong.k * T.fast) < 1e-9, 'at speed it closes a little: rings stay readable in a swing');
   let mono = true;
   let last = 1;
   for (let v = 0; v <= 30; v++) {
@@ -92,9 +93,10 @@ for (const mode of ['soft', 'high']) {
 
 // ---- 3. the setting ---------------------------------------------------------------------------------------------------
 {
-  ok(SETTINGS_DEFAULTS.depthOfField === 'high' && UX_LIMITS.depthOfFields.join() === D.DOF_MODES.join(), "the setting: 'high' (default) | 'soft' | 'off', the same words as the renderer's");
+  ok(SETTINGS_DEFAULTS.depthOfField === 'low' && UX_LIMITS.depthOfFields.join() === D.DOF_MODES.join(), "the setting: 'low' (default) | 'strong' | 'off', the same words as the renderer's");
   const s = (v) => sanitizeUxSettings({ ...SETTINGS_DEFAULTS, depthOfField: v }).depthOfField;
-  ok(s('nope') === 'high' && s(undefined) === 'high' && s('off') === 'off' && s('soft') === 'soft', 'sanitized: junk or an old save -> high; a choice survives');
+  ok(s('nope') === 'low' && s(undefined) === 'low' && s('off') === 'off' && s('strong') === 'strong', 'sanitized: junk -> low; a choice survives');
+  ok(s('high') === 'low' && s('soft') === 'low', "a save of the first version (its default 'high', or 'soft') lands on low");
   const ui = fs.readFileSync(new URL('src/ui/ui3d.js', PUB), 'utf8');
   ok(/key: 'depthOfField', tab: 'display',[^\n]*desktop: true/.test(ui), 'a row on the desktop Display page, none in the headset (it does nothing there)');
 }

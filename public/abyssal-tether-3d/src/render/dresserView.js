@@ -31,6 +31,7 @@
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
 import { REL, attachRelief } from './reliefMaps.js';
+import { STUFF, attachSubsurface, bakeThin } from './subsurface.js';
 
 export const DRESSER_URL = new URL('../../assets/models/dresser.glb', import.meta.url).href;
 /** The GLB's LOD switches per quality tier: [LOD0 -> LOD1, LOD1 -> LOD2] (m, camera to its chest). v3 (the owner: "so low poly when seen from a bit of
@@ -895,6 +896,7 @@ export function buildGlbGeometry(mesh, lod, whiteUV = [0.5, 0.5]) {
   out.setAttribute('skinIndex', new THREE.BufferAttribute(SI, 4));
   out.setAttribute('skinWeight', new THREE.BufferAttribute(SW, 4));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
+  bakeThin(out);
   out.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.7, 0), 2.2);
   return out;
 }
@@ -1189,7 +1191,11 @@ function makeBodyMaterial(U, maps = null) {
       );
   });
   // up close: wool, leather, forged iron and the mask's glaze under the baked maps (reliefMaps.js; Chapter I, like every other surface)
-  if (maps) attachRelief(mat, { expr: DR_LAYER, decl: '', slope: 0.8, cav: 0.7, wear: 0.35, rm: 0.7 });
+  if (maps) {
+    attachRelief(mat, { expr: DR_LAYER, decl: '', slope: 0.8, cav: 0.7, wear: 0.35, rm: 0.7 });
+    // the pale mask is wax over bone: the light sinks into it; wool, leather and iron let none in
+    attachSubsurface(mat, { stuff: STUFF.wax, mask: 'step( vDrCh, 0.5 ) * smoothstep( 0.12, 0.3, vDrFx.y ) * drAo', gain: 0.8 });
+  }
   return mat;
 }
 

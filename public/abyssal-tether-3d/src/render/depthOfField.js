@@ -2,7 +2,8 @@
  * DEPTH OF FIELD for the flat screen (docs/abyssal-tether-3d/plans/DEPTH_OF_FIELD.md): what you look at is sharp, what is nearer or farther
  * goes soft, and every flame out of focus opens into a round disc of light.
  *
- *   settings.depthOfField  'high' (default) | 'soft' | 'off'       ?dof=0 = off (A/B)
+ *   settings.depthOfField  'low' (default) | 'strong' | 'off'       ?dof=0 = off (A/B)
+ *   (the first version stored its default as 'high'; that word is not a mode any more, so those saves land on 'low' too)
  *
  * NEVER in a headset (the eyes choose their own focus there; blur the player did not make is uncomfortable, and the frame has no room for it),
  * never on the low tier (phones), never with Reduced effects.
@@ -29,10 +30,10 @@ import { surfaceSwitch } from './surfaceNoise.js';
 
 /** k = aperture (blur per dioptre), far / near = largest radius behind / in front of the focus, hand = largest radius on what you hold. */
 export const DOF = Object.freeze({
-  soft: Object.freeze({ k: 0.045, far: 0.009, near: 0.005, hand: 0.0015 }),
-  high: Object.freeze({ k: 0.09, far: 0.02, near: 0.01, hand: 0.0026 }),
+  low: Object.freeze({ k: 0.022, far: 0.0045, near: 0.0025, hand: 0.0008, taps: 24 }), // a hint of lens: a far wall spreads over ~5 px at 1080p
+  strong: Object.freeze({ k: 0.09, far: 0.02, near: 0.01, hand: 0.0026, taps: 48 }),
 });
-export const DOF_MODES = Object.freeze(['high', 'soft', 'off']);
+export const DOF_MODES = Object.freeze(['low', 'strong', 'off']);
 export const DOF_TUNE = Object.freeze({
   front: 0.45, // the aperture counts this much in front of the focus: the floor at your feet keeps its stone
   dead: 0.012, // dioptres around the focus that stay perfectly sharp
@@ -69,7 +70,7 @@ export function cocOf(dist, focus, P) {
  * The lens for this frame. s: {mode, tier, xr, reduced, film, subject (m, 0 = autofocus), speed, lite}. Writes k / far / near / hand / taps into `out`; returns false = off.
  */
 export function dofLens(s, out) {
-  const P = s.mode === 'off' ? null : DOF[s.mode] || DOF.high;
+  const P = s.mode === 'off' ? null : DOF[s.mode] || DOF.low;
   out.k = out.far = out.near = out.hand = out.taps = 0;
   if (!P || s.xr || s.reduced || (s.tier !== 'high' && s.tier !== 'quest')) return false;
   const film = s.film ? DOF_TUNE.film * (s.subject > 0 ? clamp(s.subject / DOF_TUNE.filmAt, DOF_TUNE.filmMin, 1) : 1) : 1;
@@ -78,7 +79,7 @@ export function dofLens(s, out) {
   out.far = P.far * Math.min(open, 1.2);
   out.near = P.near * Math.min(open, 1.2);
   out.hand = P.hand;
-  out.taps = s.tier === 'high' && !s.lite ? 48 : 24;
+  out.taps = s.tier === 'high' && !s.lite ? P.taps : 24; // a small disc needs no more
   return true;
 }
 
@@ -269,7 +270,7 @@ export class DepthOfField {
     this.lens = { k: 0, far: 0, near: 0, hand: 0, taps: 0 };
     this.stats = { passes: 0, overlays: 0, width: 0, height: 0 };
     this.show = false; // debug: the blur radius in false colour
-    this._in = { mode: 'high', tier: 'high', xr: false, reduced: false, film: false, subject: 0, speed: 0, lite: false };
+    this._in = { mode: 'low', tier: 'high', xr: false, reduced: false, film: false, subject: 0, speed: 0, lite: false };
     this._speed = 0;
     this._dt = 0;
     this._cut = true;
@@ -288,7 +289,7 @@ export class DepthOfField {
   update(dt, game, tier, lite) {
     const s = (game && game.settings) || null;
     const i = this._in;
-    i.mode = s && DOF_MODES.indexOf(s.depthOfField) >= 0 ? s.depthOfField : 'high';
+    i.mode = s && DOF_MODES.indexOf(s.depthOfField) >= 0 ? s.depthOfField : 'low';
     i.tier = tier;
     i.xr = !!(this.r.xr && this.r.xr.isPresenting);
     i.reduced = !!(s && s.reducedEffects);

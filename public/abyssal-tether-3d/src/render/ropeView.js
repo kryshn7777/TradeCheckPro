@@ -9,8 +9,11 @@
  *  - a muzzle burst (ropeFx.js: flash, smoke jet, sparks) and a hand recoil kick on every shot
  *  - slack: a parabolic (catenary-ish) sag perpendicular to the chord, sized
  *    from the spare rope length, eased so it never pops
- *  - taut: straight, a faint hum, and an emissive glow ∝ rope tension
+ *  - taut: straight, a faint hum, and the tracer strands brighten with the rope tension
  *  - miss: the line whips out along the aim and snaps back
+ * The line is a ROPE, not a light tube: a braided sheath (two sets of strands woven over and under each other, yarns, fuzz, dirt, a
+ * whipping every metre, a steel crimp at the hook), computed in the fragment shader (BRAID below; no texture, no extra draw). Only
+ * what is woven into it glows, in the hand's colour: one tracer strand each way, and a little of the core through the gaps.
  * Thickness grows a little with distance from the head so a 30 m line still
  * reads instead of shimmering below a pixel. One draw call per visible hand;
  * geometry buffers are rewritten in place (no per-frame allocation).
@@ -33,11 +36,126 @@ const RAD = 8; // sides (8: a round silhouette at arm's length; 6 showed facets)
 const BASE_R = 0.0065; // metres at the hand
 const R_PER_M = 0.0013; // extra radius per metre from the head
 const HANDS = ['left', 'right'];
-// Twisted-strand look (VR polish): a 3-strand lay computed in the fragment shader from (cos, sin, length) of each ring vertex, so the
-// tube needs no UVs or texture. The lay is a faint albedo ridge (+-4 %, 3.6 cm lay length) that fades out beyond 1.5 m and is below a
-// pixel by 4.5 m: fibre, not plastic. It is not a derivative-based bump: screen derivatives notch along the grazing silhouette.
-const LAY_PER_M = 28;
-const STRAND_TINT = 0.08;
+/**
+ * THE BRAID (a 12-carrier sheath over a glowing core). Around the rope th = 0..1, along it z = metres from the HOOK (so the weave sits
+ * still on the line and runs into the launcher as you reel). Strand coordinates a = N th + P z and b = N th - P z: one set of strands
+ * runs along b at a constant floor(a), the other along a at a constant floor(b), and they take turns on top like a checkerboard.
+ * braidAt() is the reference of the GLSL below (tests/render/test-rope-braid.mjs compares and measures it).
+ */
+export const BRAID = Object.freeze({
+  n: 6, // strands each way
+  p: 95, // weave cells per metre along the rope
+  h: 0.0011, // m: how proud a strand stands (for the normal; the tube itself stays round)
+  tracerA: 0, // the glowing strand of each set
+  tracerB: 3,
+  gap: 0.1, // how much of the core's light comes through between the strands
+  mark: 1, // m between two whippings ...
+  markHalf: 0.019, // ... and half the length of one
+  crimp: 0.1, // m: the steel sleeve at the hook
+  far: 0.155, // the average glow of the weave, once it is finer than the pixels
+});
+/** Glow levels (emissiveIntensity) of the tracers. Nothing between them lights up, so these can be honest light. */
+export const ROPE_GLOW = Object.freeze({ rest: 0.8, taut: 1.7, flying: 1.5, bite: 2.2, miss: 1.2, pulse: 1.6 });
+
+/** The weave at one point: { h height 0..1, top 'a'|'b', ia, ib strand numbers, glow 0..1 share of the glow, mark, crimp }. */
+export function braidAt(th, z) {
+  const B = BRAID;
+  const mod = (v, m) => ((v % m) + m) % m;
+  const a = B.n * th + B.p * z;
+  const b = B.n * th - B.p * z;
+  const ia = mod(Math.floor(a), B.n);
+  const ib = mod(Math.floor(b), B.n);
+  const onA = mod(Math.floor(a) + Math.floor(b), 2) < 0.5;
+  const fa = a - Math.floor(a) - 0.5;
+  const fb = b - Math.floor(b) - 0.5;
+  const x = onA ? fa : fb;
+  const y = onA ? fb : fa;
+  const h = Math.cos(Math.PI * x) * (0.45 + 0.55 * Math.cos(Math.PI * y));
+  const crimp = z < B.crimp;
+  const mark = !crimp && Math.abs(mod(z, B.mark) - 0.5 * B.mark) < B.markHalf;
+  const tracer = onA ? ia === B.tracerA : ib === B.tracerB;
+  const sm = (e0, e1, v) => {
+    const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
+    return t * t * (3 - 2 * t);
+  };
+  const glow = crimp || mark ? 0 : tracer ? 1 - sm(0.2, 0.46, Math.abs(x)) : B.gap * (1 - sm(0.05, 0.4, h));
+  return { h, top: onA ? 'a' : 'b', ia, ib, glow, mark, crimp };
+}
+
+const f1 = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
+const BRAID_VERT = `
+attribute vec3 aRope;
+attribute vec3 aTan;
+uniform float uRopeLen;
+varying vec4 vRope;
+varying vec3 vRopeT;`;
+const BRAID_FRAG = `
+varying vec4 vRope; // cos, sin around the rope; metres from the launcher; metres from the hook
+varying vec3 vRopeT;
+uniform vec4 uRelK;
+uniform vec2 uPulse; // a packet of light in the core: metres from the launcher, strength
+float ropeGlow = 0.0;
+float ropeHash( float n ) { return fract( sin( n * 12.9898 ) * 43758.5453 ); }`;
+const BRAID_BODY = `
+  if ( dot( vRope.xy, vRope.xy ) > 0.5 ) {
+    float z = vRope.w;
+    float th = atan( vRope.y, vRope.x ) * 0.15915494;
+    float a = ${f1(BRAID.n)} * th + ${f1(BRAID.p)} * z;
+    float b = ${f1(BRAID.n)} * th - ${f1(BRAID.p)} * z;
+    float onA = 1.0 - step( 0.5, mod( floor( a ) + floor( b ), 2.0 ) );
+    float x = mix( fract( b ), fract( a ), onA ) - 0.5;
+    float y = mix( fract( a ), fract( b ), onA ) - 0.5;
+    float id = mix( mod( floor( b ), ${f1(BRAID.n)} ) + ${f1(BRAID.n)}, mod( floor( a ), ${f1(BRAID.n)} ), onA );
+    // how many weave cells one pixel covers: past about one, the weave gives way to its average (no shimmer, at any resolution)
+    float cells = fwidth( z ) * ${f1(BRAID.p)};
+    float px = fwidth( vRope.z ) + 1e-6;
+    float fine = 1.0 - smoothstep( 0.3, 0.85, cells );
+    float fk = fine * min( uRelK.x, 1.0 );
+    float cx = cos( 3.14159265 * x ), cy = cos( 3.14159265 * y );
+    float h = cx * ( 0.45 + 0.55 * cy );
+    float tracer = 1.0 - step( 0.5, min( abs( id - ${f1(BRAID.tracerA)} ), abs( id - ${f1(BRAID.n + BRAID.tracerB)} ) ) );
+    float crimp = 1.0 - smoothstep( ${f1(BRAID.crimp)} - px, ${f1(BRAID.crimp)} + px, z );
+    float mz = abs( mod( z, ${f1(BRAID.mark)} ) - ${f1(BRAID.mark / 2)} );
+    float mark = ( 1.0 - smoothstep( ${f1(BRAID.markHalf)} - px, ${f1(BRAID.markHalf)} + px, mz ) ) * ( 1.0 - crimp );
+    float weave = ( 1.0 - crimp ) * ( 1.0 - mark );
+    // the light: the tracers' yarns, and what the core lets through the gaps
+    float lit = mix( ${f1(BRAID.gap)} * ( 1.0 - smoothstep( 0.05, 0.4, h ) ), 1.0 - smoothstep( 0.2, 0.46, abs( x ) ), tracer );
+    float pk = ( vRope.z - uPulse.x ) / 0.22;
+    ropeGlow = mix( ${f1(BRAID.far)}, lit, fine ) * weave * ( 1.0 + uPulse.y * exp( - pk * pk ) );
+    // the relief: the strands' own shape, from the analytic slope along (T) and around (C) the rope
+    float hx = - 3.14159265 * sin( 3.14159265 * x ) * ( 0.45 + 0.55 * cy );
+    float hy = - 1.7278760 * sin( 3.14159265 * y ) * cx;
+    float sgn = onA * 2.0 - 1.0;
+    vec2 sl = ${f1(BRAID.h)} * vec2( ${(BRAID.n / (2 * Math.PI * BASE_R)).toFixed(1)} * ( hx + hy ), ${f1(BRAID.p)} * sgn * ( hx - hy ) ) * weave * fk;
+    float rings = sin( z * mix( 2094.0, 230.0, crimp ) ); // the whipping's 3 mm turns / the crimp's three pressed rings
+    float ringK = ( 1.0 - smoothstep( 0.3, 0.9, px * mix( 333.0, 37.0, crimp ) ) ) * ( mark * 0.55 + crimp * 0.5 );
+    sl.y += cos( z * mix( 2094.0, 230.0, crimp ) ) * ringK * min( uRelK.x, 1.0 );
+    vec3 T = normalize( vRopeT );
+    vec3 C = cross( T, normal );
+    normal = normalize( normal - C * sl.x - T * sl.y );
+    // the stuff: tan and near-black strands, yarns inside each, grime that wanders, dark hollows between the strands
+    float yarn = 0.5 + 0.5 * cos( 31.4159 * x + 9.0 * y );
+    float dark = step( 0.5, mod( floor( id * 0.5 ), 2.0 ) );
+    float gz = z * 7.0, gi = floor( gz );
+    float grime = mix( ropeHash( gi ), ropeHash( gi + 1.0 ), smoothstep( 0.0, 1.0, gz - gi ) );
+    vec3 strand = mix( vec3( 1.0 ), vec3( 0.42, 0.4, 0.39 ), dark );
+    strand = mix( strand, vec3( 0.7 ), tracer );
+    vec3 cloth = mix( vec3( 0.72 ), strand * ( 0.8 + 0.28 * yarn ) * ( 0.22 + 0.86 * smoothstep( 0.02, 0.62, h ) ), fine );
+    cloth *= 0.62 + 0.5 * grime;
+    vec3 tint = mix( cloth, vec3( 0.2, 0.13, 0.11 ) * ( 0.8 + 0.3 * rings * ringK ), mark );
+    float rim = 1.0 - abs( dot( normal, normalize( vViewPosition ) ) );
+    tint *= 1.0 + 0.7 * rim * rim * rim * ( 1.0 - crimp ); // fuzz: loose fibres catch the light along the edge
+    diffuseColor.rgb = mix( diffuseColor.rgb * tint, vec3( 0.34, 0.33, 0.32 ) * ( 0.85 + 0.2 * grime ), crimp );
+    roughnessFactor = mix( clamp( 0.94 - 0.2 * grime + 0.1 * ( 1.0 - h ) * fine - 0.12 * tracer * fine, 0.3, 1.0 ), 0.34 + 0.2 * grime, crimp );
+    metalnessFactor = mix( 0.0, 0.92, crimp );
+  } else {
+    // the hook: dark steel, one thin lit seam around its waist
+    float k = vRope.z;
+    ropeGlow = 0.8 * ( 1.0 - smoothstep( 0.05, 0.16, abs( k - 1.55 ) ) );
+    diffuseColor.rgb *= 0.62;
+    metalnessFactor = 0.9;
+    roughnessFactor = 0.36 + 0.2 * step( 2.0, k );
+  }`;
 const MISS_TIME = (CONFIG.rope && CONFIG.rope.missTime) || 0.24;
 const RAMP = (CONFIG.rope && CONFIG.rope.attachRamp) || 0.2;
 const SETTLE = RAMP + 0.12; // s after the bite the shape is still driven by the flight model (snap-taut + crack)
@@ -107,46 +225,35 @@ class RopeStrand {
     this.lenAttr = new THREE.BufferAttribute(new Float32Array(verts * 3), 3); // (cos, sin) around the tube, metres along it
     this.lenAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aRope', this.lenAttr);
+    for (let k = 0; k < HEAD_RINGS; k++) for (let j = 0; j < RAD; j++) this.lenAttr.array[this.headBase + (k * RAD + j) * 3 + 2] = k; // (0, 0, ring): the hook
+    this.tanAttr = new THREE.BufferAttribute(new Float32Array(verts * 3), 3); // the rope's direction (the relief needs it)
+    this.tanAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aTan', this.tanAttr);
     geo.setIndex(idx);
     this.color = new THREE.Color(hand === 'left' ? PALETTE.handLeft : PALETTE.handRight);
     this.mat = new THREE.MeshStandardMaterial({
-      color: 0x5a554e,
-      roughness: 0.62,
-      metalness: 0.3,
+      color: 0x8d7f6b, // weathered hemp and nylon
+      roughness: 0.9,
+      metalness: 0,
       emissive: this.color,
-      emissiveIntensity: 0.15,
+      emissiveIntensity: ROPE_GLOW.rest,
     });
     this.mat.dithering = true;
+    this.uLen = { value: 1 }; // the line's length (m)
+    this.uPulse = { value: new THREE.Vector2(-9, 0) };
     this.mat.onBeforeCompile = (shader) => {
       shader.uniforms.uRelK = RELIEF.uRelK;
+      shader.uniforms.uRopeLen = this.uLen;
+      shader.uniforms.uPulse = this.uPulse;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aRope;\nvarying vec3 vRope;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRope = aRope;');
+        .replace('#include <common>', `#include <common>${BRAID_VERT}`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRope = vec4( aRope, uRopeLen - aRope.z );\n  vRopeT = normalMatrix * aTan;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vRope;\nuniform vec4 uRelK;')
-        .replace(
-          '#include <normal_fragment_maps>',
-          `  {
-    // three strands twisted along the rope, as a faint lit ridge per strand in the albedo. No screen derivatives here: a bump
-    // computed from them notched along the grazing silhouette of the tube.
-    float atP = 3.0 * atan( vRope.y, vRope.x ) * 0.159155 + vRope.z * ${LAY_PER_M.toFixed(1)};
-    float atH = 0.5 - 0.5 * cos( 6.28318 * atP );
-    float atF = step( 0.5, dot( vRope.xy, vRope.xy ) ) * ( 1.0 - smoothstep( 1.5, 4.5, length( vViewPosition ) ) );
-    diffuseColor.rgb *= 1.0 + ${STRAND_TINT.toFixed(2)} * ( atH - 0.5 ) * atF;
-    // the roughness of twisted fibre: greasy grooves, dry worn crowns, and wear that wanders along the length (procedural, no texture)
-    float atW = fract( sin( floor( vRope.z * 9.0 ) * 12.9898 ) * 43758.5453 );
-    float atW1 = fract( sin( ( floor( vRope.z * 9.0 ) + 1.0 ) * 12.9898 ) * 43758.5453 );
-    float atWn = mix( atW, atW1, smoothstep( 0.0, 1.0, fract( vRope.z * 9.0 ) ) );
-    float atY = 0.5 + 0.5 * sin( 75.4 * atP + 44.0 * vRope.z ); // the yarns inside a strand
-    float atRk = min( uRelK.x, 1.0 ) * atF;
-    roughnessFactor = clamp( roughnessFactor * mix( 1.0, 0.72 + 0.5 * atH + 0.25 * atWn, atRk ), 0.1, 1.0 );
-    metalnessFactor *= mix( 1.0, 0.35, atRk );
-    diffuseColor.rgb *= mix( 1.0, ( 0.78 + 0.3 * atWn ) * ( 0.88 + 0.2 * atY ), atRk );
-  }
-#include <normal_fragment_maps>`,
-        );
+        .replace('#include <common>', `#include <common>${BRAID_FRAG}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${BRAID_BODY}`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= ropeGlow;');
     };
-    this.mat.customProgramCacheKey = () => 'at3dRopeStrands';
+    this.mat.customProgramCacheKey = () => 'at3dRopeBraid';
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.name = `rope_${hand}`;
     this.mesh.frustumCulled = false;
@@ -175,6 +282,7 @@ class RopeStrand {
     const pos = this.posAttr.array;
     const nrm = this.nrmAttr.array;
     const rp = this.lenAttr.array;
+    const tn = this.tanAttr.array;
     let run = 0;
     for (let i = 0; i <= SEG; i++) {
       if (i > 0) run += hyp(c[i * 3] - c[i * 3 - 3], c[i * 3 + 1] - c[i * 3 - 2], c[i * 3 + 2] - c[i * 3 - 1]);
@@ -209,11 +317,16 @@ class RopeStrand {
         rp[k] = ca;
         rp[k + 1] = sa;
         rp[k + 2] = run;
+        tn[k] = _t.x;
+        tn[k + 1] = _t.y;
+        tn[k + 2] = _t.z;
       }
     }
     this.posAttr.needsUpdate = true;
     this.nrmAttr.needsUpdate = true;
     this.lenAttr.needsUpdate = true;
+    this.tanAttr.needsUpdate = true;
+    this.uLen.value = run;
   }
 
   /**
@@ -341,8 +454,11 @@ class RopeStrand {
     this._head(_hook.x, _hook.y, _hook.z, _dn.x, _dn.y, _dn.z, 0.024, head);
     this.sag = 0;
     this.glow = 0;
-    const flash = tAfter >= 0 ? 0.9 * Math.exp(-tAfter * 14) + 0.25 * Math.exp(-tAfter * 6) : 0.55;
-    this.mat.emissiveIntensity = 0.035 + flash;
+    const G = ROPE_GLOW;
+    this.mat.emissiveIntensity = tAfter >= 0 ? G.rest + (G.bite - G.rest) * Math.exp(-tAfter * 9) : G.flying;
+    // a packet of light chases the hook out of the launcher; the bite sends one back
+    if (tAfter >= 0) this.uPulse.value.set(D * (1 - tAfter / 0.22), G.pulse * Math.exp(-tAfter * 5));
+    else this.uPulse.value.set(D * Math.min(1, 0.15 + 0.85 * f), G.pulse);
     this.mesh.visible = true;
     void dt;
   }
@@ -390,7 +506,8 @@ class RopeStrand {
     this.radius[SEG] = e < 1 ? 1.8 : 1.15; // tether head / clamp at the anchor
     this._tube(head);
     this._head(c[SEG * 3], c[SEG * 3 + 1], c[SEG * 3 + 2], c[SEG * 3] - c[(SEG - 1) * 3], c[SEG * 3 + 1] - c[(SEG - 1) * 3 + 1], c[SEG * 3 + 2] - c[(SEG - 1) * 3 + 2], 0.024, head);
-    this.mat.emissiveIntensity = 0.035 + this.glow * this.glow * 0.8 + (e < 1 ? 0.6 : 0);
+    this.mat.emissiveIntensity = e < 1 ? ROPE_GLOW.flying : ROPE_GLOW.rest + (ROPE_GLOW.taut - ROPE_GLOW.rest) * this.glow * this.glow;
+    this.uPulse.value.y = 0;
     this.mesh.visible = true;
   }
 
@@ -427,7 +544,8 @@ class RopeStrand {
     this.radius[SEG] = 1.5;
     this._tube(head);
     this._head(c[SEG * 3], c[SEG * 3 + 1], c[SEG * 3 + 2], c[SEG * 3] - c[(SEG - 1) * 3], c[SEG * 3 + 1] - c[(SEG - 1) * 3 + 1], c[SEG * 3 + 2] - c[(SEG - 1) * 3 + 2], 0.024 * (L > 0.05 ? 1 : 0), head);
-    this.mat.emissiveIntensity = 0.5 * (1 - u) + 0.08;
+    this.mat.emissiveIntensity = ROPE_GLOW.miss * (1 - 0.7 * u);
+    this.uPulse.value.y = 0;
     this.mesh.visible = L > 0.05;
     this.sag = 0;
     this.glow = 0;

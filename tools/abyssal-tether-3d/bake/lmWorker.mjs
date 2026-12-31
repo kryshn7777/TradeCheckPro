@@ -3,7 +3,8 @@
  *   'direct'  direct light at the texel: point lamps (area-sampled shadows), the shaft key (cone-sampled), the light
  *             shafts (line emitters). Writes D (static rgb), DL (flame-lamp scalar), valid.
  *   'gather'  cosine-weighted ray gather: ambient occlusion (first pass) and one more bounce of (D + DL·tint + B_prev) off
- *             the albedo of what each ray hits. Writes AO and B (the new bounce field).
+ *             the albedo of what each ray hits. Writes AO and B (the new bounce field). The haze between the texel and the hit takes a little of
+ *             that light away and gives its own (air light, bake_air.mjs): walls near a lit hall glow softly, walls facing the pit do not.
  * Every texel uses an RNG seeded by (texel, pass), so results never depend on which worker runs which range.
  */
 
@@ -11,6 +12,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { BoxGrid } from './lmTrace.mjs';
 import { lookAt } from './lmTheme.mjs';
 import { LM_FACE } from '../../../public/abyssal-tether-3d/src/render/lightmapFormat.js';
+import { sampleAir } from '../../../public/abyssal-tether-3d/src/render/airFormat.js';
 
 const W = workerData;
 const grid = new BoxGrid(W.boxes, W.cfg.gridMin, W.cfg.gridSize, W.cfg.cell, W.gridShared);
@@ -36,6 +38,7 @@ const KEY = W.keyDir;
 const LIFT = W.cfg.lift;
 const CAP = 3.0;
 const NSOL = W.cfg.nSolids;
+const AIR = W.air; // { head, data } of bake_air.mjs: the light of the haze itself, or null
 
 // ---------------------------------------------------------------------------------------------------------------------
 let rs = 1;
@@ -248,6 +251,7 @@ function directAt(tid, out) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Gather
 // ---------------------------------------------------------------------------------------------------------------------
+const airS = [0, 0, 0, 0];
 function gatherAt(tid, pass, K, src, out) {
   const px = P[0];
   const py = P[1];
@@ -288,6 +292,19 @@ function gatherAt(tid, pass, K, src, out) {
     dir[e1] = ct;
     dir[e2] = st;
     const t = grid.trace(px, py, pz, dir[0], dir[1], dir[2], Q.gatherRange);
+    let through = 1;
+    if (AIR && Q.airGain > 0) {
+      // one point of the haze along the ray, chosen by how much of it the ray meets there (exponential), so one sample is enough
+      const len = Math.min(t, 60);
+      const met = 1 - Math.exp(-Q.airDensity * len);
+      const at = -Math.log(1 - rnd() * met) / Q.airDensity;
+      sampleAir(AIR, px + dir[0] * at, py + dir[1] * at, pz + dir[2] * at, airS);
+      const g = (met * Q.airGain) / (1 + (0.2126 * airS[0] + 0.7152 * airS[1] + 0.0722 * airS[2]) / 1.6); // (the haze right at a lamp must not wash a whole room out)
+      sr += airS[0] * g;
+      sg2 += airS[1] * g;
+      sb += airS[2] * g;
+      through = 1 - met * 0.5;
+    }
     if (t === Infinity) continue;
     if (t < aoR) occ += 1 - t / aoR;
     if (t < aoS) occS += 1 - t / aoS;
@@ -316,9 +333,9 @@ function gatherAt(tid, pass, K, src, out) {
     const eg = Math.min(6, D[tid2 * 3 + 1] + dl * TINT[sec * 3 + 1] + Bs[tid2 * 3 + 1]);
     const eb = Math.min(6, D[tid2 * 3 + 2] + dl * TINT[sec * 3 + 2] + Bs[tid2 * 3 + 2]);
     const so = CH[o] * 3;
-    sr += ALB[so] * er;
-    sg2 += ALB[so + 1] * eg;
-    sb += ALB[so + 2] * eb;
+    sr += ALB[so] * er * through;
+    sg2 += ALB[so + 1] * eg * through;
+    sb += ALB[so + 2] * eb * through;
   }
   out[0] = sr / K;
   out[1] = sg2 / K;

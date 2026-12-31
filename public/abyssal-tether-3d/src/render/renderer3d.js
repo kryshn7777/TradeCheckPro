@@ -65,6 +65,7 @@ import { LevelCache } from './levelCache.js'; // LOADING_OPTIMIZATION.md: the dr
 import { depthDarknessAt, foldDarkness } from '../sim/nightVision3d.js';
 import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
 import { driveRelief } from './reliefMaps.js';
+import { driveSubsurface } from './subsurface.js';
 import { DepthOfField } from './depthOfField.js'; // the lens on the flat screen (DEPTH_OF_FIELD.md)
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
 
@@ -211,6 +212,7 @@ export class Renderer3D {
     this._film = { grain: 0, vignette: 0, toe: 0 };
     this._noiseGain = surfaceSwitch('noise'); // ?noise=0 / ?relief=0: A/B switches
     this._reliefGain = surfaceSwitch('relief');
+    this._sssGain = surfaceSwitch('sss');
     r.shadowMap.enabled = false; // three.js' own shadow maps stay off: the lantern shadow is custom (lanternShadow.js)
     r.info.autoReset = false; // render() resets it once per frame so the shadow passes and the main pass add up in stats
     r.xr.enabled = true;
@@ -910,11 +912,15 @@ export class Renderer3D {
     this.scene.background.copy(fog.color);
     if (this.sky) this.sky.position.copy(head);
 
+    // the light of the haze itself: brighter and warmer toward lit places, black down the pit (render/airLight.js)
+    this.lighting.seeAir(d, head, tgt, fog.far, this._lampFlick, Math.max(nvK, cine));
+
     // Ambient: hemisphere from the theme light (sky) over a dark ground.
     _tmpC.copy(th.light);
     const grey = (_tmpC.r + _tmpC.g + _tmpC.b) / 3;
     this.hemi.color.setRGB(grey, grey, grey).lerp(_tmpC, 0.7);
     this.hemi.groundColor.copy(th.fog).multiplyScalar(0.9).lerp(th.accent, 0.06);
+    this.lighting.air.tint(this.hemi);
     // the look scales the fill, but never below its per-section floor (the dark is a design element, never a void: lookPresets.js floor)
     const floorK = perSection(this.look.floor, this.depthF) * (LOOK_TIERS[this.lighting.tier] || LOOK_TIERS.quest).floor * (1 - 0.9 * cine);
     this.hemi.intensity = Math.max(floorK, Math.max(0, th.ambient) * AMBIENT_SCALE * this.look.ambient) * this.tune.ambient * (1 - tk * 0.25) * (1 + 2.0 * nvK);
@@ -1034,6 +1040,7 @@ export class Renderer3D {
     const chapter = (this._game && this._game.chapter) || 1;
     driveNoise(this.lighting.tier, chapter, this.time, this._noiseGain, !!(this.settings && this.settings.reducedEffects));
     driveRelief(this.lighting.tier, chapter, this._reliefGain);
+    driveSubsurface(this.lighting.tier, this._sssGain); // light inside flesh, horn, wax and shells: both chapters
     const lvl = 0; // the frame governor trades resolution only (platform/governor.js): the surface look follows the tier alone
     const par = lvl >= 3 ? 0 : P.parallax;
     LOOK.uParallaxK.value.set(par, P.parMax, P.parFade, P.parScale);

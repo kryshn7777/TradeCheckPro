@@ -233,6 +233,12 @@ export class Chapter2Glue {
     if (p && tolled >= 0 && si >= tolled) snuffY = p.y + (exam >= 0 && si >= exam ? 40 : 90);
     if (d && d.evening) snuffY = -1e9;
     if (v.lamp) v.lamp.update(dt, { snuffY, time: g.time });
+    const air = g.renderer && g.renderer.lighting && g.renderer.lighting.air;
+    if (air) {
+      // the haze and the baked lamp light go out with the lamps
+      air.snuffY = Math.max(-1e6, snuffY);
+      if (v.lamp) air.lampK += ((v.lamp.allOut ? 0.12 : 1) - air.lampK) * Math.min(1, dt * 1.5);
+    }
     if (v.mere && d) v.mere.update(dt, d.hook, d.chainY());
     if (v.usher && d) {
       const list = this._list;

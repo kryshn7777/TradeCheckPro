@@ -18,6 +18,8 @@
  */
 import * as THREE from 'three';
 import { HOLDFAST_TUNING } from '../sim/holdfast3d.js';
+import { skinUnit } from './reliefMaps.js';
+import { STUFF, attachSubsurface, bakeThin } from './subsurface.js';
 
 export const HOLDFAST_URL = new URL('../../assets/models/holdfast.glb', import.meta.url).href;
 
@@ -102,6 +104,20 @@ function patchMaterial(mat, uniforms) {
   mat.customProgramCacheKey = () => 'at3d-holdfast';
   mat.needsUpdate = true;
   return mat;
+}
+
+/** Where the light gets through the hand: the masonry of its socket (bone 'socket') lets none in. */
+function thinHand(mesh) {
+  const t = bakeThin(mesh.geometry, skinUnit(mesh));
+  const k = mesh.skeleton ? mesh.skeleton.bones.findIndex((b) => /socket/i.test(b.name)) : -1;
+  const si = mesh.geometry.attributes.skinIndex;
+  const sw = mesh.geometry.attributes.skinWeight;
+  if (!t || k < 0 || !si || !sw) return;
+  for (let i = 0; i < t.count; i++) {
+    let w = 0;
+    for (let j = 0; j < 4; j++) if (si.getComponent(i, j) === k) w += sw.getComponent(i, j);
+    if (w > 0.5) t.setX(i, 0);
+  }
 }
 
 /** Clones a skinned glTF scene sharing geometry / materials, re-binding the skinned meshes to the cloned bones. */
@@ -451,11 +467,13 @@ export class HoldfastView {
     });
     if (!mat) throw new Error('holdfast.glb: no skinned mesh');
     patchMaterial(mat, this.uniforms);
+    attachSubsurface(mat, { stuff: STUFF.skin, gain: 1.1 }); // a live hand: the lantern glows through its fingers
     const ls = this.game && this.game.renderer && this.game.renderer.lanternShadow;
     if (ls && typeof ls.attach === 'function') ls.attach(mat);
     scene.traverse((o) => {
       if (o.isSkinnedMesh) {
         o.material = mat;
+        thinHand(o);
         const tris = o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
         if (/LOD1/.test(o.name)) this.info.trianglesLod1 = tris;
         else this.info.trianglesLod0 = tris;

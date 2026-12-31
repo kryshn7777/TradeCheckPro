@@ -55,6 +55,7 @@ export class LampField {
     this.points = null;
     this.stats = { lamps: 0, lit: 0, drawCalls: 0 };
     this.onPuff = null;
+    this.allOut = false; // the last lamp is gone (the haze's light goes with it: render/airLight.js)
     this._n = 0;
     this._lit = null;
     this._target = null; // per-lamp target (1 lit, 0 out)
@@ -144,12 +145,14 @@ export class LampField {
   snuffAll() {
     for (let i = 0; i < this._n; i++) this._target[i] = 0;
     this.uniforms.uSnuffY.value = -1e9;
+    this.allOut = true;
   }
 
   /** A new run / a respawn: everything lit again (the front resets with the director). */
   relight() {
     this._target.fill(1);
     this._lit.fill(1);
+    this.allOut = false;
     this.uniforms.uSnuffY.value = 1e9;
     this._dirty = true;
   }

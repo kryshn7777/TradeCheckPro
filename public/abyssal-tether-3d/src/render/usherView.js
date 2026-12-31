@@ -50,6 +50,8 @@
  */
 import * as THREE from 'three';
 import { loadGLB } from './glbLoad.js';
+import { skinUnit } from './reliefMaps.js';
+import { STUFF, attachSubsurface, bakeThin } from './subsurface.js';
 
 export const USHER_URL = new URL('../../assets/models/usher.glb', import.meta.url).href;
 
@@ -181,6 +183,8 @@ if ( vUm.g > 0.86 ) {
       );
   };
   mat.customProgramCacheKey = () => 'at3d-usher-body-v2';
+  // the lantern gets into him: lips, throat and fingers go red round their edge and glow with a light behind them
+  attachSubsurface(mat, { stuff: STUFF.flesh, mask: 'uFl * ( 0.35 + 0.65 * uAo )', gain: 0.9 });
   mat.needsUpdate = true;
   return mat;
 }
@@ -454,7 +458,10 @@ export class UsherView {
     const lods = [0, 1, 2].map((i) => skinned.find((m) => String(m.name).includes('LOD' + i)));
     const glowMesh = skinned.find((m) => String(m.material && m.material.name).includes('glow')) || null;
     if (lods.some((m) => !m)) throw new Error('usher.glb: a level of detail is missing');
-    for (const m of lods) this._owned.push(m.geometry);
+    for (const m of lods) {
+      this._owned.push(m.geometry);
+      bakeThin(m.geometry, skinUnit(m)); // where the body is thin enough for light (subsurface.js)
+    }
     if (glowMesh) this._owned.push(glowMesh.geometry);
     // the materials (view-owned clones: the GLB's stay untouched)
     const bodyMat = patchBody(lods[0].material.clone());

@@ -2,7 +2,7 @@
 /* ABYSSAL TETHER 3D — bake_gi.mjs
  * Bakes the static lighting of Chapter I into a low-resolution 3D data texture (no Blender, deterministic, ~1 min):
  *
- *   node tools/abyssal-tether-3d/bake/bake_gi.mjs [--out public/abyssal-tether-3d/assets/lighting/gi_ch1.bin] [--verify]
+ *   node tools/abyssal-tether-3d/bake/bake_gi.mjs [--chapter 2] [--out public/abyssal-tether-3d/assets/lighting/gi_ch1.bin] [--verify]
  *
  * Input: the real level solids and lights (src/data/level-data-3d.js through Level3D, variant 'normal'; crumbling ledges
  * are left out, they fall). Per voxel (112 × 256 × 124, ≈1.75 m × 2.45 m × 1.75 m over the whole descent):
@@ -30,11 +30,13 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { Level3D } from '../../../public/abyssal-tether-3d/src/sim/level3d.js';
 import { LEVEL_DATA_3D } from '../../../public/abyssal-tether-3d/src/data/level-data-3d.js';
+import { LEVEL_DATA_CH2 } from '../../../public/abyssal-tether-3d/src/data/chapter2-data.js';
 import { GI_HEADER_BYTES, levelGiHash, readHeader, undelta, delta, voxelIndex, writeHeader } from '../../../public/abyssal-tether-3d/src/render/giFormat.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
 const DEFAULT_OUT = path.join(ROOT, 'public/abyssal-tether-3d/assets/lighting/gi_ch1.bin');
+const DEFAULT_OUT_2 = path.join(ROOT, 'public/abyssal-tether-3d/assets/lighting/gi_ch2.bin');
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -57,6 +59,8 @@ export const BAKE = {
   coarse: [4, 2, 4], // key / sky visibility lattice stride in voxels
   cell: 8, // acceleration grid cell (m)
 };
+/** Chapter II (one square pit, lamps all the way down): a smaller volume; the key keeps more of itself (there are no light shafts to take over from it). */
+export const BAKE_CH2 = { min: [-31, -486, -31], size: [62, 490, 62], dims: [40, 224, 40], keyFloor: 0.7, wallGlow: { half: 26, reach: 6, e: 0.05, yTop: 0, yBottom: -480 } };
 const KEY_DIR = norm([-0.45, 1, 0.3]); // render/materials.js KEY_DIR
 
 function norm(v) {
@@ -507,6 +511,19 @@ export function bake(level, opts = {}) {
           else eCool[i] += e;
         }
   }
+  if (cfg.wallGlow) {
+    // Chapter II: the sleepers' lamps line all four walls (render/lampField.js, too many to bake one by one): a warm film of light on the stone
+    const g = cfg.wallGlow;
+    for (let iy = 0; iy < DY; iy++)
+      for (let iz = 0; iz < DZ; iz++)
+        for (let ix = 0; ix < DX; ix++) {
+          const i = at(ix, iy, iz);
+          const [x, y, z] = centre(ix, iy, iz);
+          if (solid[i] || y > g.yTop || y < g.yBottom) continue;
+          const d = Math.max(0, g.half - Math.max(Math.abs(x), Math.abs(z)));
+          eWarm[i] += g.e * Math.exp(-d / g.reach);
+        }
+  }
   log(`bounce: ${lamps.length} lights, ${shafts.length} shafts (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 
   // ---- push values out of solids (nearest open voxel) -------------------------
@@ -607,8 +624,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const i = args.indexOf(n);
     return i >= 0 && args[i + 1] ? args[i + 1] : d;
   };
-  const outFile = path.resolve(argOf('--out', DEFAULT_OUT));
-  const level = new Level3D(LEVEL_DATA_3D, 'normal');
+  const two = argOf('--chapter', '1') === '2';
+  const outFile = path.resolve(argOf('--out', two ? DEFAULT_OUT_2 : DEFAULT_OUT));
+  const level = new Level3D(two ? LEVEL_DATA_CH2 : LEVEL_DATA_3D, 'normal');
   if (args.includes('--verify')) {
     const buf = fs.readFileSync(outFile);
     const u = unpackBake(buf);
@@ -616,7 +634,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`${outFile}: ${buf.length} bytes, dims ${u.dims.join('x')}, hash ${ok ? 'matches the level' : 'STALE (re-bake)'}`);
     process.exit(ok ? 0 : 1);
   }
-  const res = bake(level, { log: (m) => console.log('[bake_gi]', m) });
+  const res = bake(level, { config: two ? BAKE_CH2 : {}, log: (m) => console.log('[bake_gi]', m) });
   const buf = packBake(res);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, buf);

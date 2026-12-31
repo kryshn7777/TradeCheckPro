@@ -178,7 +178,7 @@ const SETTINGS_SCHEMA = [
 
   { key: 'qualityTier', tab: 'display', type: 'choice', label: 'Graphics quality', desc: 'Auto lets the headset keep 72 frames a second. Pick Low for the lightest picture.', options: [['auto', 'Auto'], ['low', 'Low'], ['quest', 'Quest'], ['high', 'High']] },
   { key: 'renderScale', tab: 'display', type: 'range', label: 'Render scale', desc: 'Sharper or lighter. Applies when you next enter VR.', min: 0.7, max: 1.3, step: 0.05, fmt: pct },
-  { key: 'depthOfField', tab: 'display', type: 'choice', label: 'Depth of field', desc: 'A camera lens: what you look at is sharp, the rest goes soft and distant flames open into discs of light. Never in VR; Reduced effects turns it off.', options: [['high', 'High'], ['soft', 'Soft'], ['off', 'Off']], desktop: true },
+  { key: 'depthOfField', tab: 'display', type: 'choice', label: 'Depth of field', desc: 'A camera lens: what you look at is sharp, the rest goes soft and distant flames open into discs of light. Never in VR; Reduced effects turns it off.', options: [['strong', 'High'], ['low', 'Low'], ['off', 'Off']], desktop: true },
   { key: 'reducedEffects', tab: 'display', type: 'toggle', label: 'Reduced effects', desc: 'Thinner fog, dust and debris; a calmer picture.' },
   { key: 'textScale', tab: 'display', type: 'range', label: 'Text size', desc: 'Makes menus, hints and captions larger.', min: 0.9, max: 1.5, step: 0.05, fmt: pct },
   { key: 'showBody', tab: 'display', type: 'toggle', label: 'Show body', desc: 'Your own body and backpack when you look down.' },
@@ -2030,7 +2030,7 @@ export class UI3D {
   _buildAbout() {
     const d = this.dom;
     d.aboutCredits.textContent =
-      'Created by the Lantern team. The world, the creature, the score and every sound are original: the sound is synthesised live. The radio voices are AI-generated placeholders (Kokoro-82M text-to-speech, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
+      'Created by the Lantern team. The world, the creature, the score and every sound are original: the sound is synthesised live. The radio voices are AI-generated placeholders (ZONOS3-Mini text-to-speech, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
   }
 
   _versionLine() {
@@ -4465,7 +4465,7 @@ export class UI3D {
     row(410, 'PRIVACY', this._privacyUrl());
     row(458, 'SUPPORT', this._supportUrl());
     txt(ctx, 'No account. Nothing about you leaves this headset.', 44, 514, val, COL.ink2, 'left', 0);
-    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live. Radio voices: AI placeholders (Kokoro TTS), not actors. three.js (MIT), Blender.';
+    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live. Radio voices: AI placeholders (ZONOS3-Mini TTS), not actors. three.js (MIT), Blender.';
     wrapLines(ctx, credits, CW - 88, `400 28px ${F_UI}`)
       .slice(0, 3)
       .forEach((ln, i) => txt(ctx, ln, 44, 568 + i * 36, `400 28px ${F_UI}`, COL.ink3, 'left', 0));

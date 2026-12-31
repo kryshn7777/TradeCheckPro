@@ -55,7 +55,10 @@ export const DEFAULT_EXCLUDE = [
 // first run had no saves and no sound (test-pwa.mjs, "offline").
 // assets/audio/voice/** (~0.9 MB, docs/abyssal-tether-3d/plans/VO_SCRIPT.md): the radio voice clips, fetched by audio/radio3d.js after the
 // first gesture, the current section's first; a line whose clip is not cached yet speaks the synthesised babble.
-export const DEFAULT_LAZY = ['assets/chapters/ch2/**', 'assets/chapters/ch3/**', 'assets/chapters/ch4/**', 'assets/chapters/ch5/**', 'assets/video/**', 'assets/models/holdfast.glb', 'assets/models/mason_kit.glb', 'assets/models/dresser.glb', 'assets/models/bones.glb', 'icons/*-1024.png', 'assets/textures/blood_atlas.*', 'assets/models/usher.glb', 'assets/audio/voice/**'];
+// assets/audio/sfx/** (docs/abyssal-tether-3d/plans/SFX_SOURCES.md): the recorded sound effects, fetched by audio/samplePack.js after the first
+// gesture; until they are there every sound is the synthesised one.
+// assets/lighting/gi_ch2.bin, air_ch2.bin: Chapter II's light; without them it has the even light it had before the bake.
+export const DEFAULT_LAZY = ['assets/chapters/ch2/**', 'assets/chapters/ch3/**', 'assets/chapters/ch4/**', 'assets/chapters/ch5/**', 'assets/video/**', 'assets/models/holdfast.glb', 'assets/models/mason_kit.glb', 'assets/models/dresser.glb', 'assets/models/bones.glb', 'icons/*-1024.png', 'assets/textures/blood_atlas.*', 'assets/models/usher.glb', 'assets/audio/voice/**', 'assets/audio/sfx/**', 'assets/lighting/gi_ch2.bin', 'assets/lighting/air_ch2.bin'];
 
 export function globToRegExp(glob) {
   let re = '';
