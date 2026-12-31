@@ -454,6 +454,11 @@ def build(i, only_field=False):
         m = c = 0
 
         def grow(p, d, L, rad):
+            # it grows into the air and stops short of any other rock; one that lies along the wall does not grow at all
+            s = np.linspace(.4 * L, L * 1.1 + rad * 1.3, 24)
+            near = F.sample(g2, lo, H, p + d * s[:, None]) < rad * 1.35 + .03
+            if near.any():
+                return 0
             q, f = beam(p, d, L, rad, rng)
             q0 = p + d * np.linspace(0, L, 24)[:, None]
             if min(way(i, q0).min(), way(i, q0 - [0, 1.2, 0]).min()) < rad + 1.35:
@@ -479,7 +484,7 @@ def build(i, only_field=False):
                 L = size * rng.uniform(1.6, 6.6); rad = np.clip(L * rng.uniform(.055, .095), .05, .55)
                 o = rng.normal(0, .16 + rad * .6, 3)
                 q0 = p + o - n0 * (o @ n0 + .15)
-                got += grow(q0, d, L, rad) or grow(q0, d, L * .6, rad * .8)
+                got += grow(q0, d, L, rad) or grow(q0, d, L * .7, rad * .85) or grow(q0, d, L * .45, rad * .7)
             if not got:
                 continue
             seats.append(p); c += 1; m += got
