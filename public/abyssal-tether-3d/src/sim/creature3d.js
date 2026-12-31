@@ -716,6 +716,7 @@ export class Creature3D {
     this._rope = { thrash: 0, reach: 0, curl: 0, shake: 0, ph: 0, beat: 0 }; // eased
     this.furyT = 0; // s: it has torn itself loose
     this.stunT = 0; // s: slammed
+    this.throwing = null; // sim/masonThrow.js: {id, x, y, z, k 0..1 lifting, 1..2 taking aim}
     this.pace = 0; // m/s: how fast it has just been (falls off in a second or so)
     this.hitLink = 0; // the block the last rayHit met
     this._neck = 0; // > 0: the strike's anchor (the first spine point that stays on the stone); 0: the body follows the trail
@@ -879,6 +880,7 @@ export class Creature3D {
     this._bondW = 0;
     this._bondNode = -1;
     this.furyT = this.stunT = this.pace = 0;
+    this.throwing = null;
     this.state = S.DORMANT;
     this.stateTime = 0;
     this.stateDur = 0;
@@ -1450,6 +1452,24 @@ export class Creature3D {
     this._setState(this.distance < T.pursueRange ? S.PURSUING : S.APPROACHING);
   }
 
+  /** LOOSE_OBJECTS.md: it has something in its hands: it stays where it holds on, and looks at you. */
+  _holdStill(dt) {
+    if (this.state !== S.OBSERVING) {
+      this.attack.phase = null;
+      this.attack.sp = '';
+      this.burstCommit = false;
+      this.creeping = false;
+      this.listening = false;
+      this.pattern.cancel();
+      this._setState(S.OBSERVING);
+      this._navT = 0;
+    }
+    this.staring = false;
+    this.stateDur = this.stateTime + 0.6;
+    this._moveToward(this.x, this.y, this.z, 0, 7, dt, 1);
+    this._surfaceStep(dt, 1);
+  }
+
   /** Hauled into the stone at (x, y, z): a wound, and it hangs there a moment. */
   slam(x, y, z) {
     this.stunT = T.rope.stun;
@@ -2011,6 +2031,10 @@ export class Creature3D {
     }
     // MASON_SIGHT.md: a live knocker decoy runs the frame (listen turn, crawl to it, inspect); `chase` = it has seen you
     if (this.sense.decoyStep(dt)) return;
+    if (this.throwing) {
+      this._holdStill(dt);
+      return;
+    }
     const chase = this.sense.sight.chasing;
 
     // A surface-bound hunter reaches you only from the masonry, so its telegraphed lunge may begin `nav.stretch` m farther out than a free-flying
@@ -3297,6 +3321,7 @@ export class Creature3D {
     let ph = '';
     let dur = 0;
     if (this.inPlay && this._bonds.length) ph = this.ropeBeat; // TETHERS.md
+    else if (this.inPlay && this.throwing) ph = this.throwing.k < 1 ? 'heave' : 'lock'; // LOOSE_OBJECTS.md
     else if (this.inPlay && this.lethal && !this.victory && !this._withdraw) {
       if (this.state === S.BURST && (this.burstReason === 'dash' || this.pattern.mode)) {
         ph = 'dash';
@@ -4892,7 +4917,7 @@ export class Creature3D {
   }
 
   /** Lays the trail out straight behind the head (forward = fx,fy,fz). */
-  _layBody(fx, fy, fz) {
+  _layBody(fx, fy, fz, to = -1) {
     this._upReady = false; // a teleport / a re-lay: the dorsal up starts again from the surface
     this._bReady = false; // ... and so do the body's locked axes
     this._calmOk = false;
@@ -4911,7 +4936,7 @@ export class Creature3D {
     this.hx = ux;
     this.hy = uy;
     this.hz = uz;
-    if (!this.v) this._layOnStone(ux, uy, uz);
+    if (!this.v) this._layOnStone(ux, uy, uz, to);
     this._updateSpine();
     const limbs = this.body.limbs;
     for (let i = 0; i < limbs.length; i++) {
@@ -4935,12 +4960,12 @@ export class Creature3D {
   }
 
   /** The re-laid body does not hang in the air like a rod: it lies along a way over the masonry, the way it could have come. */
-  _layOnStone(ux, uy, uz) {
+  _layOnStone(ux, uy, uz, to = -1) {
     const nav = this._nav || this._navMesh();
     if (!nav) return;
     const from = nav.nearest(this.x, this.y, this.z, 6);
     if (from < 0) return;
-    const to = nav.nearest(this.x - ux * T.layPath, this.y - uy * T.layPath, this.z - uz * T.layPath, 26, nav.region[from]);
+    if (to < 0) to = nav.nearest(this.x - ux * T.layPath, this.y - uy * T.layPath, this.z - uz * T.layPath, 26, nav.region[from]);
     if (to < 0 || to === from) return;
     const n = nav.findPath(from, to, this._navPath);
     this._navLen = 0; // (the scratch of the way to you: planned again next frame)

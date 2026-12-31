@@ -1,7 +1,7 @@
 /* ABYSSAL TETHER 3D — contactShadows.js
  * Dynamic contact shadows without a shadow-map pass (WP-GFX-PARITY): soft dark blobs ("decals") laid on the surface under the
  * things that move, in ONE instanced quad batch (one draw call, <= 24 quads, no per-frame allocation):
- *   - the player's body (a ray from the collision sphere straight down: wide and faint from far above, tight and dark when close)
+ *   - the player's body where render/bodyShadow.js does not draw its shape (a ray from the collision sphere straight down: wide and faint from far above, tight and dark when close)
  *   - each hand: a ray down and a ray along the barrel (a hand on a wall or a ledge darkens the stone under / in front of it)
  *   - the creature's planted feet (the nearest few)
  *   - the supplies lying around (pickups), dropped / thrown bag items (droppedProps.js), the free end of a missed rope
@@ -206,7 +206,7 @@ export class ContactShadows {
     }
     const p = game.player;
     // ---- the body: straight down from the collision sphere (centre ~ chest) -------------------------------------------------
-    if (p && p.alive !== false) {
+    if (p && p.alive !== false && !(r3d && r3d.bodyShadow && r3d.bodyShadow.active)) {
       const px = typeof p.rx === 'number' ? p.rx : p.x;
       const py = typeof p.ry === 'number' ? p.ry : p.y;
       const pz = typeof p.rz === 'number' ? p.rz : p.z;

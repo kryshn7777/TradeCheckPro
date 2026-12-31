@@ -2402,6 +2402,9 @@ export class AudioManager3D {
       'creature:heave': this._onMasonVoice,
       'creature:loose': this._onMasonVoice,
       'creature:slam': this._onMasonVoice,
+      'mason:lift': this._onMasonVoice, // LOOSE_OBJECTS.md
+      'mason:throw': this._onMasonVoice,
+      'loose:mason': this._onMasonVoice,
       'mason:attack': this._onMasonVoice,
       'xr:start': this._onXRStart,
       'xr:sessionstart': this._onXRStart,

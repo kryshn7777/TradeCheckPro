@@ -64,6 +64,7 @@ export const PATTERN_COMMON = Object.freeze({
   aboveLo: 6.5, // m over you: where it hangs
   aboveHi: 16,
   aboveOff: 5, // m to the side of straight above, at most
+  layClear: 5, // m its body keeps from you when it is put there
   aboveShare: 0.5, // of its ambushes come from there
   prowlShare: 0.7, // ... and of its passes while you are well
   climbMax: 14, // s: the longest climb there
@@ -73,6 +74,8 @@ export const PATTERN_COMMON = Object.freeze({
 
 const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);
 const CAND = 320;
+/** Ways its tail may lie from there. */
+const LAY = [[0, 1, 0], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0, 0.7, 0.7], [0, 0.7, -0.7], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
 
 export class MasonPattern {
   /** @param {import('./creature3d.js').Creature3D} c  the Mason (variants never use it) */
@@ -99,6 +102,8 @@ export class MasonPattern {
     this.stats = { flanks: 0, feints: 0, doubles: 0, leaps: 0, leaves: 0, ambushes: 0, aboves: 0, found: 0, freezes: 0, refused: 0 };
     this.land = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 }; // where the leap ends
     this._list = new Int32Array(CAND);
+    this._lay = new Int32Array(768);
+    this._tail = -1;
     this._score = new Float32Array(CAND);
     this._path = new Int32Array(768);
   }
@@ -453,9 +458,43 @@ export class MasonPattern {
       for (let q = 0; q < n; q++) if (S[q] > -1e8 && (b < 0 || S[q] > S[b])) b = q;
       if (b < 0) return -1;
       S[b] = -1e9;
-      if (this._los(this._list[b], player)) return this._list[b];
+      if (this._los(this._list[b], player) && this._layAway(this._list[b], player)) return this._list[b];
     }
     return -1;
+  }
+
+  /** Where its tail lies when it is put over you: a way over the stone from there that comes nowhere near you, up if there is one (this._tail). */
+  _layAway(j, player) {
+    const c = this.c;
+    const nav = c._nav;
+    const len = c.bodyLength;
+    this._tail = -1;
+    let best = 0;
+    for (let q = 0; q < LAY.length; q++) {
+      const D = LAY[q];
+      const to = nav.nearest(nav.px[j] + D[0] * len * 1.2, nav.py[j] + D[1] * len * 1.2, nav.pz[j] + D[2] * len * 1.2, 18, nav.region[j]);
+      if (to < 0 || to === j) continue;
+      const n = nav.findPath(j, to, this._lay, 1200);
+      if (n < 3) continue;
+      let near = Infinity;
+      let way = 0;
+      let k = 1;
+      for (; k < n && way < len; k++) {
+        const a = this._lay[k - 1];
+        const b = this._lay[k];
+        way += len3(nav.px[b] - nav.px[a], nav.py[b] - nav.py[a], nav.pz[b] - nav.pz[a]);
+        const dy = nav.py[b] - player.y;
+        const d = len3(nav.px[b] - player.x, dy > 2 ? dy - 2 : dy < 0 ? dy : 0, nav.pz[b] - player.z);
+        if (d < near) near = d;
+      }
+      if (near < PATTERN_COMMON.layClear || way < len * 0.6) continue;
+      const s = 1 + 0.05 * Math.min(near, 9) + 0.04 * (nav.py[this._lay[k - 1]] - nav.py[j]);
+      if (this._tail < 0 || s > best) {
+        best = s;
+        this._tail = to;
+      }
+    }
+    return this._tail >= 0;
   }
 
   /** It was there all the time: put over you, unseen (a pass while you were well). False: no stone there. */
@@ -472,7 +511,7 @@ export class MasonPattern {
     c.nz = nav.nz[j];
     const dx = player.x - c.x;
     const dz = player.z - c.z;
-    c._layBody(dx * 0.2, -1, dz * 0.2); // it came down to you: the rest of it lies on up the stone
+    c._layBody(dx * 0.2, -1, dz * 0.2, this._tail); // it came down to you: the rest of it lies on up the stone
     c.distance = len3(dx, player.y - c.y, dz);
     this._go('climb', 'above', j, PATTERN_COMMON.climbMax);
     c._setState('RECOVERING');

@@ -20,11 +20,11 @@ export const LOOK_PRESETS = Object.freeze({
     toneMapping: 'aces', // ACES filmic: a real toe and shoulder (AgX was tried: flatter, greyer blacks; see the plan)
     exposure: 1.0,
     contrast: 0.04, // added to the base 1.1 contrast exponent about mid grey (0.14 halved every deep shadow: the toe does the crushing instead)
-    sat: -0.2, // added to the base 0.94 saturation
-    depthDesat: 0.4, // extra desaturation at -300 m (0..1)
+    sat: -0.06, // added to the base 0.94 saturation (it was -0.2: every area drained to the same grey)
+    depthDesat: 0.08, // extra desaturation at -300 m (0..1)
     toe: 0.3, // how hard the unlit shadow (linear luminance < 0.04 pre-tone-map) is pressed toward black
     split: 1, // split-tone strength
-    splitLo: Object.freeze([0.9, 0.98, 1.06]), // shadows: neutral-cool (never violet, never green)
+    splitLo: Object.freeze([0.97, 0.99, 1.03]), // shadows: a breath of cool; the colour of a place is its own (data/areas.js, its lamps)
     splitHi: Object.freeze([1.05, 1.0, 0.93]), // the lit parts: the warm of the lantern's pool
     lift: 0.6, // black-point lift (x BLACK_LIFT_MAX of the renderer, in the haze colour): the LCD floor
     grain: 0.035, // desktop only
@@ -35,17 +35,17 @@ export const LOOK_PRESETS = Object.freeze({
     // the carried lantern: candela x, decay (2 = inverse square: a bright pool and a fast dark), and the baked-light response
     lantern: 1.7,
     lanternDecay: 2.0,
-    bakedDark: 0.55, // how much of the depth darkness (sim/nightVision3d.js) reaches the baked light (1 = all of it: S4-S7 went black)
-    lmExposure: 1.5, // baked lightmap exposure (as LM_TUNE: the depth darkness already dims it per section)
+    bakedDark: 0.3, // how much of the depth darkness (sim/nightVision3d.js) reaches the baked light (1 = all of it: S4-S7 went black)
+    lmExposure: 2.1, // baked lightmap exposure (as LM_TUNE: the depth darkness already dims it per section)
     lmFloor: 0.012, // baked ambient floor (as LM_TUNE)
     lmLanternGain: 1.15,
     lmLanternFalloff: 0.42, // was 0.38: a touch steeper, with the point light's square law
     ambient: 0.9, // hemisphere fill (x the section's)
     key: 0.75, // the cold shaft key from above (x the section's)
     // the haze: a sickly, drained mid-distance (multiplier on the section fog colour, then pulled toward its own grey)
-    haze: Object.freeze([0.96, 1.0, 0.9]),
-    hazeDesat: 0.35,
-    hazeGain: 0.9,
+    haze: Object.freeze([1, 1, 1]),
+    hazeDesat: 0,
+    hazeGain: 0.75,
     // the ambient floor: minimum hemisphere intensity per section (S1 dim but readable .. S8 the lantern is the world)
     floor: Object.freeze([0.26, 0.24, 0.22, 0.2, 0.18, 0.16, 0.13, 0.1]),
   }),

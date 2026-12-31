@@ -1,6 +1,6 @@
 /* ABYSSAL TETHER 3D — radio3d.js (EXPEDITION: the radio voices; docs/abyssal-tether-3d/plans/COMMS.md, VO_SCRIPT.md)
  * VOICE CLIPS. A line with a clip in assets/audio/voice/manifest.json (tools/abyssal-tether-3d/build_voices.py: today AI
- * placeholder voices, Kokoro-82M text-to-speech; a human recording of a line replaces its clip with no code change) speaks that
+ * placeholder voices, ZONOS3-Mini text-to-speech; a human recording of a line replaces its clip with no code change) speaks that
  * clip through the radio chain below; the director (sim/comms3d.js) times the line and its subtitle by the clip (the hook
  * voiceFor(id): only a clip already decoded counts). The clips load lazily (VoiceBank: the manifest, then the current section's
  * lines, the next section's, the lines heard anywhere; an LRU of decoded seconds), never at boot.

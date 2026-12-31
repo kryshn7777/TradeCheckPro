@@ -28,6 +28,8 @@
  *       0 char[8] 'AT3DLM01', 8 u32 version, 12 u32 W, 16 u32 H, 20 u32 pages, 24 u32 rawLength, 28 u32 codec (1 = zlib+delta)
  */
 
+import { setPieceHash } from '../sim/setPiecePlan.js';
+
 export const LM_MAGIC = 'AT3DLM01';
 export const LM_VERSION = 1;
 export const LM_HEADER_BYTES = 32;
@@ -140,6 +142,7 @@ export function levelLmHash(level, coreIds) {
     m.num(d.sz);
     m.str(d.color);
   }
+  m.num(setPieceHash(level && level.setPieces) % 1e6); // the furniture stands in the baked light
   return m.value;
 }
 

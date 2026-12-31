@@ -125,7 +125,7 @@ const byCsv = Object.fromEntries(csvRows.map((r) => [r.id, r]));
   const orphan = onDisk.filter((f) => !Object.values(L).some((e) => e.f === f));
   ok(!orphan.length, 'no orphan file in the voice folder' + (orphan.length ? ': ' + orphan.join(', ') : ''));
   const anyAi = Object.values(L).some((e) => e.src === 'ai');
-  ok(!anyAi || (manifest.engine && /Kokoro/.test(manifest.engine.name) && /Apache-2\.0/.test(manifest.engine.licence) && /AI/.test(manifest.disclosure)), `AI clips are disclosed in the manifest (${manifest.engine ? manifest.engine.name + ', ' + manifest.engine.licence.split(' ')[0] : 'no AI clips'})`);
+  ok(!anyAi || (manifest.engine && /ZONOS3/.test(manifest.engine.name) && /Apache-2\.0/.test(manifest.engine.licence) && /AI/.test(manifest.disclosure)), `AI clips are disclosed in the manifest (${manifest.engine ? manifest.engine.name + ', ' + manifest.engine.licence.split(' ')[0] : 'no AI clips'})`);
 
   const r = spawnSync(process.execPath, [path.join(TOOLS_DIR, 'voice/export-lines.mjs'), '--check'], { encoding: 'utf8' });
   ok(r.status === 0, 'lines.csv and VO_SCRIPT.md are in sync with comms3d.js (export-lines.mjs --check)' + (r.status ? ': ' + (r.stderr || r.stdout).trim().slice(0, 200) : ''));
@@ -146,7 +146,7 @@ const byCsv = Object.fromEntries(csvRows.map((r) => [r.id, r]));
   const ui = fs.readFileSync(path.join(GAME_ROOT, 'src/ui/ui3d.js'), 'utf8');
   const dom = (ui.match(/d\.aboutCredits\.textContent =\s*'([^']*)'/) || [])[1] || '';
   const vr = (ui.match(/const credits = '([^']*)'/) || [])[1] || '';
-  ok(/AI/.test(dom) && /Kokoro/.test(dom) && /AI/.test(vr) && /Kokoro/.test(vr), 'the About credits (page and VR panel) disclose the AI placeholder voices');
+  ok(/AI/.test(dom) && /ZONOS3/.test(dom) && /AI/.test(vr) && /ZONOS3/.test(vr), 'the About credits (page and VR panel) disclose the AI placeholder voices');
   const rel = fs.readFileSync(path.join(REPO_ROOT, 'docs/abyssal-tether-3d/RELEASE.md'), 'utf8');
   ok(/VO_SCRIPT\.md/.test(rel) && /AI/.test(rel), 'RELEASE.md: the AI voice disclosure + the route to real recordings');
 }

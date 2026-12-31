@@ -46,6 +46,7 @@
  */
 
 import * as THREE from 'three';
+import { setAreas } from './areaStone.js';
 import { FOG_START_FRAC, KEY_DIR, LOOK, LSHADOW, MaterialLibrary, PALETTE, configureTextureLoading, installRadialFog, lanternDecayOf, loadTextureManifest } from './materials.js';
 import { LevelView, glowTexture } from './levelView.js';
 import { RopeView } from './ropeView.js';
@@ -54,6 +55,7 @@ import { Lighting } from './lighting.js';
 import { RenderGovernor } from './renderGovernor.js';
 import { createGLTFLoader, setKTX2Renderer } from './glbLoad.js';
 import { ContactShadows } from './contactShadows.js';
+import { BodyShadow } from './bodyShadow.js'; // the player's own soft shadow on the floor
 import { DroppedProps } from './droppedProps.js';
 import { LanternShadow } from './lanternShadow.js';
 import { PlanarReflection } from './planarReflection.js';
@@ -86,8 +88,8 @@ const THEME_BLEND = 9; // metres either side of a section boundary
 const AMBIENT_SCALE = 3.0; // theme.ambient → hemisphere intensity
 const KEY_SCALE = 6.8; // theme.ambient → shaft key light intensity (tops read as moonlit lines, walls keep their dark)
 const FOG_GAIN = 1.3; // section fog colours are lifted a little: haze reads as faint light, not black
-const FOG_THICKNESS = 2; // the haze is twice as thick: the distance fog closes in at half the range (the volumetric fog doubles in atmosphere.js)
-const FOG_WARM_DESAT = 0.65; // how much of a warm fog's colour is drawn out (0 = none): S5 / S8 read as an orange wash at full saturation
+const FOG_THICKNESS = 1.25; // (it was 2: everything past 35 m was one flat grey sheet, and a place without a far wall has no depth)
+const FOG_WARM_DESAT = 0.3; // how much of a warm fog's colour is drawn out (0 = none): S5 / S8 read as an orange wash at full saturation
 const NV_FOG = new THREE.Color(0.1, 0.13, 0.1); // the haze through the night vision goggles (render/nightVisionView.js tints the picture)
 const NV_WHITE = new THREE.Color(1, 1, 1);
 const NV_GROUND = new THREE.Color(0.34, 0.34, 0.34);
@@ -134,9 +136,7 @@ const DEFAULT_THEME = {
   wet: 0.2,
   rim: 0.5,
 };
-// Per-section look (Chapter I, by section index; the art bible's wetness ramp: dry ash at the top,
-// soaked in the Last Throat) and the strength of the haze rim light on carved relief.
-const SECTION_WET = [0.1, 0.15, 0.3, 0.2, 0.5, 0.6, 0.4, 0.7];
+// The strength of the haze rim light on carved relief, per section (how wet a section is: data/areas.js).
 const SECTION_RIM = [0.7, 0.7, 0.65, 0.8, 0.6, 0.6, 0.8, 0.55];
 
 // Surface-detail levers per quality tier (materials.js LOOK.uParallaxK / uDetailK / uCrevK): parallax offset on near faces,
@@ -352,6 +352,7 @@ export class Renderer3D {
     // WP-GFX-PARITY: contact shadows (one instanced batch: body, hands, creature feet, supplies, rope end, dropped items) and the
     // dropped / thrown bag items with weight (one dynamic mesh, hidden while nothing is in flight)
     this.contactShadows = new ContactShadows(this.scene);
+    this.bodyShadow = new BodyShadow(this.scene);
     this.droppedProps = new DroppedProps(this.scene);
     // WP-SHADOWS: the lantern's real-time shadow (cached static depth + small dynamic depth; quest 1024 / high 2048 / low off)
     this.lanternShadow = new LanternShadow(this);
@@ -564,6 +565,18 @@ export class Renderer3D {
     const applyAndUpload = (sets) => {
       const ok = apply(sets);
       if (ok) this.precompile();
+      // the areas' stone at full size comes after the rest (areaStone.js): the small strip is shown until then, and freed
+      const a = sets && sets.areas;
+      if (a && a.full && !a.awaited) {
+        a.awaited = true;
+        a.full.then((full) => {
+          if (!full) return;
+          const old = [a.map, a.normalMap];
+          Object.assign(a, full, { full: null });
+          if (this.materials.setTextureSets(sets)) this.precompile();
+          for (const t of old) if (t !== a.map && t !== a.normalMap) t.dispose();
+        }, () => {});
+      }
       return ok;
     };
     if (isLoadedSets(textures)) return Promise.resolve(applyAndUpload(textures));
@@ -585,12 +598,13 @@ export class Renderer3D {
 
   _parseThemes(level) {
     this.themes = [];
+    const areas = setAreas(level); // what this level's sections are built of (data/areas.js)
     const secs = level && Array.isArray(level.sections) ? level.sections : [];
     for (let si = 0; si < secs.length; si++) {
       const s = secs[si];
       const th = (s && s.theme) || {};
       this.themes.push({
-        wet: num(th.wet, num(SECTION_WET[si], DEFAULT_THEME.wet)),
+        wet: num(th.wet, areas[Math.min(si, areas.length - 1)].wet),
         rim: num(th.rim, num(SECTION_RIM[si], DEFAULT_THEME.rim)),
         yTop: num(s.yTop, Infinity),
         yBottom: num(s.yBottom, -Infinity),
@@ -987,6 +1001,7 @@ export class Renderer3D {
     this.fx.godRays.setQuality(this.lighting.tier, 0, this.settings && this.settings.reducedEffects);
     this.fx.update(d, game, head, this.threat);
     this.droppedProps.update(d, game);
+    this.bodyShadow.update(d, game, this);
     this.contactShadows.update(d, game, head, this);
     this.lanternShadow.update(d, game);
     this.planar.update(d, game, head, LOOK.uWet.value);
@@ -1232,6 +1247,7 @@ export class Renderer3D {
     if (this._busOff) this._busOff();
     this.lighting.dispose();
     this.contactShadows.dispose();
+    this.bodyShadow.dispose();
     this.lanternShadow.dispose();
     this.planar.dispose();
     this.dof.dispose();

@@ -19,6 +19,7 @@
  */
 
 import * as THREE from 'three';
+import { AREA, areaPatch, loadAreaSet, placeholderSet } from './areaStone.js';
 import { LM_RANGE_LAMP, LM_RANGE_STATIC } from './lightmapFormat.js';
 import { installDither } from './vrShade.js';
 import { NOISE, NOISE_ASH, NOISE_COLOR, NOISE_DECL, NOISE_FOG, NOISE_HEAD, NOISE_NORMAL, noisePackTexture } from './surfaceNoise.js';
@@ -646,6 +647,7 @@ export function makeProceduralTextureSets(size = 512) {
 const ROLE_MATCH = [
   // role, test(name)
   ['detail', (n) => n === 'detail'],
+  ['areas', (n) => n === 'areas'],
   ['decals', (n) => n === 'decals'],
   ['rubble', (n) => n === 'rubble'],
   ['roots', (n) => n === 'roots'],
@@ -772,6 +774,7 @@ export async function loadTextureManifest(manifestOrUrl = 'assets/textures/manif
 
   const result = {};
   const assigned = new Set();
+  let late = null; // (the areas' arrays arrive after everything else: the workers live until then)
   for (const [role, test] of ROLE_MATCH) {
     const name = names.find((n) => !assigned.has(n) && (n.toLowerCase() === role || test(n.toLowerCase())));
     if (!name) continue;
@@ -784,6 +787,14 @@ export async function loadTextureManifest(manifestOrUrl = 'assets/textures/manif
       let n = ktx && k && k.normal ? await loadK(ktx, k.normal, false) : null;
       if (!n) n = await load(pickKey(s, ['normal', 'normalGL', 'nor_gl', 'nrm', 'normalMap']), false);
       if (n) result.detail = { normalMap: n, tileMeters };
+      continue;
+    }
+    if (role === 'areas') {
+      const a = await loadAreaSet(s, abs, ktx ? (rel, srgb) => loadK(ktx, rel, srgb) : null);
+      if (a) {
+        result.areas = a;
+        late = a.full;
+      }
       continue;
     }
     let map = null;
@@ -810,7 +821,7 @@ export async function loadTextureManifest(manifestOrUrl = 'assets/textures/manif
     const mean = Number(s.meanLuma);
     result[role] = { map, normalMap, ormMap, tileMeters, mean: mean > 0 ? mean : undefined, heightM: packed ? Number(s.heightM) : 0, ktx2: packed || (!!ktx && !!k && map.isCompressedTexture === true), name };
   }
-  if (wantsKtx) releaseKTX2Loader();
+  if (wantsKtx) Promise.resolve(late).then(releaseKTX2Loader, releaseKTX2Loader);
   return Object.keys(result).length ? result : null;
 }
 
@@ -1615,11 +1626,12 @@ export function patchMaterial(mat, opts = {}) {
   const hq = lit && !!uvMode && macro && !!opts.hq && HQ_NORMAL !== null;
   const grade = lit && !!opts.grade;
   const bevel = lit && uvMode === 'box' && !!opts.bevel;
+  const area = hq && opts.area ? areaPatch(opts.area) : null; // the stone of the areas: texture arrays (areaStone.js)
   const planar = lit && (hq || !!opts.planar); // flat wet parts read the mirror picture (planarReflection.js)
   mat.userData.hq = hq;
   if (lit) mat.userData.lsAttached = true; // receives the lantern shadow through this patch
   mat.userData.hqDetail = opts.detail != null ? opts.detail : 1;
-  const key = `at3d|hq:${hq ? 1 : 0}|gr:${grade ? 1 : 0}|uv:${uvMode}|ash:${ash ? 1 : 0}|crack:${crack ? 1 : 0}|macro:${macro ? 1 : 0}|bv:${bevel ? 1 : 0}|shapes:${shapes ? 1 : 0}|shaft:${shaft ? 1 : 0}|shade:${shade ? 1 : 0}|lit:${lit ? 1 : 0}|br:${breathe}|an:${aniso}|gi:${gi ? 1 : 0}|ls:${lit && LS_CHUNKS_OK ? 1 : 0}|pl:${planar ? 1 : 0}|fog:${fog}`;
+  const key = `at3d|hq:${hq ? 1 : 0}|gr:${grade ? 1 : 0}|uv:${uvMode}|ash:${ash ? 1 : 0}|crack:${crack ? 1 : 0}|macro:${macro ? 1 : 0}|bv:${bevel ? 1 : 0}|shapes:${shapes ? 1 : 0}|shaft:${shaft ? 1 : 0}|shade:${shade ? 1 : 0}|lit:${lit ? 1 : 0}|br:${breathe}|an:${aniso}|gi:${gi ? 1 : 0}|ls:${lit && LS_CHUNKS_OK ? 1 : 0}|pl:${planar ? 1 : 0}|ar:${area ? opts.area : 0}|fog:${fog}`;
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
@@ -1641,6 +1653,11 @@ export function patchMaterial(mat, opts = {}) {
       Object.assign(shader.uniforms, NOISE);
       fDecl += NOISE_DECL;
     }
+    if (area) {
+      Object.assign(shader.uniforms, AREA);
+      fDecl += area.decl;
+    }
+    const hqNormal = area ? area.normal(HQ_NORMAL) : HQ_NORMAL;
 
     if (uvMode) {
       vDecl += 'uniform float uTexScale;\nvarying float vAtTop;\nvarying vec2 vAtUv;\n';
@@ -1705,8 +1722,8 @@ ${UV_ASSIGN}
 
     if (hq) {
       fDecl += HQ_FRAG_DECL;
-      fs = fs.replace('#include <map_fragment>', HQ_PARALLAX + '#include <map_fragment>');
-      fs = fs.replace('#include <normal_fragment_maps>', HQ_NORMAL);
+      fs = fs.replace('#include <map_fragment>', (area ? area.parallax(HQ_PARALLAX) : HQ_PARALLAX) + '#include <map_fragment>');
+      fs = fs.replace('#include <normal_fragment_maps>', hqNormal);
     }
 
     if (ash || crack || macro) {
@@ -1834,7 +1851,7 @@ ${
       }
       fs = fs.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + SPEC_AA);
       // everything that reshapes the shading normal, in order, right after the normal map: brushed grain, mirror-flat puddles, box bevels
-      const nrmAnchor = hq ? HQ_NORMAL : '#include <normal_fragment_maps>';
+      const nrmAnchor = hq ? hqNormal : '#include <normal_fragment_maps>';
       let post = '';
       if (aniso > 0) {
         // Brushed-metal look without tangents or MeshPhysicalMaterial: a fine grain across the surface's v axis
@@ -1915,6 +1932,7 @@ ${
       );
     }
 
+    if (area) fs = area.finish(fs);
     vs = vs.replace('#include <common>', `#include <common>\n${vDecl}`);
     fs = fs.replace('#include <common>', `#include <common>\n${fDecl}`);
     shader.vertexShader = vs;
@@ -2054,7 +2072,7 @@ export class MaterialLibrary {
         params,
       ),
     );
-    if (!s.ormMap) {
+    if (!s.ormMap && !(patch && patch.area)) {
       mat.roughness = params && params.roughness != null ? params.roughness : 0.9;
       mat.metalness = params && params.metalness != null ? params.metalness : 0;
     }
@@ -2068,11 +2086,12 @@ export class MaterialLibrary {
     const S = this.sets;
     const m = this.m;
     const macro = S.macro && S.macro.map;
+    const AR = S.areas || (S.areas = placeholderSet());
     // Level solids (InstancedMesh, box-projected world UVs, ash on tops).
-    m.rock = this._std(S.rock, { envMapIntensity: 0.5 }, { uv: 'box', noise: [0.024, 0.34, 1, 0.5], deposit: MINERAL, ash: 0.32, macro, role: 'rock', lit: true, hq: true, grade: true, bevel: true });
-    m.masonry = this._std(S.masonry, { envMapIntensity: 0.5 }, { uv: 'box', noise: [0.014, 0.22, 0.85, 0.4], deposit: MINERAL, ash: 0.38, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
+    m.rock = this._std(AR, { envMapIntensity: 0.4, metalness: 0 }, { area: 'solid', uv: 'box', noise: [0.02, 0.2, 0.8, 0.2], deposit: MINERAL, ash: 0.32, macro, role: 'areas', lit: true, hq: true, grade: true, bevel: true });
+    m.masonry = this._std(AR, { envMapIntensity: 0.4, metalness: 0 }, { area: 'solid', uv: 'box', noise: [0.012, 0.16, 0.75, 0.2], deposit: MINERAL, ash: 0.38, macro, role: 'areas', lit: true, hq: true, grade: true, bevel: true });
     // Crumbling ledges read differently by PATTERN (dense dark cracks) and value (paler, dusty), not hue alone.
-    m.crumble = this._std(S.masonry, { color: 0xf0e2c8, envMapIntensity: 0.4 }, { uv: 'box', noise: [0.02, 0.3, 0.7, 0.3], deposit: MINERAL, ash: 0.55, crack: S.crack && S.crack.map, crackScale: 1 / 1.6, macro, role: 'masonry', lit: true, hq: true, grade: true, bevel: true });
+    m.crumble = this._std(AR, { color: 0xfff0d6, envMapIntensity: 0.3, metalness: 0 }, { area: 'solid', uv: 'box', noise: [0.02, 0.3, 0.7, 0.3], deposit: MINERAL, ash: 0.55, crack: S.crack && S.crack.map, crackScale: 1 / 1.6, macro, role: 'areas', lit: true, hq: true, grade: true, bevel: true });
     m.metal = this._std(S.metal, { envMapIntensity: 1.25 }, { uv: 'box', noise: [0, 0.1, 0.8, 0.85], deposit: RUST_RUN, ash: 0.22, macro, role: 'metal', lit: true, wetK: 0.6, aniso: 0.4, hq: true, grade: true, detail: 0.6, bevel: true });
     m.grate = new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -2087,7 +2106,7 @@ export class MaterialLibrary {
     attachRelief(m.grate, { layer: REL.IRON, wear: 0.8 });
     // Merged decor + environment dressing (uv already in metres; vertex colour =
     // baked AO × the section grade).
-    m.decorStone = this._std(S.masonry, { vertexColors: true, envMapIntensity: 0.5 }, { uv: 'metric', noise: [0.012, 0.3, 0.95, 0.45], deposit: MINERAL, ash: 0.3, macro, role: 'masonry', lit: true, hq: true, grade: true });
+    m.decorStone = this._std(AR, { vertexColors: true, envMapIntensity: 0.4, metalness: 0 }, { area: 'dress', uv: 'metric', noise: [0.012, 0.25, 0.8, 0.25], deposit: MINERAL, ash: 0.3, macro, role: 'areas', lit: true, hq: true, grade: true });
     m.decorMetal = this._std(S.metal, { vertexColors: true, envMapIntensity: 1.2 }, { uv: 'metric', noise: [0, 0.12, 0.8, 0.85], deposit: RUST_RUN, ash: 0.15, macro, role: 'metal', lit: true, wetK: 0.5, aniso: 0.3, hq: true, grade: true, detail: 0.6 });
     m.decorRock = this._std(S.distant || S.rock, { vertexColors: true, envMapIntensity: 0.45 }, { uv: 'metric', noise: [0.03, 0.4, 0.8, 0.3], deposit: MINERAL, ash: 0.25, macro, role: 'distant', lit: true, hq: true, grade: true, detail: 0.5 });
     // Organic growth (the predator's sinew through the masonry): the flesh set's
@@ -2134,7 +2153,7 @@ export class MaterialLibrary {
     // Colossal silhouettes: unlit, colour follows the fog, fog capped.
     m.colossal = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, toneMapped: false });
     patchMaterial(m.colossal, { fog: 'cap', fogCap: 0.5, shade: true });
-    m.plaque = this._std(S.masonry, { emissive: new THREE.Color(PALETTE.phos), emissiveIntensity: 0.0, envMapIntensity: 0.4 }, { uv: 'metric', role: 'masonry' });
+    m.plaque = this._std(S.distant || S.rock, { emissive: new THREE.Color(PALETTE.phos), emissiveIntensity: 0.0, envMapIntensity: 0.4 }, { uv: 'metric', role: 'distant' });
     // Sky dome (Renderer3D): fully fogged, so it shows exactly the graded fog colour.
     m.sky = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: true });
     // Decals (levelView): alpha-blended lit quads cut from the decal atlas; rgb = colour, a = coverage, vertex colour

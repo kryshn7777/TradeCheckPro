@@ -1,2 +1,4 @@
-# the Kokoro model + voices fetched by build_voices.py --fetch (fp32 model ~326 MB + the voice style tensors): never commit
+# the speech engine, its model and voices, fetched by performer.py --fetch (about 1.3 GB): never commit
 .cache/
+takes.json.lock
+takes.json.part

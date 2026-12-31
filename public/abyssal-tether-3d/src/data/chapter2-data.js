@@ -19,6 +19,7 @@
 
 import { CHAPTER2_TEXT } from './chapter2-text.js';
 import { SET_PIECES_CH2 } from './set-pieces.js';
+import { LOOSE_CH2 } from './loose-objects.js';
 import { addTollingGallery, addSnuffing, addSootThroat, addBeats, setNames } from './chapter2-sets.js';
 
 export const CHAPTER2_DEPTH_OFFSET = 600; // m: Chapter I ends at ~600 m (the hook of the demo), Chapter II continues the readout
@@ -201,6 +202,7 @@ export function buildChapter2() {
     name: 'Lamphold',
     chapter: 2,
     setPieces: SET_PIECES_CH2,
+    loose: LOOSE_CH2,
     depthOffset: CHAPTER2_DEPTH_OFFSET,
     spawn: { x: first.x, y: r2(first.y + 0.4), z: first.z, yaw: 0 },
     goal: { minX: -60, maxX: 60, minY: water - 2, maxY: water + 1.2, minZ: -60, maxZ: 60 },

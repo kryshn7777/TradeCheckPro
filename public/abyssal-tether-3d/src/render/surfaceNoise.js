@@ -322,8 +322,8 @@ export const NOISE_COLOR = `  float atNzS = 0.0;
     // damp run-off: dark, wet threads where the region seeps
     float atRun = atNwall * uNzK.x * uNzM.z;
     float atDamp = atRun * smoothstep( 0.3, 0.8, atNt ) * smoothstep( 0.44, 0.62, atNr );
-    diffuseColor.rgb *= 1.0 - 0.62 * atDamp;
-    atWet = max( atWet, 0.7 * atDamp );
+    diffuseColor.rgb *= 1.0 - 0.32 * atDamp;
+    atWet = max( atWet, 0.3 * atDamp );
     // what the water left behind: pale mineral on stone, rust on iron (uNzRun = the deposit's colour, uNzM.w its strength)
     float atDep = atNwall * uNzK.x * uNzM.w * smoothstep( 0.42, 0.9, atNt ) * smoothstep( 0.52, 0.36, atNr );
     atDep = max( atDep, uNzK.x * uNzM.w * mix( 0.12, 0.8, atNwall ) * smoothstep( 0.6, 0.76, atN1.r + 0.35 * ( atNt - 0.4 ) ) );

@@ -2127,41 +2127,65 @@ function blockPatchGeo(rng, cols, rows, bw, bh) {
 }
 
 /**
- * Decals (WP-GFX-QUEST-MAT): one merged, alpha-blended, lit quad mesh for the whole level (a single draw call), cut from
- * the 4 x 2 atlas assets/textures/decals_*.{ktx2,png} (tools/abyssal-tether-3d/build_textures_hq.py). Types in atlas order;
- * W = quad size range [width], [height] in metres; `sec` = relative weight per section S1..S8 (cracks and impacts everywhere,
- * moss in the wet sections, claw scratches and smears deeper where the Mason has been).
+ * Decals (WP-GFX-QUEST-MAT, DECALS.md): one merged, alpha-blended, lit quad mesh for the whole level (a single draw call), cut from
+ * the 4 x 4 atlas assets/textures/decals_*.{ktx2,png} (tools/abyssal-tether-3d/build_decals.py). Types in atlas order;
+ * w = quad size range [width], [height] in metres; rot: any way round (a number: that far to either side of upright, rad);
+ * wall / floor = relative weight per section S1..S8 (one number: the same everywhere): cracks, spalls and broken slabs all the way down, moss,
+ * runs and damp in the wet sections, claw marks and blood deeper, where the Mason has been. wet: stronger where it is wet.
  */
 const DECAL_TYPES = [
-  { name: 'crackA', w: [1.8, 3.4], h: null, rot: true, a: [0.8, 1], sec: [3, 3, 3, 3, 3, 3, 3, 3] },
-  { name: 'crackB', w: [1.4, 2.6], h: null, rot: true, a: [0.7, 1], sec: [1, 2, 3, 2, 2, 3, 2, 2] },
-  { name: 'grime', w: [0.9, 1.9], h: [2.2, 4.2], rot: false, a: [0.5, 0.9], sec: [2, 3, 4, 3, 4, 4, 3, 4] },
-  { name: 'moss', w: [1.2, 2.5], h: null, rot: true, a: [0.6, 1], sec: [0, 0, 2, 1, 3, 4, 2, 4] },
-  { name: 'blood', w: [1.2, 2.4], h: null, rot: false, a: [0.6, 0.95], sec: [0, 0, 0, 0, 1, 1, 2, 2] },
-  { name: 'burn', w: [1.2, 2.0], h: [1.5, 2.6], rot: false, a: [0.7, 1], sec: [0, 0, 1, 1, 0, 2, 1, 0] },
-  { name: 'scratch', w: [0.9, 1.6], h: null, rot: true, a: [0.8, 1], sec: [0, 0, 0, 1, 2, 2, 3, 3] },
-  { name: 'impact', w: [0.5, 1.1], h: null, rot: true, a: [0.7, 1], sec: [1, 1, 1, 1, 1, 1, 1, 1] },
+  { name: 'crack', w: [2.2, 4.6], rot: true, a: [0.9, 1], wall: 3, floor: 3 },
+  { name: 'shatter', w: [1.5, 2.9], rot: true, a: [0.85, 1], wall: 1, floor: 1.5 },
+  { name: 'leak', w: [0.9, 1.9], h: [2.2, 4.2], rot: 0.05, a: [0.55, 0.95], wall: [2, 3, 4, 3, 4, 4, 3, 4], floor: 0, wet: true },
+  { name: 'moss', w: [1.2, 2.5], rot: true, a: [0.6, 1], wall: [0, 0, 2, 1, 3, 4, 2, 3], floor: [0, 0, 1.5, 1, 2, 3, 1.5, 2], wet: true },
+  { name: 'blood', w: [1.2, 2.4], rot: true, a: [0.6, 0.95], wall: [0, 0, 0, 0, 0.5, 0.5, 1, 1.5], floor: [0, 0, 0, 0.5, 1.5, 1.5, 2.5, 3] },
+  { name: 'soot', w: [1.2, 2.0], h: [1.5, 2.6], rot: 0.08, a: [0.7, 1], wall: [0, 0, 1, 1, 0, 1.5, 1, 0], floor: 0 },
+  { name: 'claws', w: [1.1, 2.4], rot: 0.7, a: [0.85, 1], wall: [0, 0, 0.4, 1, 2, 2.5, 3.5, 4], floor: [0, 0, 0.3, 1, 1.5, 2, 2.5, 3] },
+  { name: 'crater', w: [0.7, 1.7], rot: true, a: [0.85, 1], wall: 1, floor: 0.8 },
+  { name: 'spall', w: [1.0, 2.7], rot: true, a: [0.9, 1], wall: 3, floor: 1 },
+  { name: 'joints', w: [2.8, 4.8], rot: 0.03, a: [0.9, 1], wall: 3, floor: 0 },
+  { name: 'craze', w: [1.6, 3.2], rot: true, a: [0.75, 1], wall: 1.6, floor: 2.2 },
+  { name: 'salt', w: [1.0, 2.0], h: [1.3, 2.7], rot: 0.04, a: [0.5, 0.85], wall: [0.6, 1, 1.5, 1.2, 1.5, 1.5, 1.2, 1.2], floor: 0, wet: true },
+  { name: 'tally', w: [0.6, 0.9], rot: 0.05, a: [0.8, 1], wall: 0, floor: 0 }, // (the rests' own: _archDecals)
+  { name: 'drag', w: [1.8, 3.4], h: [1.2, 1.9], rot: true, a: [0.5, 0.85], wall: 0, floor: [1.5, 1.5, 1.5, 1.2, 1, 1, 1, 0.8] },
+  { name: 'damp', w: [1.4, 3.3], rot: true, a: [0.6, 1], wall: [0, 0.2, 0.5, 0.4, 0.8, 1, 0.6, 0.8], floor: [0.4, 1, 2, 1.4, 2.6, 3, 2, 2.4], wet: true },
+  { name: 'slab', w: [2.4, 4.6], rot: true, a: [0.9, 1], wall: 0.5, floor: 3 },
 ];
-const DECAL_PAD = 0.006; // atlas inset (uv) so mips / filtering never bleed a neighbouring cell
+const DECAL_LEAK = 2;
+const DECAL_SOOT = 5;
+const DECAL_TALLY = 12;
+const DECAL_PAD = 0.004; // atlas inset (uv) so mips / filtering never bleed a neighbouring cell
 function decalCell(i) {
   const col = i % 4;
   const row = (i / 4) | 0;
-  return [col * 0.25 + DECAL_PAD, 1 - (row + 1) * 0.5 + DECAL_PAD, 0.25 - 2 * DECAL_PAD, 0.5 - 2 * DECAL_PAD];
+  return [col * 0.25 + DECAL_PAD, 1 - (row + 1) * 0.25 + DECAL_PAD, 0.25 - 2 * DECAL_PAD, 0.25 - 2 * DECAL_PAD];
 }
-function pickDecal(rng, sec, floor) {
+const decalWeight = (w, sec) => (typeof w === 'number' ? w : w[sec] || 0);
+function pickDecal(rng, sec, on) {
   let tot = 0;
-  for (const t of DECAL_TYPES) tot += t.sec[sec] || 0;
-  if (tot <= 0) return 0;
+  for (const t of DECAL_TYPES) tot += decalWeight(t[on], sec);
   let r = rng() * tot;
   for (let i = 0; i < DECAL_TYPES.length; i++) {
-    r -= DECAL_TYPES[i].sec[sec] || 0;
-    if (r <= 0) {
-      // drips and burn tongues belong on walls, not on the floor: they become a smear / crack there
-      if (floor && (i === 2 || i === 5)) return i === 2 ? 4 : 0;
-      return i;
-    }
+    const w = decalWeight(DECAL_TYPES[i][on], sec);
+    r -= w;
+    if (w > 0 && r <= 0) return i;
   }
   return 0;
+}
+/** Size, turn, strength of one mark that has to fit into `room` x `high` metres (null: it does not). */
+function rollDecal(rng, T, wet, room, high) {
+  let w = T.w[0] + rng() * (T.w[1] - T.w[0]);
+  let h = T.h ? T.h[0] + rng() * (T.h[1] - T.h[0]) : w;
+  const th = T.rot === true ? rng() * 6.283 : (rng() - 0.5) * 2 * T.rot;
+  const c = Math.abs(Math.cos(th));
+  const s = Math.abs(Math.sin(th));
+  // what it covers, turned (the outermost tenth of a cell is empty)
+  const k = Math.min(1, room / ((w * c + h * s) * 0.9), high / ((w * s + h * c) * 0.9));
+  if (k * w < T.w[0] * 0.55) return null;
+  w *= k;
+  h *= k;
+  const a = (T.a[0] + rng() * (T.a[1] - T.a[0])) * (T.wet ? 0.55 + 0.6 * wet : 1);
+  return { w, h, th, a: Math.min(1, a), ru: (w * c + h * s) * 0.45, rv: (w * s + h * c) * 0.45, flip: rng() < 0.5, tint: 0.85 + 0.15 * rng() };
 }
 
 /** World AABB of an item-local box [x0,x1]×[y0,y1]×[z0,z1] placed by a face frame (axis-aligned faces only). */
@@ -2746,7 +2770,7 @@ class Dresser {
 
 
   /** Appends one decal quad: centre, in-plane axes A (right) / B (up), normal N (A x B), half sizes, rotation, atlas cell. */
-  _decalQuad(cx, cy, cz, A, B, N, hw, hh, th, type, alpha, tint) {
+  _decalQuad(cx, cy, cz, A, B, N, hw, hh, th, type, alpha, tint, flip) {
     const D = this.dec;
     const cs = Math.cos(th);
     const sn = Math.sin(th);
@@ -2756,7 +2780,9 @@ class Dresser {
     const bx = -A[0] * sn + B[0] * cs;
     const by = -A[1] * sn + B[1] * cs;
     const bz = -A[2] * sn + B[2] * cs;
-    const [u0, v0, du, dv] = decalCell(type);
+    const [c0, v0, cw, dv] = decalCell(type);
+    const u0 = flip ? c0 + cw : c0;
+    const du = flip ? -cw : cw;
     const cr = [
       [-1, -1, u0, v0],
       [1, -1, u0 + du, v0],
@@ -2778,26 +2804,23 @@ class Dresser {
     const S = this.S;
     let span = 0;
     for (const [a, b] of F.spans) span += b - a;
-    const n = Math.max(2, Math.min(22, Math.round((span * F.H) / 110)));
+    const n = Math.max(2, Math.min(34, Math.round((span * F.H) / 72)));
     const ux = F.N.z;
     const uz = -F.N.x;
     for (let i = 0, put = 0; i < n * 3 && put < n; i++) {
       const [a, b] = F.spans[Math.floor(rng() * F.spans.length)];
-      if (b - a < 2.6 || F.H < 3) continue;
-      const y = 0.7 + rng() * (F.H - 1.4);
-      const sec = typeof this.level.sectionIndexAt === 'function' ? Math.max(0, Math.min(7, this.level.sectionIndexAt(F.o.y + y) | 0)) : 0;
-      const ti = pickDecal(rng, sec, false);
-      const T = DECAL_TYPES[ti];
-      const w = T.w[0] + rng() * (T.w[1] - T.w[0]);
-      const h = T.h ? T.h[0] + rng() * (T.h[1] - T.h[0]) : w;
-      const u = a + 1 + rng() * (b - a - 2);
-      const box = frameBox(F, u - w / 2, u + w / 2, y - h / 2, y + h / 2, 0, 0.25);
+      if (b - a < 1.4 || F.H < 2.4) continue;
+      const y0 = 0.3 + rng() * (F.H - 0.6);
+      const sec = typeof this.level.sectionIndexAt === 'function' ? Math.max(0, Math.min(7, this.level.sectionIndexAt(F.o.y + y0) | 0)) : 0;
+      const ti = pickDecal(rng, sec, 'wall');
+      const q = rollDecal(rng, DECAL_TYPES[ti], this._wet(F.o.y + y0), b - a - 0.2, F.H - 0.3);
+      if (!q) continue;
+      const u = a + 0.1 + q.ru + rng() * (b - a - 0.2 - 2 * q.ru);
+      const y = Math.max(0.15 + q.rv, Math.min(F.H - 0.15 - q.rv, y0));
+      const box = frameBox(F, u - q.ru, u + q.ru, y - q.rv, y + q.rv, 0, 0.25);
       if (S.blocked(box, hosts, false, DR.anchorClear)) continue;
-      const wet = this._wet(F.o.y + y);
-      const al = (T.a[0] + rng() * (T.a[1] - T.a[0])) * (ti === 2 || ti === 3 ? 0.55 + 0.6 * wet : 1);
       const c = this._facePt(F, u, y, 0.012);
-      const th = T.rot ? rng() * 6.283 : (rng() - 0.5) * 0.12;
-      this._decalQuad(c[0], c[1], c[2], [ux, 0, uz], [0, 1, 0], [F.N.x, 0, F.N.z], w / 2, h / 2, th, ti, Math.min(1, al), 0.85 + 0.15 * rng());
+      this._decalQuad(c[0], c[1], c[2], [ux, 0, uz], [0, 1, 0], [F.N.x, 0, F.N.z], q.w / 2, q.h / 2, q.th, ti, q.a, q.tint, q.flip);
       put++;
     }
   }
@@ -2809,19 +2832,16 @@ class Dresser {
     if (W < 1.5 || D < 1.5) return;
     const S = this.S;
     const sec = typeof this.level.sectionIndexAt === 'function' ? Math.max(0, Math.min(7, this.level.sectionIndexAt(s.maxY) | 0)) : 0;
-    const n = Math.max(2, Math.min(18, Math.round((W * D) / 60 + (W + D) / 14)));
+    const n = Math.max(2, Math.min(26, Math.round((W * D) / 36 + (W + D) / 11)));
     for (let i = 0, put = 0; i < n * 3 && put < n; i++) {
-      const ti = pickDecal(rng, sec, true);
-      const T = DECAL_TYPES[ti];
-      const w = T.w[0] + rng() * (T.w[1] - T.w[0]);
-      const h = T.h ? T.h[0] + rng() * (T.h[1] - T.h[0]) : w;
-      const x = s.minX + 0.4 + rng() * Math.max(0.01, W - 0.8);
-      const z = s.minZ + 0.4 + rng() * Math.max(0.01, D - 0.8);
+      const ti = pickDecal(rng, sec, 'floor');
+      const q = rollDecal(rng, DECAL_TYPES[ti], this._wet(s.maxY), W - 0.1, D - 0.1);
+      if (!q) continue;
+      const x = s.minX + 0.05 + q.ru + rng() * Math.max(0, W - 0.1 - 2 * q.ru);
+      const z = s.minZ + 0.05 + q.rv + rng() * Math.max(0, D - 0.1 - 2 * q.rv);
       if (S.inSolid(x, s.maxY + 0.25, z)) continue;
-      const wet = this._wet(s.maxY);
-      const al = (T.a[0] + rng() * (T.a[1] - T.a[0])) * (ti === 2 || ti === 3 ? 0.55 + 0.6 * wet : 1);
       // atlas up (v) points toward -z; any yaw
-      this._decalQuad(x, s.maxY + 0.008, z, [1, 0, 0], [0, 0, -1], [0, 1, 0], w / 2, h / 2, rng() * 6.283, ti, Math.min(1, al), 0.85 + 0.15 * rng());
+      this._decalQuad(x, s.maxY + 0.008, z, [1, 0, 0], [0, 0, -1], [0, 1, 0], q.w / 2, q.h / 2, q.th, ti, q.a, q.tint, q.flip);
       put++;
     }
   }
@@ -3858,7 +3878,7 @@ class Dresser {
     // runs down the open faces from under the crown (the walls get theirs in _decalsWall; the slab faces had none)
     if (H < 1.6) return;
     const wet = this._wet(s.maxY);
-    const cell = decalCell(2);
+    const cell = decalCell(DECAL_LEAK);
     for (const [N, c, a0, a1] of [
       [[1, 0, 0], s.maxX, s.minZ, s.maxZ],
       [[-1, 0, 0], s.minX, s.minZ, s.maxZ],
@@ -3941,7 +3961,7 @@ class Dresser {
       const w = 0.7 + rng() * 0.25;
       const k = lit ? 0.55 : 0.75; // a burning lamp's plume is the darkest
       const sy = num(it.sy, 0.8);
-      ARCH.decalRGB(this.dec, it.x + bx * (d - 0.012), it.y + sy * 0.35 + h * 0.42, z0 + bz * (d - 0.012), A, [0, 1, 0], N, w / 2, h / 2, (rng() - 0.5) * 0.1, decalCell(5), lit ? 0.85 : 0.6, [k, k * 0.96, k * 0.92]);
+      ARCH.decalRGB(this.dec, it.x + bx * (d - 0.012), it.y + sy * 0.35 + h * 0.42, z0 + bz * (d - 0.012), A, [0, 1, 0], N, w / 2, h / 2, (rng() - 0.5) * 0.1, decalCell(DECAL_SOOT), lit ? 0.85 : 0.6, [k, k * 0.96, k * 0.92]);
       this.stats.decals = (this.stats.decals || 0) + 1;
       this.stats.soot = (this.stats.soot || 0) + 1;
     }
@@ -3956,7 +3976,7 @@ class Dresser {
       const N = [n.x, 0, n.z];
       const A = [N[2], 0, -N[0]];
       const k = 0.9 + 0.2 * rng();
-      ARCH.decalRGB(this.dec, a.x - n.x * 0.238, a.y - 0.06 - h / 2, a.z - n.z * 0.238, A, [0, 1, 0], N, w / 2, h / 2, (rng() - 0.5) * 0.06, decalCell(2), Math.min(1, 0.7 + 0.3 * wet), [12 * k, 5.8 * k, 3 * k]); // the grime cell (~0.007 linear) to a rust brown
+      ARCH.decalRGB(this.dec, a.x - n.x * 0.238, a.y - 0.06 - h / 2, a.z - n.z * 0.238, A, [0, 1, 0], N, w / 2, h / 2, (rng() - 0.5) * 0.06, decalCell(DECAL_LEAK), Math.min(1, 0.7 + 0.3 * wet), [3.6 * k, 1.55 * k, 0.75 * k]); // the run to a rust brown
       this.stats.decals = (this.stats.decals || 0) + 1;
       this.stats.rust = (this.stats.rust || 0) + 1;
     }
@@ -3988,9 +4008,9 @@ class Dresser {
           const z = N[0] ? u : face + N[2] * 0.012;
           const y = y0 + 0.9 + rng() * 0.9;
           if (S.inSolid(x + N[0] * 0.1, y, z + N[2] * 0.1, 0.005) || panelAt(x + N[0] * 0.09, y, z + N[2] * 0.09)) continue;
-          const sz = 0.3 + rng() * 0.18;
-          const k = 1.2 + rng() * 0.25;
-          ARCH.decalRGB(this.dec, x, y, z, A, [0, 1, 0], N, sz / 2, sz / 2, Math.PI / 2 + (rng() - 0.5) * 0.35, decalCell(6), 0.8, [k, k * 0.97, k * 0.9]);
+          const sz = 0.5 + rng() * 0.25;
+          const k = 0.9 + rng() * 0.2;
+          ARCH.decalRGB(this.dec, x, y, z, A, [0, 1, 0], N, sz / 2, sz / 2, (rng() - 0.5) * 0.16, decalCell(DECAL_TALLY), 0.9, [k, k * 0.97, k * 0.9]);
           this.stats.decals = (this.stats.decals || 0) + 1;
           this.stats.tallies = (this.stats.tallies || 0) + 1;
         }
@@ -6595,7 +6615,8 @@ export class LevelView {
       this._glowBase[i * 3] = _c.r * k;
       this._glowBase[i * 3 + 1] = _c.g * k;
       this._glowBase[i * 3 + 2] = _c.b * k;
-      size[i] = THREE.MathUtils.clamp(0.8 + num(l.range, 10) * 0.08, 0.8, 5);
+      // a flame has a halo; a cold fill (light that falls in from somewhere else) has nothing there to glow: no orb hanging in the air
+      size[i] = l.flicker || l.far ? THREE.MathUtils.clamp(0.8 + num(l.range, 10) * 0.08, 0.8, 5) : 0;
       if (l.flicker) this._glowFlicker.push({ i, amt: typeof l.flicker === 'number' ? l.flicker : 0.5, seed: i * 1.37 });
     }
     let o = lights.length;

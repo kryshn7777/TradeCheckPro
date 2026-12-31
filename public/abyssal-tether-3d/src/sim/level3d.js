@@ -409,6 +409,7 @@ export class Level3D {
     this._decorIndex = null;
     // The set pieces (data/set-pieces.js, sim/setPiecePlan.js: furniture, tombs, machines) stand first in that list and stay in it
     this.setPieces = Array.isArray(d.setPieces) ? d.setPieces : [];
+    this.loose = Array.isArray(d.loose) ? d.loose : []; // LOOSE_OBJECTS.md
     this._setBoxes = 0;
     if (this.setPieces.length) this._setBoxes = this.addDecorColliders(setPieceBoxes(this.setPieces, 'solid'), 'set');
     this._hazardIndex = new YIndex(this.hazards, (s) => s.minY, (s) => s.maxY);

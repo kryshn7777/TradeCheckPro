@@ -43,6 +43,7 @@ import {
 import { buildCharts, fitBudget, packPages, CHART_CFG } from './lmCharts.mjs';
 import { BoxGrid } from './lmTrace.mjs';
 import { bakeAir } from './bake_air.mjs';
+import { candles, casters, stoneAlbedo } from './areaScene.mjs';
 import { KEY_DIR, hexToLinear, lookAt, parseThemes } from './lmTheme.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,20 +70,11 @@ const BASE_QUALITY = {
   ambientGain: 0.2, // the flat hemisphere fill was the "2010" look: what is left of it only keeps the deepest corners readable
   airGain: 0.36, // the glow of the lit haze on the stone (bake_air.mjs): this is the ambient light now, and it has a direction and a place
   airDensity: 0.05, // 1/m
-  bounceGain: 1.7, // artistic: stone is brighter than the albedo estimate says, so bounces and colour bleeding read
+  bounceGain: 2.1, // artistic: more bounces off the (dark) scanned stone than it really gives, so the colour of a wall reads on the floor before it
   anchorCandela: 5.5, // each grapple point's baked glow (cd; range 6.5 × 1.5 m)
   lampGain: 2.0, // the lamps are the warm heart of the picture: baked pools are brighter than the old runtime lamps
 };
 
-// Albedo estimates (linear): the level's stone is dark grey-brown, metal cold, bridges warm, pillars pale, flesh dark.
-const ALBEDO = {
-  wall: [0.2, 0.18, 0.16],
-  stone: [0.26, 0.23, 0.2],
-  pillar: [0.3, 0.28, 0.25],
-  bridge: [0.3, 0.23, 0.17],
-  metal: [0.18, 0.19, 0.21],
-  grate: [0.14, 0.14, 0.15],
-};
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -301,8 +293,7 @@ export async function bakeLightmaps(level, opts = {}) {
   for (const c of charts) faceChart[c.solid * 6 + c.face] = c.index;
   const albedo = sab(Float32Array, solids.length * 3);
   solids.forEach((s, i) => {
-    const a = ALBEDO[s.kind] || ALBEDO.stone;
-    albedo.set(a, i * 3);
+    albedo.set(stoneAlbedo(level, s), i * 3); // the stone of its area: what bounces off red strata is red
   });
   const themes = parseThemes(level);
   // lights
@@ -314,13 +305,14 @@ export async function bakeLightmaps(level, opts = {}) {
     const n = a.normal || { x: 0, y: -1, z: 0 };
     lights.push({ x: a.x + n.x * 0.5, y: a.y + n.y * 0.5, z: (a.z || 0) + n.z * 0.5, color: ANCHOR_COL[a.kind] || ANCHOR_COL.ring, intensity: 1, range: 6.5, flicker: 0, anchor: true });
   }
+  for (const c of candles(level)) lights.push(c);
   const lightsT = sab(Float64Array, lights.length * 12);
   const flame = [];
   lights.forEach((l, i) => {
     const col = hexToLinear(l.color, '#e0a050');
     const range = Math.max(2, l.range || 12);
-    const candela = l.anchor ? Q.anchorCandela : Math.max(0, l.intensity == null ? 1 : l.intensity) * Math.max(6, 0.06 * range * range) * 1.6 * Q.lampGain;
-    const rad = l.anchor ? 0.2 : Math.min(2.5, Math.max(0.25, range * 0.03));
+    const candela = l.candela ? l.candela : l.anchor ? Q.anchorCandela : Math.max(0, l.intensity == null ? 1 : l.intensity) * Math.max(6, 0.06 * range * range) * 1.6 * Q.lampGain;
+    const rad = l.candela ? 0.12 : l.anchor ? 0.2 : Math.min(2.5, Math.max(0.25, range * 0.03));
     const isFlame = l.flicker && l.flicker > 0 ? 1 : 0;
     lightsT.set([l.x, l.y, l.z || 0, col[0], col[1], col[2], candela, range * 1.5, rad, isFlame, lum(col), 0], i * 12);
     if (isFlame) flame.push({ section: Math.max(0, level.sectionIndexAt(l.y) | 0), col, w: candela });
@@ -380,6 +372,7 @@ export async function bakeLightmaps(level, opts = {}) {
     const hx = (Math.max(d.sx, d.sz) * k) / 2;
     occ.push([d.x - hx, d.y - d.sy / 2, d.z - hx, d.x + hx, d.y + d.sy / 2, d.z + hx]);
   }
+  for (const b of casters(level)) occ.push(b); // the furniture: it stands in the light and has a shadow under it
   const allBoxes = new Float64Array(boxes.length + occ.length * 6);
   allBoxes.set(boxes);
   occ.forEach((b, i) => allBoxes.set(b, boxes.length + i * 6));
