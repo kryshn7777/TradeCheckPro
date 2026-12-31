@@ -154,5 +154,82 @@ ok(P.serviceWorkerPolicy({ location: { search: '', hostname: 'x.com' }, navigato
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// ---- 5. taking a new build (pwaBoot.js applyUpdateNow): never during a run, never a hang, never a reload loop ----
+{
+  const keep = { st: globalThis.setTimeout, nav: Object.getOwnPropertyDescriptor(globalThis, 'navigator'), win: globalThis.window };
+  let now = 0;
+  let timers = [];
+  let onChange = null;
+  let reloads = 0;
+  let sent = [];
+  let store = {};
+  const world = () => {
+    now = 0;
+    timers = [];
+    onChange = null;
+    reloads = 0;
+    sent = [];
+  };
+  const run = (ms) => {
+    const end = now + ms;
+    for (;;) {
+      timers.sort((x, y) => x.t - y.t);
+      if (!timers.length || timers[0].t > end) break;
+      const t = timers.shift();
+      now = t.t;
+      t.fn();
+    }
+    now = end;
+  };
+  globalThis.setTimeout = (fn, ms) => timers.push({ fn, t: now + (ms || 0) });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { serviceWorker: { addEventListener: (n, fn) => n === 'controllerchange' && (onChange = fn) } } });
+  globalThis.window = { location: { reload: () => reloads++ }, sessionStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => (store[k] = v) } };
+  const reg = { waiting: { postMessage: (m) => sent.push(m.type) } };
+  let busy = false;
+
+  world();
+  ok(P.applyUpdateNow({ waiting: null }) === false && P.applyUpdateNow(reg, () => busy) === true && sent.join() === 'SKIP_WAITING' && reloads === 0, 'apply: the waiting build is told to take over; no reload before it has');
+  onChange();
+  onChange();
+  run(60000);
+  ok(reloads === 1, 'it has: exactly one reload');
+
+  world();
+  P.applyUpdateNow(reg, () => busy);
+  busy = true; // the player pressed Start before the hand-over
+  run(5000);
+  onChange();
+  run(600000);
+  ok(reloads === 0, 'a run that began in between is never reloaded away');
+  busy = false;
+  run(1000);
+  ok(reloads === 1, 'back in the menu: now');
+
+  world();
+  P.applyUpdateNow(reg, () => busy);
+  run(19000);
+  const before = reloads;
+  run(2000);
+  ok(before === 0 && reloads === 1, 'a hand-over that hangs (the old build is still answering a request) gets one reload after 20 s');
+  world();
+  P.applyUpdateNow(reg, () => busy);
+  run(600000);
+  ok(reloads === 0, 'but only once in a tab: never a reload loop');
+  store = {};
+  world();
+  globalThis.window.sessionStorage = undefined;
+  P.applyUpdateNow(reg, () => busy);
+  run(600000);
+  ok(reloads === 0, 'and never where that cannot be remembered');
+
+  globalThis.setTimeout = keep.st;
+  if (keep.nav) Object.defineProperty(globalThis, 'navigator', keep.nav);
+  else delete globalThis.navigator;
+  globalThis.window = keep.win;
+  if (keep.win === undefined) delete globalThis.window;
+  const main = fs.readFileSync(new URL('../../../../public/abyssal-tether-3d/src/main.js', import.meta.url), 'utf8');
+  ok(/isBusy: \(\) => game\.xrActive \|\| game\.state !== 'menu'/.test(main) && /u\.apply\(\{ idle: true \}\)/.test(main), 'the game takes updates by itself in the idle menu only');
+}
+
 console.log(`${fail ? 'FAILED' : 'ok'}: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
