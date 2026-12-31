@@ -67,6 +67,7 @@ import { U } from './config3d.js';
 import { surfaceNavFor } from './creatureNav.js';
 import { MasonSense, LEASH } from './masonSight.js'; // MASON_SIGHT.md: sight -> chase, the near no-recovery radius, the knocker decoy
 import { MasonPattern, PATTERN_COMMON } from './masonPattern.js'; // MASON_PATTERN.md: the pattern its blows belong to, the leap, the gaze
+import { BodyPath, clearing, hang, round, walk, BODY } from './bodySolver.js'; // MASON_BODY.md: one spine, links that keep their length
 import { strikeTune, cadenceInterval, segDist, STRIKE_COMMON, STRIKE_DAMAGE } from './strikeZone.js'; // MASON_STRIKES.md
 
 const TAU = Math.PI * 2;
@@ -723,6 +724,11 @@ export class Creature3D {
     this._neckW = 0; // 0..1: how far the neck is out
     this._calm = new Float32Array(SEG * 3); // the blocks last frame (_calmBody)
     this._calmOk = false;
+    this._path = new BodyPath(); // the way the Mason's body lies on (the small hunters' lies on the head's own trail)
+    this._pathOk = false;
+    this._crumb = (x, y, z, nx, ny, nz) => this._layCrumb(x, y, z, nx, ny, nz);
+    this._over = new Float32Array(SEG); // m each block is raised where the body lies over itself
+    this._stone = new Float32Array(SEG).fill(1); // how much of each block lies on the stone (0: the neck, which hangs)
     this._snapS = new Float32Array(SEG * 3); // the spine and its ups when the strike left
     this._snapU = new Float32Array(SEG * 3);
     if (options && options.sight === false) this.sense.setInput(false, true, false);
@@ -1565,6 +1571,14 @@ export class Creature3D {
     if (beat === this.ropeBeat) return;
     this.ropeBeat = beat;
     this._emit('creature:rope', { beat, mood: this.ropeMood, x: this.x, y: this.y, z: this.z, distance: this.distance });
+  }
+
+  /** The last block a rope moves: from there back the body lies as it lay. */
+  _bondEnd() {
+    let k = T.rope.front;
+    for (const b of this._bonds) if (b.link + 4 > k) k = b.link + 4;
+    for (const b of this._slack) if (b.link + 4 > k) k = b.link + 4;
+    return Math.min(k, SEG - 1);
   }
 
   /** What the ropes do to the body as it lies: the tied block is dragged toward the hook and its neighbours come with it; the front whips about. */
@@ -3596,6 +3610,7 @@ export class Creature3D {
       sp[i * 3 + 1] = S0[i * 3 + 1] + (py - S0[i * 3 + 1]) * k;
       sp[i * 3 + 2] = S0[i * 3 + 2] + (pz - S0[i * 3 + 2]) * k;
     }
+    hang(sp, A, B.rest); // the links of the neck keep their length
   }
 
   /** LOCK -> LEAP: off the wall, through the locked point, onto the stone behind it. */
@@ -4640,6 +4655,7 @@ export class Creature3D {
     this.x += dx;
     this.y += dy;
     this.z += dz;
+    this._path.shift(dx, dy, dz);
     const tr = this._trail;
     for (let i = 0; i < T.trailCap; i++) {
       tr[i * 3] += dx;
@@ -4885,6 +4901,19 @@ export class Creature3D {
     const hx = this.x;
     const hy = this.y;
     const hz = this.z;
+    if (!this.v) {
+      const P = this._path;
+      if (!this._pathOk || len3(hx - P.q[0], hy - P.q[1], hz - P.q[2]) > 30) {
+        const b = BODY.leash;
+        P.set(hx - this.hx * b, hy - this.hy * b, hz - this.hz * b, this.hx, this.hy, this.hz, this.nx, this.ny, this.nz, hx, hy, hz);
+        this._pathOk = true;
+        this._tHead = -1;
+        this._tCount = 0;
+        this._layCrumb(P.q[0], P.q[1], P.q[2], this.nx, this.ny, this.nz);
+      }
+      P.follow(hx, hy, hz, this.nx, this.ny, this.nz, this._crumb);
+      return;
+    }
     if (this._tCount === 0) this._trailPush(hx, hy, hz);
     while (this._tCount >= 3) {
       const a = this._ti(0);
@@ -4916,6 +4945,53 @@ export class Creature3D {
     }
   }
 
+  /** A crumb of the Mason's way (BodyPath), no closer to the last one than trailStep. */
+  _layCrumb(x, y, z, nx, ny, nz) {
+    if (this._tCount > 0) {
+      const a = this._ti(0);
+      const tr = this._trail;
+      if (len3(tr[a] - x, tr[a + 1] - y, tr[a + 2] - z) < T.trailStep) return;
+    }
+    const n0 = this.nx;
+    const n1 = this.ny;
+    const n2 = this.nz;
+    this.nx = nx;
+    this.ny = ny;
+    this.nz = nz;
+    this._trailPush(x, y, z);
+    this.nx = n0;
+    this.ny = n1;
+    this.nz = n2;
+  }
+
+  /**
+   * The way has been laid up to the head, crumb by crumb over the masonry, corners and all. The body goes along it once, as it would have come:
+   * what it leaves behind is a way it can lie on.
+   */
+  _takeWay() {
+    const tr = this._trail;
+    const N = this._trailN;
+    const n = this._tCount;
+    if (!this._way) this._way = new Float64Array(T.trailCap * 6);
+    const W = this._way;
+    for (let k = 0; k < n; k++) {
+      const a = this._ti(n - 1 - k);
+      for (let q = 0; q < 3; q++) {
+        W[k * 6 + q] = tr[a + q];
+        W[k * 6 + 3 + q] = N[a + q];
+      }
+    }
+    const P = this._path;
+    P.set(W[0], W[1], W[2], W[6] - W[0], W[7] - W[1], W[8] - W[2], W[3], W[4], W[5], W[0], W[1], W[2]);
+    this._tHead = -1;
+    this._tCount = 0;
+    this._layCrumb(W[0], W[1], W[2], W[3], W[4], W[5]);
+    for (let k = 1; k < n; k++) P.follow(W[k * 6], W[k * 6 + 1], W[k * 6 + 2], W[k * 6 + 3], W[k * 6 + 4], W[k * 6 + 5], this._crumb);
+    P.follow(this.x, this.y, this.z, this.nx, this.ny, this.nz, this._crumb);
+    this._pathOk = true;
+    this._over.fill(0);
+  }
+
   /** Lays the trail out straight behind the head (forward = fx,fy,fz). */
   _layBody(fx, fy, fz, to = -1) {
     this._upReady = false; // a teleport / a re-lay: the dorsal up starts again from the surface
@@ -4936,7 +5012,10 @@ export class Creature3D {
     this.hx = ux;
     this.hy = uy;
     this.hz = uz;
-    if (!this.v) this._layOnStone(ux, uy, uz, to);
+    if (!this.v) {
+      this._layOnStone(ux, uy, uz, to);
+      this._takeWay();
+    }
     this._updateSpine();
     const limbs = this.body.limbs;
     for (let i = 0; i < limbs.length; i++) {
@@ -5015,17 +5094,26 @@ export class Creature3D {
     let px = this.x;
     let py = this.y;
     let pz = this.z;
+    let first = 1;
+    let base = 0; // m of body in front of where the way begins
+    if (!this.v) {
+      first = this._neckLie(this._bodyDt || 1 / 60);
+      base = this._path.neck;
+      px = this._path.q[0];
+      py = this._path.q[1];
+      pz = this._path.q[2];
+    }
     let pnx = this.nx;
     let pny = this.ny;
     let pnz = this.nz;
-    let ldx = -this.hx; // direction of the last piece walked (toward the tail)
-    let ldy = -this.hy;
-    let ldz = -this.hz;
+    let ldx = this.v ? -this.hx : -this._path.h[0]; // direction of the last piece walked (toward the tail)
+    let ldy = this.v ? -this.hy : -this._path.h[1];
+    let ldz = this.v ? -this.hz : -this._path.h[2];
     let acc = 0;
     let k = 0;
     const count = this._tCount;
-    for (let i = 1; i < SEG; i++) {
-      const o = this._segOff[i];
+    for (let i = first; i < SEG; i++) {
+      const o = this._segOff[i] - base;
       let placed = false;
       while (k < count) {
         const a = this._ti(k);
@@ -5085,7 +5173,7 @@ export class Creature3D {
       }
       // Where the trail doubles back sharply (lunge recoil) the chord gets short:
       // keep a minimum link so the blocks never telescope into each other.
-      if (i >= 2) {
+      if (this.v && i >= 2) {
         const want = this._segOff[i] - this._segOff[i - 1];
         const ax = sp[i * 3] - sp[i * 3 - 3];
         const ay = sp[i * 3 + 1] - sp[i * 3 - 2];
@@ -5099,21 +5187,29 @@ export class Creature3D {
         }
       }
     }
-    this._lockBody(this._bodyDt || 1 / 60);
-    this._conformBody(this._bodyDt || 1 / 60);
-    this._lockUps(this._bodyDt || 1 / 60);
-    if (T.bodyBendFinal) this._limitBend();
-    if (T.bodyTwist < 3) this._limitTwist();
-    if (!this.v) this._calmBody(this._bodyDt || 1 / 60);
-    // The column arches off the wall mid-length and slowly heaves (breathing masonry).
-    const heave = 1 + 0.18 * Math.sin(this._t * 0.9 + this.seed);
-    for (let i = 1; i < SEG; i++) {
-      const a = this._arch * heave * Math.sin((Math.PI * i) / (SEG - 1)) * (i < 4 ? i / 4 : 1);
-      sp[i * 3] += up[i * 3] * a;
-      sp[i * 3 + 1] += up[i * 3 + 1] * a;
-      sp[i * 3 + 2] += up[i * 3 + 2] * a;
+    const dt = this._bodyDt || 1 / 60;
+    if (this.v) {
+      this._lockBody(dt);
+      this._conformBody(dt);
+      this._lockUps(dt);
+      if (T.bodyBendFinal) this._limitBend();
+      if (T.bodyTwist < 3) this._limitTwist();
+      this._archBody();
+    } else {
+      this._conformBody(dt);
+      this._lockUps(dt);
+      this._archBody();
+      this._overBody(first, dt);
+      this._calmBody(dt);
+      round(sp, 3, SEG);
+      round(sp, 3, SEG);
+      walk(sp, 3, SEG, B.rest);
+      if (T.bodyTwist < 3) this._limitTwist();
     }
-    if (this._bonds.length || this._slack.length || this._bondW > 0.002) this._bondSpine(this._bodyDt || 1 / 60);
+    if (this._bonds.length || this._slack.length || this._bondW > 0.002) {
+      this._bondSpine(dt);
+      if (!this.v) hang(sp, this._bondEnd(), B.rest, 5); // the rope bends its front; it does not tear it apart
+    }
   }
 
   /**
@@ -5199,6 +5295,94 @@ export class Creature3D {
       sp[i * 3] = sp[i * 3 - 3] + nx * l;
       sp[i * 3 + 1] = sp[i * 3 - 2] + ny * l;
       sp[i * 3 + 2] = sp[i * 3 - 1] + nz * l;
+    }
+  }
+
+  /** The column arches off the wall mid-length and slowly heaves (breathing masonry). */
+  _archBody() {
+    const sp = this.body.spine;
+    const up = this.body.up;
+    for (let i = 1; i < SEG; i++) {
+      const a = this._archOf(i) * this._stone[i];
+      sp[i * 3] += up[i * 3] * a;
+      sp[i * 3 + 1] += up[i * 3 + 1] * a;
+      sp[i * 3 + 2] += up[i * 3 + 2] * a;
+    }
+  }
+
+  _archOf(i) {
+    return this._arch * (1 + 0.18 * Math.sin(this._t * 0.9 + this.seed)) * Math.sin((Math.PI * i) / (SEG - 1)) * (i < 4 ? i / 4 : 1);
+  }
+
+  /**
+   * The Mason's head and neck. Over its own back the head rises; the neck hangs from the shoulders to it. Returns the first block that lies on
+   * the way behind the shoulders.
+   */
+  _neckLie(dt) {
+    const B = this.body;
+    const sp = B.spine;
+    const up = B.up;
+    const P = this._path;
+    let need = 0;
+    if (this._bReady) {
+      for (let i = 4; i < SEG; i++) {
+        if (this._segOff[i] < P.neck + 0.6) continue;
+        need = Math.max(need, clearing(this._along(sp[0], sp[1], sp[2], i, this.nx, this.ny, this.nz)));
+      }
+    }
+    this._over[0] += (need * BODY.over - this._over[0]) * (1 - Math.exp(-7 * dt));
+    const l = this._over[0];
+    sp[0] += this.nx * l;
+    sp[1] += this.ny * l;
+    sp[2] += this.nz * l;
+    const N = P.reach(sp[0], sp[1], sp[2], this.hx, this.hy, this.hz);
+    let i = 1;
+    for (; i < SEG - 1 && this._segOff[i] < N; i++) {
+      P.at(this._segOff[i], sp, i * 3);
+      const t = this._segOff[i] / N;
+      for (let q = 0; q < 3; q++) up[i * 3 + q] = up[q] + (P.n[q] - up[q]) * t;
+      const ul = len3(up[i * 3], up[i * 3 + 1], up[i * 3 + 2]) || 1;
+      for (let q = 0; q < 3; q++) up[i * 3 + q] /= ul;
+      this._stone[i] = 0;
+    }
+    for (let j = i; j < SEG; j++) this._stone[j] = U.smoothstep(-0.5, 4.5, this._segOff[j] - N);
+    this._bReady = true;
+    return i;
+  }
+
+  /** How far (m) the point is from block i along the stone; far when they are not on the same side of it. */
+  _along(x, y, z, i, nx, ny, nz) {
+    const sp = this.body.spine;
+    const up = this.body.up;
+    if (up[i * 3] * nx + up[i * 3 + 1] * ny + up[i * 3 + 2] * nz < 0.2) return 99;
+    const dx = sp[i * 3] - x;
+    const dy = sp[i * 3 + 1] - y;
+    const dz = sp[i * 3 + 2] - z;
+    const h = dx * nx + dy * ny + dz * nz;
+    if (h > 4 || h < -4) return 99;
+    return Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - h * h));
+  }
+
+  /** Where the way crosses itself the part nearer the head goes over the other. */
+  _overBody(first, dt) {
+    const sp = this.body.spine;
+    const up = this.body.up;
+    const k = 1 - Math.exp(-12 * dt);
+    for (let i = 1; i < first; i++) this._over[i] = 0;
+    for (let i = first; i < SEG; i++) {
+      let need = 0;
+      for (let j = i + 5; j < SEG; j++) {
+        const d = this._along(sp[i * 3], sp[i * 3 + 1], sp[i * 3 + 2], j, up[i * 3], up[i * 3 + 1], up[i * 3 + 2]);
+        if (d < BODY.overFar) need = Math.max(need, clearing(d + 0.4) * 1.7 * this.body.scale[i]);
+      }
+      this._over[i] = Math.min(this._over[i] + (need - this._over[i]) * k, 2 * this._stone[i]);
+    }
+    for (let i = first; i < SEG; i++) {
+      const l = this._over[i];
+      if (l < 1e-4) continue;
+      sp[i * 3] += up[i * 3] * l;
+      sp[i * 3 + 1] += up[i * 3 + 1] * l;
+      sp[i * 3 + 2] += up[i * 3 + 2] * l;
     }
   }
 
@@ -5447,14 +5631,14 @@ export class Creature3D {
         want = this._hug * B.scale[i];
         let err = want - dS;
         // far from the wall (past an edge, across a void) do not drag the block back: only what the trail got wrong is fixed
-        err = U.clamp(err, -T.bodyMaxFix, T.bodyMaxFix);
+        err = U.clamp(err, -T.bodyMaxFix, T.bodyMaxFix) * (err > 0 ? 1 : this._stone[i]); // (the neck may stand off the stone, not go into it)
         lift[i * 3] += (s.nx * err - lift[i * 3]) * ke;
         lift[i * 3 + 1] += (s.ny * err - lift[i * 3 + 1]) * ke;
         lift[i * 3 + 2] += (s.nz * err - lift[i * 3 + 2]) * ke;
         x += lift[i * 3];
         y += lift[i * 3 + 1];
         z += lift[i * 3 + 2];
-        const w = 1 - U.smoothstep(want + 1.2, want + 3.5, dS); // near the wall: its normal; far from it: the trail's
+        const w = (1 - U.smoothstep(want + 1.2, want + 3.5, dS)) * this._stone[i]; // near the wall: its normal; far from it: the trail's
         up[i * 3] += (s.nx - up[i * 3]) * ku * w;
         up[i * 3 + 1] += (s.ny - up[i * 3 + 1]) * ku * w;
         up[i * 3 + 2] += (s.nz - up[i * 3 + 2]) * ku * w;

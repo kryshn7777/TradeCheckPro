@@ -20,6 +20,7 @@
  *   .stats                    { instances, triangles }
  */
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { GSTATE, WEAPONS } from '../sim/weapons3d.js';
 import { ITEM } from '../sim/inventory3d.js';
 import { patchMaterial } from './materials.js';
@@ -171,6 +172,7 @@ export class WeaponView {
     g.setAttribute('aState', this._aState);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.5, emissive: 0x000000 });
     mat.name = 'weapons';
+    markMaterial(mat);
     patchMaterial(mat, { lit: true, grade: true, wetK: 0.3 });
     const base = mat.onBeforeCompile;
     const baseKey = String(mat.customProgramCacheKey());

@@ -186,6 +186,7 @@ export class PlanarReflection {
   _tier() {
     const t = PLANAR_TIERS[this.r3d.lighting.tier];
     if (!t || !(this.gain > 0)) return null;
+    if (this.r3d.ink && this.r3d.ink.on) return null; // a second look at the whole place, more than half of the frame, for black holes in the drawing: its water is blue, with the probe's glints (docs INK_STYLE.md)
     const g = this.r3d.governor;
     return g && g.level > t.maxGov ? null : t;
   }

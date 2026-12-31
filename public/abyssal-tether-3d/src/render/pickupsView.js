@@ -31,6 +31,7 @@
  */
 
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { ITEM } from '../sim/inventory3d.js';
 import { knockerTemplate } from './knockerView.js';
 import { REL, attachRelief } from './reliefMaps.js';
@@ -250,6 +251,7 @@ export class PickupsView {
     this._win = new IndexWindow(geo, MAX_ITEMS * maxI, Uint16Array);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
     mat.name = 'pickupProps';
+    markMaterial(mat);
     const uni = this._uniforms;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = uni.uTime;
@@ -298,7 +300,11 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
       fragmentShader: GLOW_FRAG,
       uniforms: { uTime: uni.uTime, uFar: uni.uFar },
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.CustomBlending, // additive, but the picture's alpha stays as it is: there the thing inside says that it wants its gold edge
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       depthWrite: false,
       depthTest: true,
       fog: false,

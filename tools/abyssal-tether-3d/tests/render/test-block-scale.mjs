@@ -95,7 +95,7 @@ const bs = 0.93 / P0; // bodyScale / P0 (masonRigView DEFAULTS.bodyScale)
   const worst = (a) => a.reduce((m, v) => (v > m ? v : m), 0);
   ok(restS.length > 40, `enough block series measured (${restS.length})`);
   ok(worst(restS) < 1e-6, `a block's size does not move over a hunt (worst relative spread ${(worst(restS) * 100).toFixed(4)} %)`);
-  ok(mean(liveS) > 0.03 && worst(liveS) > 0.06, `the old rule (live chord) moved them: mean spread ${(mean(liveS) * 100).toFixed(1)} %, worst ${(worst(liveS) * 100).toFixed(1)} %`);
+  ok(mean(liveS) < 0.01 && worst(liveS) < 0.05, `the links themselves keep their length (bodySolver.js: the body is walked along its way link by link): mean spread ${(mean(liveS) * 100).toFixed(1)} %, worst ${(worst(liveS) * 100).toFixed(1)} %`);
   ok(Math.abs(tail[0] / tail[1] - 1) < 0.12, 'the blocks are the same size on average as before (no jump in how big the Mason looks)');
 }
 

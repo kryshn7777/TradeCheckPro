@@ -20,6 +20,7 @@
  *   .stats                    { instances, triangles, arc }
  */
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { KNOCKER, KSTATE } from '../sim/knocker3d.js';
 import { patchMaterial } from './materials.js';
 import { REL, attachRelief } from './reliefMaps.js';
@@ -127,6 +128,7 @@ export class KnockerView {
     g.setAttribute('aState', this._aState);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: 0x000000 });
     mat.name = 'knocker';
+    markMaterial(mat);
     patchMaterial(mat, { lit: true, grade: true, wetK: 0.3 }); // the shared look (rim, wetness, the grade) as a client
     const base = mat.onBeforeCompile;
     const baseKey = String(mat.customProgramCacheKey());

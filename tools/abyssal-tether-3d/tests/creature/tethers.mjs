@@ -102,7 +102,10 @@ for (const [sec, seed, key, deep] of [
     w.c.deep = deep;
     if (w.c.inPlay && i > 600 && w.c.distance < 24 && !w.T.aiming && w.T.count < 1 && w.T.refusal() === '') {
       const sp = w.c.body.spine;
+      const n = w.ev.length;
       if (w.T.press(w.at(sp[0], sp[1], sp[2])) === '') w.T.release(w.wall(i));
+      // (something stood between the gun and it: that rope is of no use here)
+      if (w.T.count && !w.ev.slice(n).some((e) => e.type === 'tether:tie' && e.p.mason)) w.T.cut();
     }
     const was = w.c.bound;
     w.step();

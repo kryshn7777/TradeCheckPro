@@ -15,6 +15,7 @@
  *   .stats                    { cans, flame }
  */
 import * as THREE from 'three';
+import { markMaterial } from './inkShade.js';
 import { REL, attachRelief } from './reliefMaps.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -97,6 +98,7 @@ export class JetpackView {
     // cans
     this.canMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45, emissive: new THREE.Color(0.05, 0.16, 0.2) });
     attachRelief(this.canMat, { attr: true });
+    markMaterial(this.canMat);
     this.cans = new THREE.InstancedMesh(canGeometry(), this.canMat, MAX_CANS);
     this.cans.name = 'jetCans';
     this.cans.frustumCulled = false;

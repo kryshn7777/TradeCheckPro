@@ -32,6 +32,7 @@ import { skinUnit } from './reliefMaps.js';
 import { bakeThin } from './subsurface.js';
 import { makeMasonUniforms, patchMasonBody, patchMasonEye, patchMasonMaterial } from './mason/masonMaterial.js';
 import { makeSkitterUniforms, patchSkitterMaterial } from './mason/skitterMaterial.js';
+import { settle, settleFrames } from '../sim/bodySolver.js';
 import { blockScales, clamp, computeFrames, mul3, quat3, sectionHeadScale } from './mason/masonPose.js';
 
 const DEFAULTS = {
@@ -44,7 +45,6 @@ const DEFAULTS = {
   size: 1,
   clipRate: 1, // mixer speed (the skitterling twitches 1.5x faster)
   twitch: 0, // procedural quiver amplitude (fraction of the link length)
-  farDistance: 40, // beyond this the pose is refreshed every 2nd frame (CPU LOD; the haze has hidden all but the glow well before 40 m)
   // Beyond the fog's far distance + this margin (m, nearest spine point) only the emissive mesh is drawn: the stone and the crown have
   // no emissive, so there they shade to the pure fog colour and cannot be seen; the glow (uGlowPierce) still shows through the haze.
   // Never during a sighting (the fog cap shows the silhouette on purpose). 0 = off (the skitterlings: their veins glow on every mesh).
@@ -54,6 +54,35 @@ const DEFAULTS = {
 const SEG = 20;
 const CLIP_LISTS = [BASE_CLIPS, ADDITIVE_CLIPS];
 const LIFT_FALLOFF = [1, 0.6, 0.3, 0.12];
+const NECK_MAX = 1.3; // rad: how far the face may look off the line of the neck (past it the skull is in its own shoulder)
+const _off = new Float64Array(3);
+/** The direction (d) brought within `lim` rad of the neck's (block 1 -> the head), its length kept. */
+function offNeck(F, dx, dy, dz, lim) {
+  const nx = F[0] - F[12];
+  const ny = F[1] - F[13];
+  const nz = F[2] - F[14];
+  const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+  const cs = (dx * nx + dy * ny + dz * nz) / (nl * dl);
+  _off[0] = dx;
+  _off[1] = dy;
+  _off[2] = dz;
+  if (cs >= Math.cos(lim)) return _off;
+  const ax = dx / dl - (nx / nl) * cs;
+  const ay = dy / dl - (ny / nl) * cs;
+  const az = dz / dl - (nz / nl) * cs;
+  const al = Math.sqrt(ax * ax + ay * ay + az * az);
+  if (al < 1e-3) return _off;
+  // straight behind it there is no side to look to: the neck comes back to the front (from 135 degrees on)
+  const ang = Math.acos(cs < -1 ? -1 : cs);
+  const k = lim * (1 - clamp((ang - 2.35) / 0.7, 0, 1));
+  const c = (Math.cos(k) / nl) * dl;
+  const s = (Math.sin(k) / al) * dl;
+  _off[0] = nx * c + ax * s;
+  _off[1] = ny * c + ay * s;
+  _off[2] = nz * c + az * s;
+  return _off;
+}
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _m4aim = new THREE.Matrix4();
@@ -139,8 +168,6 @@ export class MasonRigView {
     this._speed = 0;
     this._wasVisible = false;
     this._hug = 3.2 * this.opts.size;
-    this._farAcc = 0;
-    this._farTick = 0;
     this._focus = { yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, gain: 0 };
     this._gaze = new THREE.Vector3();
     this.dread = null; // mason/masonDread.js, from masonAttackGlue.js
@@ -419,14 +446,8 @@ export class MasonRigView {
       this._setLod(lodWant, true);
     } else this._setLod(lodWant);
     const lodFar = this._lod === 1;
-    if (o.farDistance && camD > o.farDistance) {
-      // far skitterlings: the whole pose is refreshed every 2nd frame (the stale pose is drawn in between)
-      this._farAcc += dt;
-      this._farTick ^= 1;
-      if (this._farTick) return;
-      dt = this._farAcc;
-      this._farAcc = 0;
-    } else this._farAcc = 0;
+    // (It is posed on every frame at every distance. Past 40 m it used to be every second one, hidden by the haze of the time: a thing that crawls at
+    // 5-14 m/s then stands still and jumps, and it is seen from much further now. The cost is the one a near Mason has anyway.)
 
     // ---- teleports / respawns: forget footholds and springs ----
     const hx0 = sp[0];
@@ -496,6 +517,12 @@ export class MasonRigView {
       F[i * 12] += F[i * 12 + 6] * k;
       F[i * 12 + 1] += F[i * 12 + 7] * k;
       F[i * 12 + 2] += F[i * 12 + 8] * k;
+    }
+    // Each of the layers above moves the blocks for its own reasons. The last word (sim/bodySolver.js): links keep their length, joints bend
+    // like joints, the back stays out of the head's room, no block is rolled away from its neighbour.
+    if (!o.variant && B.rest) {
+      settle(F, SEG, B.rest);
+      settleFrames(F, SEG);
     }
     // per-bone uniform scale from the link lengths (the taper lives in the sim). It follows the REST length of the two links at the block
     // (B.rest, from the sim's taper), not the live chord: the chords change by ~0.5 m/s per link while it crawls (corners, the wall fit), and
@@ -737,9 +764,16 @@ export class MasonRigView {
     const attacking = this.graph.snapshot.phase !== null || !!(this.snake && this.snake.active && this.snake.coil > 0.05); // the coil aims the head itself
     if (D) foc = this._gaze.set(D.lookX, D.lookY, D.lookZ);
     if (foc && (D || !attacking)) {
-      const dx = foc.x - F[0];
-      const dy = foc.y - F[1];
-      const dz = foc.z - F[2];
+      let dx = foc.x - F[0];
+      let dy = foc.y - F[1];
+      let dz = foc.z - F[2];
+      if (!this.opts.variant) {
+        // the head turns on a neck: never further off it than NECK_MAX, whatever the head's own frame already does
+        const t = offNeck(F, dx, dy, dz, NECK_MAX);
+        dx = t[0];
+        dy = t[1];
+        dz = t[2];
+      }
       const lr = dx * F[9] + dy * F[10] + dz * F[11];
       const lu = dx * F[6] + dy * F[7] + dz * F[8];
       const lf = dx * F[3] + dy * F[4] + dz * F[5];

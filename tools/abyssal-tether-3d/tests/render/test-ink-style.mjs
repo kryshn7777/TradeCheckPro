@@ -74,10 +74,35 @@ const ok = (c, m) => {
   S.installInk(THREE); // (a second call changes nothing)
   const pars = THREE.ShaderChunk.tonemapping_pars_fragment;
   ok(pars.split('uniform vec4 uInkVR').length === 2 && /#ifdef STANDARD\s*uniform vec4 uInkVR/.test(pars), 'installed once, for standard materials only');
-  ok(/if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(THREE.ShaderChunk.tonemapping_fragment) && /else\s*#endif\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);/.test(THREE.ShaderChunk.tonemapping_fragment), 'off = the plain tone mapping');
+const tone = THREE.ShaderChunk.tonemapping_fragment;
+  ok(/if \( uInkVR\[ 0 \]\.x > 0\.0 \) \{/.test(tone) && /\} else gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);\s*\}\s*#else\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);\s*#endif/.test(tone), 'off = the plain tone mapping');
+  ok((tone.match(/\{/g) || []).length === (tone.match(/\}/g) || []).length && (tone.match(/#if/g) || []).length === (tone.match(/#endif/g) || []).length, 'the step is whole in every variant');
+  // the Mason (and its blood) draws itself: no print, no hatching, no lines over its face; on the flat page its alpha says so
+  ok(/#ifdef AT_DREAD\s*if \( uInkVR\[ 0 \]\.x \+ uInkVR\[ 0 \]\.w > 0\.0 \)/.test(tone) && /uInkVR\[ 0 \]\.w > 0\.0 \? 0\.0 : gl_FragColor\.a/.test(tone) && !/AT_DREAD[\s\S]*?atPress/.test(tone.slice(0, tone.indexOf('#endif'))), 'AT_DREAD: its own drawing, marked in the alpha');
+  ok(/AT_DREAD/.test(read('render/mason/masonMaterial.js')) && /AT_DREAD/.test(read('render/oozeView.js')) && /bloodBlend\(\)/.test(read('render/oozeView.js')) && /blendSrcAlpha: THREE\.ZeroFactor/.test(read('render/bloodPoolView.js')), 'the Mason, its blood, its pools carry the mark');
   const u = THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms);
   ok(u.uInkVR.value === S.INK_VR && THREE.ShaderLib.physical.uniforms.uInkVR.value === S.INK_VR, 'every material reads the one shared array');
   ok(/#ifdef TONE_MAPPING\s*if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(read('render/materials.js')), 'the box edges are inked only where the uniform exists (not in the mirror)');
+}
+
+// what stands behind the openings: over the fog, in three rings; the shapes in front of it darker than all of them
+{
+  const lib = THREE.ShaderLib.basic;
+  const shader = () => ({ uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader });
+  const sky = new THREE.MeshBasicMaterial();
+  S.patchVoid(sky);
+  const a = shader();
+  sky.onBeforeCompile(a);
+  ok(a.uniforms.uInkVR.value === S.INK_VR && a.fragmentShader.split('atR = atRing(').length === 4 && a.fragmentShader.indexOf('#include <fog_fragment>') < a.fragmentShader.lastIndexOf('atRing('), 'three rings of arches, drawn after the fog');
+  ok(/vAtDir = position/.test(a.vertexShader) && /uInkVR\[ 3 \]\.a > 0\.0/.test(a.fragmentShader), 'only where the place has a haze of its own');
+  const far = new THREE.MeshBasicMaterial();
+  let ran = 0;
+  far.onBeforeCompile = () => ran++;
+  far.customProgramCacheKey = () => 'k';
+  S.patchFar(far);
+  const b = shader();
+  far.onBeforeCompile(b);
+  ok(ran === 1 && far.customProgramCacheKey() === 'k-far' && /\}\s*\}\s*$/.test(b.fragmentShader) && /\? 0\.0 : gl_FragColor\.a/.test(b.fragmentShader), 'the great shapes keep their own patch and draw themselves');
 }
 
 // one frame on a recording renderer
@@ -144,6 +169,25 @@ const ok = (c, m) => {
   ink.dispose();
 }
 
+// what the drawing cannot show is not paid for (docs INK_STYLE.md, "What it costs")
+{
+  const PL = await import(new URL('src/render/planarReflection.js', PUB).href);
+  const r3d = { lighting: { tier: 'high' }, governor: { level: 0 }, ink: { on: false } };
+  const m = new PL.PlanarReflection(r3d, 1);
+  ok(m._tier() === PL.PLANAR_TIERS.high, 'realistic: the wet floor has its mirror');
+  r3d.ink.on = true;
+  ok(m._tier() === null, 'drawn: no second look at the whole place for a floor that is laid flat');
+  const r3 = read('render/renderer3d.js');
+  const cut = /if \(this\.ink\.on\) \{([\s\S]*?)\n {4}\}/.exec(r3.slice(r3.indexOf('LOOK.uPudK.value.x = ')));
+  ok(cut && /uParallaxS\.value\.x = 0/.test(cut[1]) && /uDetailK\.value\.x = LOOK\.uDetailK\.value\.w = 0/.test(cut[1]) && /uBevelK\.value\.x = 0/.test(cut[1]) && /uNzK\.value\.w = 0/.test(cut[1]), 'nothing finer than the brush');
+  ok(!/uEnvK|uFilmK|uParallaxK/.test(cut[1]), 'what does show stays: reflections on metal, the grade, the depth of the joints');
+  ok(/this\.sky\.renderOrder = 10;/.test(r3) && !/m\.sky = new THREE\.MeshBasicMaterial\(\{[^}]*depthTest: false/.test(read('render/materials.js')), 'the sky is drawn last, where it shows');
+  const lib = read('render/materials.js');
+  ok(/s === sets\.macro \? 1 : this\.maxAniso/.test(lib) && /atPw > 0\.0 \? texture2D\( uMacroMap/.test(lib), 'the clouds of noise are read plainly, and not for puddles in a dry place');
+  const paint = read('render/inkStyle.js');
+  ok((paint.match(/= (?:i < BRUSH - 1 \? )?dab\(/g) || []).length === 4 && /if \( low < 0\.6 \) rim = /.test(paint), 'three reads a wedge (neighbours share one); the edge of the Mason only where the brush touched it');
+}
+
 // the drawn masonry and the colours of the places
 {
   const A = await import(new URL('src/data/areas.js', PUB).href);
@@ -160,8 +204,8 @@ const ok = (c, m) => {
   const drawn = R.areaPatch('solid').finish('#include <map_fragment>');
   ok(/#ifdef AT_PEN_STONE/.test(drawn) && !/AT_PEN_STONE/.test(R.areaPatch('dress').finish('#include <map_fragment>')), 'walls and floors, not carved stone');
   ok(/#if defined\( TONE_MAPPING \) && defined\( STANDARD \)\s*#define AT_PEN_STONE/.test(R.areaPatch('solid').decl), 'not in the mirror and the probes');
-  ok(/gl_FragColor\.a = 1\.0 - atPenStone/.test(THREE.ShaderChunk.tonemapping_fragment) && /1\.0 - texture2D\( tScene, vUv \)\.a/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha');
-  const out = new Float32Array(20);
+  ok(new RegExp(`gl_FragColor\\.a = 1\\.0 - ${S.INK.pen.toFixed(3).replace('.', '\\.')} \\* atPenStone`).test(THREE.ShaderChunk.tonemapping_fragment) && S.INK.pen < 0.7 && /\( 1\.0 - qa \) \/ \$\{INK\.pen/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha (never as deep as the mark of the Mason)');
+  const out = new Float32Array(24);
   const pal = A.INK_PALETTES[1];
   const lum = (i) => out[i] * 0.2126 + out[i + 1] * 0.7152 + out[i + 2] * 0.0722;
   for (const p of pal) {
@@ -178,7 +222,40 @@ const ok = (c, m) => {
   S.setPalette(pal[0], pal[1], 0.5, 0, out);
   ok(mid > 0.5 && out[7] === 0 && out[11] === 0 && out[15] === 0 && out[16] === 0, 'none of it through the night vision goggles');
   S.setPalette(null, null, 0, 1, out);
-  ok(out[7] === 0 && out[15] === 0, 'a place without a palette is left alone');
+  ok(out[7] === 0 && out[15] === 0 && out[23] === 0, 'a place without a palette is left alone');
+
+  // never grey, never a hole (INK_STYLE.md, "Not grey, not black")
+  const sat = (i) => 1 - Math.min(out[i], out[i + 1], out[i + 2]) / Math.max(out[i], out[i + 1], out[i + 2]);
+  const hueOf = (i) => (Math.atan2(Math.sqrt(3) * (out[i + 1] - out[i + 2]), 2 * out[i] - out[i + 1] - out[i + 2]) * 180) / Math.PI;
+  let palest = 1;
+  let grass = 0;
+  for (let a = 0; a < pal.length; a++) {
+    for (let w = 0; w <= 1; w += 0.05) {
+      S.setPalette(pal[a], pal[Math.min(a + 1, pal.length - 1)], w, 1, out);
+      palest = Math.min(palest, sat(20));
+      if (a >= 3 && hueOf(20) > 80 && hueOf(20) < 150) grass++;
+      if (Math.abs(lum(20) - 1) > 1e-5) ok(false, 'the middle colour moves hue, not lightness');
+    }
+  }
+  ok(palest > 0.45, 'the colour between light and shadow is a colour everywhere, borders of two areas too (teal + rust in equal parts was grey): ' + palest.toFixed(2));
+  ok(grass === 0, 'and from teal to rust it goes through violet, not through a meadow');
+  const press = S.INK_GLSL;
+  ok(/uInkVR\[ 5 \]\.a \* mine/.test(press) && /float mine = smoothstep\( 0\.75, 1\.50, d \)/.test(press), 'your own hands keep their colours');
+  ok(S.INK.deep > 0.08 && S.INK.deep < 0.2 && S.INK.deepFar[2] < 0.5, 'near you the dark is a dark colour, far away it stays dark');
+  ok(S.INK.calm[2] > S.INK.keep && S.INK.calm[2] < 1, 'far stone is calmer, but still in steps');
+}
+
+// things to take or to use have a gold edge
+{
+  const u = { a: S.INK.mark, pen: 1 - S.INK.pen };
+  ok(u.a < u.pen - 0.05 && 1 - u.a < 0.72 && u.a >= 0.3, 'its number in the alpha is neither the Mason nor a joint nor the edge of the Mason');
+  const m = S.markMaterial(new THREE.MeshStandardMaterial());
+  ok(m.defines.AT_MARK === '' && m.defines.STANDARD === '', 'a marked material stays the material it was');
+  for (const f of ['pickupsView', 'knockerView', 'weaponView', 'droppedProps', 'jetpackView', 'climbView']) if (!/markMaterial\(/.test(read(`render/${f}.js`))) ok(false, f + ' is not marked');
+  const pk = read('render/pickupsView.js');
+  ok(/blendSrcAlpha: THREE\.ZeroFactor,\s*blendDstAlpha: THREE\.OneFactor/.test(pk), 'the glow round the loot leaves that number alone');
+  const ov = read('render/objectivesView.js');
+  ok(/!this\._objectives\.fixtureDone\(fs\.fi\)\) mark\.array\.fill\(-1, from, n\)/.test(ov) && /iLm < - 0\.5 \? - 2\.0 : - 1\.0/.test(read('render/materials.js')), 'bells, weights and gates are gold until they are done');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

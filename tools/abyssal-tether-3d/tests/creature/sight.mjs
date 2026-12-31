@@ -517,7 +517,7 @@ function frontDist(c, p) {
   const lastEnd = r.w.ev.filter((e) => e.type === 'creature:decoy:end').pop();
   ok(tEnd > 0 && tEnd <= 4.5 + 2 * DT && lastEnd && (lastEnd.p.reason === 'timeout' || lastEnd.p.reason === 'inspected'), `... and it ends within 4.5 s ('${lastEnd && lastEnd.p.reason}' at ${f2(tEnd)} s)`);
   // timeout and the wise window expiring
-  const w5 = mk('normal', 5);
+  const w5 = mk('normal', 7); // (a seed whose Mason is 16 m off when it hears the knock: nearer than decoyOverride it would drop it)
   w5.step(60 * 6);
   w5.c.distract(KNOCK.x, KNOCK.y, KNOCK.z, { duration: 2 });
   w5.step(60 * 3, (x) => {

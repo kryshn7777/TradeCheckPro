@@ -20,7 +20,7 @@ export const DREAD = Object.freeze({
   tiltAbove: 1.25,
   tiltStep: 0.15, // rad a crack
   hump: 0.24, // m (x size): the swelling that runs up the body
-  swell: 0.1, // ... and how much thicker the section gets
+  swell: 0.05, // ... and how much thicker the section gets
   crouch: 0.2, // m (x size): the braced body goes down on its legs
   roll: 0.44, // rad a section turns toward you
   lean: 0.22, // m (x size)

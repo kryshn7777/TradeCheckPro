@@ -77,7 +77,9 @@ ok('every shader anchor is found (a renamed three.js chunk would silently drop t
     const eye = /Emissive/i.test(mat.name);
     assert.ok(sh.vertexShader.includes('vMasonMask = _mask;'), mat.name + ' mask');
     assert.ok(sh.fragmentShader.includes('uNear.x'), mat.name + ' near dissolve');
-    assert.ok(sh.fragmentShader.includes('uFogCap )'), mat.name + ' fog cap');
+    assert.ok(/min\( mFog, (uFogCap|mCap)/.test(sh.fragmentShader), mat.name + ' fog cap');
+    assert.ok(/^atDread\(/.test(mat.defines.AT_DREAD) || eye, mat.name + ' has its own drawing in the stylized look (inkShade.js)');
+    assert.ok(mat.defines.AT_DREAD, mat.name + ' AT_DREAD');
     if (eye) assert.ok(sh.fragmentShader.includes('float ePup') && sh.fragmentShader.includes('totalEmissiveRadiance = eRed') && sh.vertexShader.includes('vEyeUv ='), 'the iris and its glow');
     else {
       assert.ok(sh.fragmentShader.includes('uAmb * mAo'), 'ambient');
@@ -289,6 +291,27 @@ ok('no frame pops at a bad frame rate (30 fps, then one 0.1 s hitch), reduced ef
   const s = { x: 0, v: 0 };
   for (let i = 0; i < 100; i++) spring(s, 1, 40, 0.3, 0.1);
   assert.ok(Math.abs(s.x - 1) < 0.01, 'the spring is stable at 10 fps');
+});
+
+ok('far away it moves on every frame, like near by (past 40 m it was posed on every second one and looked like half the frame rate)', () => {
+  const v = view;
+  const cam = new THREE.PerspectiveCamera();
+  const P = v.debug.place({ distance: 12, height: 2 });
+  v.debug.set({ speed: 6 });
+  const e = v.spine[3].matrixWorld.elements;
+  for (const far of [10, 60, 95]) {
+    cam.position.set(P.x, P.y + 1, P.z + far);
+    cam.updateMatrixWorld(true);
+    for (let i = 0; i < 8; i++) v.update(null, 1 / 60, cam);
+    const last = [0, 0, 0];
+    let still = 0;
+    for (let i = 0; i < 31; i++) {
+      v.update(null, 1 / 60, cam);
+      if (i && Math.hypot(e[12] - last[0], e[13] - last[1], e[14] - last[2]) < 1e-5) still++;
+      for (let k = 0; k < 3; k++) last[k] = e[12 + k];
+    }
+    assert.equal(still, 0, still + ' frozen frames of 30 at ' + far + ' m');
+  }
 });
 
 view.dispose();

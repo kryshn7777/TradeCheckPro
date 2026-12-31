@@ -6410,7 +6410,7 @@ export class LevelView {
       const n = 2 + Math.floor(rng() * 3);
       for (let i = 0; i < n; i++) {
         const ang = rng() * Math.PI * 2;
-        const dist = R0 + 20 + rng() * 120;
+        const dist = R0 + 55 + rng() * 115; // (nearer than that one of them alone fills a window and hides the rings behind it)
         const x = cx + Math.cos(ang) * dist;
         const z = cz + Math.sin(ang) * dist;
         const kind = rng();

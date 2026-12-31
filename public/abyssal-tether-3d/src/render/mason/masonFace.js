@@ -136,7 +136,11 @@ export class Eyes {
       map: this.haloMap,
       color: new THREE.Color(1, 0.004, 0.002),
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.CustomBlending, // additive, and the picture's alpha is left alone (the stylized look keeps a note there, inkShade.js)
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       depthWrite: false,
       fog: false,
       toneMapped: false, // the tone mapper washes a bright red toward pink / orange: the eyes are drawn straight

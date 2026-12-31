@@ -6,7 +6,6 @@
  * `?ooze=off` leaves it out.
  */
 import { MasonOoze, OOZE } from './sim/masonOoze.js';
-import { OozeView } from './render/oozeView.js';
 import { registerOozeSfx } from './audio/oozeSfx.js';
 
 export class OozeGlue {
@@ -15,6 +14,8 @@ export class OozeGlue {
     this.off = typeof location !== 'undefined' && /[?&]ooze=off/.test(location.search || '');
     this.sim = new MasonOoze(game.bus);
     this.view = null;
+    this._View = null; // render/oozeView.js, fetched once a run has begun (the first picture does not wait for it)
+    this._asked = false;
     this._sfx = false;
     this._mouth = new Float32Array(OOZE.strands * 3);
     this._ctx = { on: false, mouth: this._mouth, out: [0, 0, 1], open: 0, deep: 0, mode: '', level: null, player: null };
@@ -45,6 +46,10 @@ export class OozeGlue {
     const K = this._ctx;
     const run = g.state === 'playing' || g.state === 'dead';
     if (!run) return;
+    if (!this._asked) {
+      this._asked = true;
+      import('./render/oozeView.js').then((m) => (this._View = m.OozeView), () => (this._asked = false));
+    }
     const seen = c && !c.isNull && !c.v && c.active && (c.inPlay || c.sighting) && v && typeof v.mouthPoints === 'function' && c.distance < OOZE.range;
     K.on = !!seen && v.mouthPoints(this._mouth, K.out);
     K.level = g.level;
@@ -55,8 +60,8 @@ export class OozeGlue {
       K.deep = c.deep || 0;
       K.open = v.maw ? v.maw.gape : 0;
       K.mode = this._hurt > 0 ? 'hurt' : c.attack && c.attack.sp === 'strike' ? 'strike' : m === 'above' || m === 'face' || m === 'climb' ? 'above' : '';
-      if (!this.view) {
-        this.view = new OozeView(g.renderer.scene, this.sim);
+      if (!this.view && this._View) {
+        this.view = new this._View(g.renderer.scene, this.sim);
         this.view.load();
       }
     }

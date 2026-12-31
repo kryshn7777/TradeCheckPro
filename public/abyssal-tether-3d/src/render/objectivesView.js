@@ -673,10 +673,14 @@ export class SealView {
 
   /** Writes the bell / counterweight boxes after the bars; returns the new instance count. */
   _packFixtures(mesh, n) {
+    const mark = mesh.geometry.attributes.iLm; // -1: a gold edge round what still waits for you (inkShade.js markMaterial)
+    mark.array.fill(0);
+    mark.needsUpdate = true;
     for (let j = 0; j < this.fixtures.length; j++) {
       if (!(this._fxMask & (1 << j))) continue;
       const f = this.fixtures[j];
       const fs = this._fxState[j];
+      const from = n;
       if (f.kind === 'bell') {
         const O = this._objectives;
         const hx = O && O.fxHitX ? O.fxHitX[fs.fi] : 1;
@@ -730,6 +734,7 @@ export class SealView {
           }
         }
       }
+      if (this._objectives && !this._objectives.fixtureDone(fs.fi)) mark.array.fill(-1, from, n);
     }
     return n;
   }
