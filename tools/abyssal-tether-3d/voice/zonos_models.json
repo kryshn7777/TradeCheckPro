@@ -1,0 +1,25 @@
+{
+ "about": "The files voice/performer.py --fetch downloads from huggingface.co/Zyphra/ZONOS3-Mini (Apache-2.0) into servers/ggml/, each checked against its SHA-256.",
+ "files": {
+  "gguf/backbone-ptq-edit.gguf": {"from": "gguf/backbone-ptq-edit.gguf", "sha256": "7e23d261e2cef3cbbbaa33f43fbe683acb393a157ac672f2de04858aef21011f"},
+  "gguf/zac.gguf": {"from": "gguf/zac.gguf", "sha256": "9dc8e29cb681dae320bd77329c0f7a39806ad5de6c231ad111adab1a1f6774d8"},
+  "gguf/zac-keep2.gguf": {"from": "gguf/zac-keep2.gguf", "sha256": "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"},
+  "gguf/spk-encoder.gguf": {"from": "gguf/spk-encoder.gguf", "sha256": "9539f340b70be246005403b9c254732e180e85e0b3c57fb1973f0d6bc6c59bdc"},
+  "gguf/steer.gguf": {"from": "gguf/steer.gguf", "sha256": "6e8e3f86e89a09801ce083b9286f43263ec696acfaff72e25aca537aa9efa90c"},
+  "gguf/voices/English/Savannah_en-American_F_1.codes.npy": {"from": "gguf/voices/English/Savannah_en-American_F_1.codes.npy", "sha256": "f6e450fea8fa521c6be32b64fc61f48d6f9fd8301fe5759abd2315ce6ac946fb"},
+  "gguf/voices/English/Savannah_en-American_F_1.embedding.npy": {"from": "gguf/voices/English/Savannah_en-American_F_1.embedding.npy", "sha256": "dd81587e66f96fb62da47ef13d5d867de464ca386a83f01b4403cdd19629ca6c"},
+  "gguf/voices/English/Savannah_en-American_F_1.mp3": {"from": "gguf/voices/English/Savannah_en-American_F_1.mp3", "sha256": "f8d5eaf8f6c18a0a3b452652da62d821f819d4e95f6347aa29986a503e219d14"},
+  "gguf/voices/English/Jett_en-energetic_M_1.codes.npy": {"from": "gguf/voices/English/Jett_en-energetic_M_1.codes.npy", "sha256": "8f32e946509673ae422c37cc9b79957cb569f212360745f9110d343f6f1f9f2c"},
+  "gguf/voices/English/Jett_en-energetic_M_1.embedding.npy": {"from": "gguf/voices/English/Jett_en-energetic_M_1.embedding.npy", "sha256": "624b749d220dac7fdcda479b1964cb8f7de58c838c1357f2f0161dac06e34f48"},
+  "gguf/voices/English/Jett_en-energetic_M_1.wav": {"from": "gguf/voices/English/Jett_en-energetic_M_1.wav", "sha256": "107c8350f191d47401da6844158528d0f493cbf46be4dee6bb81dd71bc052619"},
+  "gguf/voices/English/Imogen_en-British_F_1.codes.npy": {"from": "gguf/voices/English/Imogen_en-British_F_1.codes.npy", "sha256": "c906f6c405c9078607fe9c54cf1b71ef0e112839490499e34bf8791ed1ad7e86"},
+  "gguf/voices/English/Imogen_en-British_F_1.embedding.npy": {"from": "gguf/voices/English/Imogen_en-British_F_1.embedding.npy", "sha256": "683424b91faeade48c8a92e05e1c3679366abbba443ef62eccba8dc40de48e9e"},
+  "gguf/voices/English/Imogen_en-British_F_1.wav": {"from": "gguf/voices/English/Imogen_en-British_F_1.wav", "sha256": "dde4691a6ccd95f4928fbbc4e2d49089824b264575bc0bf0ac4986dd2f8082c5"},
+  "gguf/voices/English/Rupert_en-British_M_1.codes.npy": {"from": "gguf/voices/English/Rupert_en-British_M_1.codes.npy", "sha256": "abf42171c7402fea5888ec350a50b64fd78777e44d7caf665c04e4e2b629fc79"},
+  "gguf/voices/English/Rupert_en-British_M_1.embedding.npy": {"from": "gguf/voices/English/Rupert_en-British_M_1.embedding.npy", "sha256": "0c68e699376dbafdc1ab0fadc133f48e7df9cb33b3a7b80b05f42c5c0aad8fa7"},
+  "gguf/voices/English/Rupert_en-British_M_1.wav": {"from": "gguf/voices/English/Rupert_en-British_M_1.wav", "sha256": "3743b94cfc35c004fb5c2bcc9c2a537b605e3e15d4677e2b5b811bc18d95151e"},
+  "gguf/voices/English/Wyatt_en-American_M_1.codes.npy": {"from": "gguf/voices/English/Wyatt_en-American_M_1.codes.npy", "sha256": "7a854f9b66eefa9203a9f752c2a1ec808345b4d72ac34f8547ee776c58e4b72f"},
+  "gguf/voices/English/Wyatt_en-American_M_1.embedding.npy": {"from": "gguf/voices/English/Wyatt_en-American_M_1.embedding.npy", "sha256": "b39d377b653ebaca6bbd4ecd13c382fe16d81f0cfae27217d9b626e5589a0511"},
+  "gguf/voices/English/Wyatt_en-American_M_1.ogg": {"from": "gguf/voices/English/Wyatt_en-American_M_1.ogg", "sha256": "92c17f6eff4c9612ece96f0efae6f74f8e6b381f8c851ce739cdf0854a5a5831"}
+ }
+}

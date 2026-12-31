@@ -6,7 +6,7 @@
 //   say    the spoken form when it differs from the subtitle (numbers, a respelt name). One space-separated token per subtitle
 //          word, in order; an underscore joins the words of one token ("seventeen_ninety-one" speaks "1791"), so the word
 //          timings stay aligned with the subtitle's words (the stuck-word glitch repeats a subtitle word)
-// How the AI placeholder ACTS a line (voice blend, speed, pauses, stress, breaths, phrase by phrase) is voice/performance.json
+// How the AI placeholder ACTS a line (its voice, mood, pace, pauses, stress) is voice/performance.json
 // (docs/abyssal-tether-3d/plans/VO_DIRECTION.md); its line speed and pitch fill the ai_pace / ai_pitch columns of lines.csv.
 // CHAPTER II's radio (public/abyssal-tether-3d/src/data/chapter2-text.js `radio`, said by chapter2Glue.js radioScript) is
 // exported too, status 'ch2': its direction is here, keyed by its id, with `trigger` (the chapter's own radio director).
@@ -22,7 +22,7 @@ export const CAST = Object.freeze({
     accent: 'neutral mid-Atlantic or soft Received Pronunciation; educated, unplaceable',
     register: 'warm mid alto; controlled, unhurried, the calmest voice on the channel; calls him "Elias"',
     not: 'never shrill, never panicked, never villain-coded or knowingly sinister; the slips must sound like ordinary speech, not hints',
-    ai: 'Kokoro blend af_heart 65 / af_nicole 25 / af_kore 10, -0.3 st (performance.json)',
+    ai: 'ZONOS3-Mini, Savannah, made older and a little deeper (performance.json)',
   },
   TICK: {
     who: 'Tomasz "Tick" Ilic, uplink tech (cyan, circle)',
@@ -30,7 +30,7 @@ export const CAST = Object.freeze({
     accent: 'any light regional accent (Central-European roots welcome, not a caricature); casual',
     register: 'younger tenor/baritone; quick, jokey, nervous underneath; calls him "Wren"',
     not: 'never a cartoon nerd, never mugging the jokes; the fear is under the jokes, not instead of them',
-    ai: 'Kokoro blend am_puck 70 / am_fenrir 30 (performance.json)',
+    ai: 'ZONOS3-Mini, Jett, younger and more conversational (performance.json)',
   },
   MAREN: {
     who: 'Dr. Maren Soll, historian of the Lanternwrights (white, triangle)',
@@ -38,7 +38,7 @@ export const CAST = Object.freeze({
     accent: 'British or Northern-European English; precise consonants',
     register: 'dry, exact, low-key; academic understatement; real curiosity under the dryness',
     not: 'never theatrical, never "spooky narrator", never warm in the way Odessa is',
-    ai: 'Kokoro blend bf_emma 70 / bf_isabella 30, -0.6 st (performance.json)',
+    ai: 'ZONOS3-Mini, Imogen, made older (performance.json)',
   },
   VESPER: {
     who: 'Vesper, the suit AI (grey, square); in the suit, not on the radio',
@@ -46,7 +46,7 @@ export const CAST = Object.freeze({
     accent: 'neutral, unplaceable',
     register: 'clinical, even, five words or fewer; equal stress; no breath, no emotion',
     not: 'never robotic-funny, never menacing, never glitches (the suit is the one clean voice); no processing on the take',
-    ai: 'Kokoro blend bm_george 70 / bm_daniel 30 (performance.json)',
+    ai: 'ZONOS3-Mini, Rupert, almost no melody, no room (performance.json)',
   },
   ELIAS: {
     who: 'Elias Wren, the player: your own voice in the suit (pale blue-white, ring)',
@@ -54,7 +54,7 @@ export const CAST = Object.freeze({
     accent: 'neutral American or mid-Atlantic; a working professional, not a hero',
     register: 'low, tired, steady baritone; dry humour when nervous; talks to himself when stuck, like someone who has been alone down a hole before. NOT on the radio: close, dry, a little breath, no radio processing',
     not: 'never a quip-machine, never heroic, never scared out loud: the unease is under the calm. The self-talk lines are muttered, not performed',
-    ai: 'Kokoro blend am_michael 70 / am_onyx 30, -0.5 st, close (performance.json)',
+    ai: 'ZONOS3-Mini, Wyatt, older, deep and husky, close (performance.json)',
   },
   UPLINK: {
     who: 'the open channel (no speaker)',

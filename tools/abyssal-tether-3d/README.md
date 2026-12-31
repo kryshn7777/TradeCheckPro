@@ -510,7 +510,7 @@ The opening is a real-time film in the engine (docs/abyssal-tether-3d/plans/OPEN
 (the timeline), `src/render/openingView.js` (the picture), `src/audio/openingSfx.js` (the score and foley).
 
 ```
-python3 tools/abyssal-tether-3d/build_voices.py --fetch-only            # once: the pinned Kokoro fp32 model + voices
+python3 tools/abyssal-tether-3d/build_voices.py --fetch-only            # once: the pinned speech engine, its model and voices
 python3 tools/abyssal-tether-3d/voice/build_opening_vo.py [--only op-3]  # the narration -> assets/audio/opening/*.ogg + manifest.json
 node tools/abyssal-tether-3d/release/render-opening.mjs --stills         # one still per shot + out/opening-contact.png
 node tools/abyssal-tether-3d/release/render-opening.mjs --video --from 28 --to 32   # frames -> out/the-lantern-opening-28-32s.mp4 + the score
