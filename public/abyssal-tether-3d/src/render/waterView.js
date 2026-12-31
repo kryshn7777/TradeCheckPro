@@ -15,6 +15,7 @@
  * The meshes exist (visible) from the start so the scene precompile compiles their programs.
  */
 import * as THREE from 'three';
+import { INK_VR } from './inkShade.js';
 import { planWater, WATER } from '../sim/waterPlan.js';
 
 const PUFFS = 12;
@@ -45,6 +46,7 @@ const FRAG = /* glsl */ `
 #include <fog_pars_fragment>
 uniform float uTime;
 uniform vec3 uCam;
+uniform vec4 uInkVR[ 5 ]; // the stylized look (inkShade.js)
 varying vec2 vUv;
 varying vec4 vP;
 varying float vLen;
@@ -78,7 +80,16 @@ void main() {
     float lip = kind > 1.5 ? 0.9 : 1.0;
     a = (0.28 + 0.62 * n) * edge * smoothstep(0.0, 0.03, s) * lip;
     a += 0.45 * smoothstep(0.93, 1.0, s) * (0.5 + 0.5 * n); // the foam where it lands
-    a *= 1.0 - 0.35 * smoothstep(0.0, 0.25, 1.0 - s) * 0.0;
+    if (uInkVR[0].x + uInkVR[0].w > 0.0) {
+      // drawn: strands with hard edges and gaps between them, a ragged outline, white where it breaks and lands
+      float run = s * vLen;
+      float x = u + 0.16 * (vn(vec2(run * 0.35 - uTime * 2.4 * flow, seed * 31.0)) - 0.5);
+      float st = 0.55 * vn(vec2(x * width * 5.0 + seed * 13.0, run * 0.12 - uTime * 2.6 * flow)) + 0.45 * vn(vec2(x * width * 13.0 + 3.0, run * 0.3 - uTime * 4.2 * flow));
+      float rim = min(x, 1.0 - x) * width - 0.2 * vn(vec2(run * 1.1 - uTime * 3.5 * flow, x < 0.5 ? 1.5 : 9.5));
+      float foam = smoothstep(0.5, 0.56, smoothstep(0.0, 1.6, 1.4 - (vLen - run)) + 0.7 * (st - 0.5));
+      n = max(0.55 * smoothstep(0.4, 0.44, st) + 0.45 * smoothstep(0.58, 0.62, st), foam);
+      a = smoothstep(0.0, 0.03, rim) * max(mix(0.12, 0.9, smoothstep(0.33, 0.37, st)), foam) * smoothstep(0.0, 0.02, s) * lip;
+    }
   }
   float d = length(vW - uCam);
   float lit = 0.26 + 0.95 * exp(-d / 15.0); // brighter in the lantern's reach, a faint sheen far off
@@ -128,6 +139,7 @@ export class WaterView {
     geo.setAttribute('aParams', new THREE.InstancedBufferAttribute(params, 4));
     geo.setAttribute('aLen', new THREE.InstancedBufferAttribute(lens, 1));
     this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() } }]);
+    this.uniforms.uInkVR = { value: INK_VR }; // (shared: not through merge, which copies)
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: VERT,

@@ -715,7 +715,8 @@ export class SfxEngine {
       this.refused++;
       return null;
     }
-    this._schedule(v, v.t0 + delay, plan);
+    v.at = v.t0 + delay;
+    this._schedule(v, v.at, plan);
     h._commit(v);
     this.played++;
     this.lastId = id;

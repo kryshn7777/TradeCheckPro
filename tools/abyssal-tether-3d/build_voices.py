@@ -8,7 +8,7 @@ src/data/chapter2-text.js `radio`):
      breath, directed line by line by voice/performance.json (a cast voice, a mood, pauses, emphasis, pace). It never says a line the
      same way twice, so every line was auditioned: several takes each, heard back by a speech recogniser (every word must be right,
      nothing added), measured (length, pitch, liveliness), and the best one written down by its seed in voice/takes.json. This build
-     renders exactly those takes with the full decoder.
+     renders exactly those takes.
 Each clip is high-passed (70 Hz), gain-normalised per clip to -23 LUFS integrated (linear gain, peak held under -1 dBFS: no
 compressor, no radio effect: the game's radio chain does the band-pass, squelch, static, dropouts), encoded mono 24 kHz Opus in
 Ogg (32 kb/s, bit-exact muxing) to
@@ -84,7 +84,7 @@ def text_hash(s):
 
 # ---- the takes ------------------------------------------------------------------------------------------------------------------
 class Stage:
-    """Renders the chosen takes (voice/takes.json) with the engine's full decoder."""
+    """Renders the chosen takes (voice/takes.json) with the engine."""
 
     def __init__(self, perf):
         self.perf = perf
@@ -99,18 +99,18 @@ class Stage:
             print(f"  note: {lid}: the recogniser heard {t['heard']!r}", file=sys.stderr)
         return t
 
+    def engine(self):
+        if self.eng is None:
+            self.eng = performer.Engine()
+        return self.eng
+
     def render(self, lid, speaker, line, raw):
         """The take of one line -> a float wav (24 kHz mono), its distance filters applied."""
-        import soundfile as sf
         t = self.take(lid, speaker, line)
-        if self.eng is None:
-            self.eng = performer.Engine('full')
-        text, controls, spans = performer.compose(self.perf, speaker, line, t['tight'])
-        sf.write(raw + '.dry.wav', self.eng.say(text, self.perf['cast'][speaker]['voice'], controls, spans, t['seed']), SR, subtype='FLOAT')
+        dry = performer.take_wav(lid, t, self.perf, speaker, line, self.engine)  # (44.1 kHz, the engine's own rate)
         fx = list(self.perf['cast'][speaker].get('fx', [])) + list(line.get('fx', []))
         chain = [FX[k] for k in FX if k in fx] or ['anull']
-        run(['ffmpeg', '-v', 'error', '-y', '-i', raw + '.dry.wav', '-af', ','.join(chain), '-ac', '1', '-ar', str(SR), '-c:a', 'pcm_f32le', raw])
-        os.remove(raw + '.dry.wav')
+        run(['ffmpeg', '-v', 'error', '-y', '-i', dry, '-af', ','.join(chain), '-ac', '1', '-ar', str(SR), '-c:a', 'pcm_f32le', raw])
         return t
 
     def close(self):

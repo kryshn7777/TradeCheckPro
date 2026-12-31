@@ -163,7 +163,7 @@ muffled with no squelch; the not-quite voice comes without the radio filter, low
 ducks ~6 dB and the ambience ~3 dB; the creature is never ducked. **The real VO session (plan §8, M-C) replaces the babble with
 recorded lines; the subtitles, timings and the radio chain stay.**
 **Update (voice clips, [VO_SCRIPT.md](VO_SCRIPT.md)):** every spoken line now has a clip (`assets/audio/voice/`, built by
-`tools/abyssal-tether-3d/build_voices.py`): today **AI placeholder voices** (Kokoro-82M TTS), disclosed in the credits; a human
+`tools/abyssal-tether-3d/build_voices.py`): today **AI placeholder voices** (ZONOS3-Mini TTS), disclosed in the credits; a human
 recording dropped into `tools/abyssal-tether-3d/voice/recordings/<id>.wav` replaces a line's clip with no code change. A line
 with a decoded clip is timed by it (the director's `voice` hook: speak = the clip, the subtitle holds squelch + clip + 0.45 s);
 the babble above remains the fallback (no clip, not loaded yet, a failed load), and the UPLINK echo stays synthesised.

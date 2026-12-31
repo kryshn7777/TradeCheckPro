@@ -125,6 +125,7 @@ const GAME_KEYS = {
   Digit7: 1,
   KeyT: 1,
   KeyG: 1,
+  KeyO: 1, // the look: stylized / realistic (render/inkStyle.js)
   KeyZ: 1, // TETHERS.md: the tether (held) ...
   KeyU: 1, // ... and the haul (read by the InputManager each frame)
   Tab: 1,
@@ -396,6 +397,10 @@ export class DesktopInput {
     // The bag keys act on the run only (the Game ignores them elsewhere); they are not a "press any key".
     if (code === 'KeyV') return; // THE HOOD: a held key, read each frame (not a "press any key")
     if (code === 'Tab' || code === 'KeyU') return; // the haul: held
+    if (code === 'KeyO') {
+      im._emit('input:style');
+      return;
+    }
     if (code === 'KeyZ') {
       if (!ui && !xr) im._tetherEdge(true); // TETHERS.md: the first end goes, the release sends the second
       return;

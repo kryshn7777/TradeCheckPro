@@ -16,9 +16,9 @@ The page told the story; this one **shows** it, in the engine, in the real Thres
 A pre-rendered film is the wrong tool for a headset: it is a flat rectangle in VR, ignores the head, and a 90 s 1080p film is
 30-60 MB against the 80 MiB precache cap. Remotion / HyperFrames make 2D title cards; Veo / Kling / Runway need external keys we do
 not have. What we do have is the whole engine, the real level, the real lantern, the real Mason rig, a procedural audio engine and a
-local Kokoro voice pipeline. So the opening is an **authored real-time cinematic**: a pure timeline (`sim/openingCinematic.js`)
+local voice pipeline. So the opening is an **authored real-time cinematic**: a pure timeline (`sim/openingCinematic.js`)
 applied to the live scene (`render/openingView.js`), scored and foleyed by a deterministic cue sheet (`audio/openingSfx.js`), voiced
-by Kokoro. The **video** is a by-product: `tools/abyssal-tether-3d/release/render-opening.mjs` steps the same timeline frame by
+by the radio's own cast (VO_DIRECTION.md). The **video** is a by-product: `tools/abyssal-tether-3d/release/render-opening.mjs` steps the same timeline frame by
 frame in a headless page and encodes an H.264 MP4 (with the score rendered offline through the same audio code) for the store.
 
 ## 1. Logline and arc
@@ -110,11 +110,11 @@ The cue sheet lives in the timeline (`CUES`); `audio/openingSfx.js` turns each i
 | Foley | the flame's breath (a fixed crackle pattern), the gutter, lantern creak on the swing, the chain paying out (link clinks, a ratchet), the chain's stop, dust off the arch, the snuff | 0-66 |
 | Creature | three knocks in the wall, the plates grinding far below, the breath, the lunge roar | 48-65 |
 | Player | the drawn breath, cloth and gauntlet, two heartbeats, the lamp's whoomp, the lantern's catch | 76-84 |
-| Voice | 9 Kokoro lines (MAREN 7, ODESSA 3), dry and close, not through the radio chain (this is the record, not the uplink) | 2-64 |
+| Voice | 9 lines (MAREN 7, ODESSA 3), dry and close, not through the radio chain (this is the record, not the uplink) | 2-64 |
 
-## 8. Voice (Kokoro, the game's own cast)
+## 8. Voice (the game's own cast)
 
-Rendered by `tools/abyssal-tether-3d/voice/build_opening_vo.py` with the radio cast's blends (performance.json `cast`), directed in
+Rendered by `tools/abyssal-tether-3d/voice/build_opening_vo.py` with the radio cast (performance.json `cast`), directed in
 `voice/opening_performance.json` (phrases, measured pauses, stress, breaths), to `assets/audio/opening/*.ogg` (-23 LUFS, Opus,
 outside `assets/audio/voice/` so the radio build never prunes them). Captions show the words (they are subtitles, not sound
 captions, and always on: the film needs them).

@@ -111,6 +111,7 @@ export class Lighting {
     this._sweepAt = 0;
     this._lastObjects = -1;
     this._pumpAt = 0;
+    this.giGain = 1; // x the baked volume (Chapter II has no lightmaps: renderer3d.js CH2_LIGHT)
     this._lmForcedOff = urlTier() === 'low';
     this._buildProbe(this.cfg.envSize);
     this._applyUniforms(true);
@@ -553,7 +554,7 @@ export class Lighting {
     LOOK.uGICool.value.copy(th.light).multiplyScalar(0.85);
     _c.copy(FLAME).lerp(th.accent, 0.25);
     LOOK.uGIWarm.value.copy(_c).multiplyScalar((0.6 + 0.4 * lampFlick) * this.air.lampsLeftAt(this._eyeY));
-    LOOK.uGIK.value.z = 1.0;
+    LOOK.uGIK.value.z = this.giGain;
 
     // lightmaps: the flame lamps' baked direct light breathes with the pooled lamps' flicker, tinted by the section's lamps
     if (this._lm) {

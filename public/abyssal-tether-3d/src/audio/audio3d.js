@@ -66,6 +66,7 @@ import { SFX_BANK } from './sfxBank.js';
 /** Every jitter in this module is drawn from this seeded stream, never Math.random ("no random sounds": SFX_DESIGN.md §4). */
 const SEQ = new SeqRng(0x1a7e);
 import { MasonVoice } from './masonVoice.js'; // the Mason's voice: recordings
+import { SamplePack } from './samplePack.js'; // recorded sounds in place of the synthesised ones (SFX_SOURCES.md)
 import { OPENING_SFX, OPENING_EVENTS } from './openingSfx.js'; // THE LANTERN's opening cinematic: its score, foley and narration, mixed in below
 import { ROACH_SFX, ROACH_EVENTS } from './roachSfx.js'; // the swarm skitterlings (sim/roaches.js): ticks, scatter, squish, the crack burst
 
@@ -332,7 +333,11 @@ class Voice {
     this.priority = 0;
     this.t0 = 0;
     this.end = 0;
-    this.out = null;
+    this.out = null; // what a recipe writes into
+    this.main = null; // what is heard
+    this.at = 0; // when it sounds (0: at t0)
+    this.sample = null; // a recording waiting for _commit (samplePack.js)
+    this.sampleS = 0;
     this.hrtf = false; // holds one of the MAX_HRTF panners
     this.panner = null; // world-space PannerNode (spatial voices)
   }
@@ -458,6 +463,7 @@ export class AudioManager3D {
     if (!this.enabled) return;
     this._subscribe();
     this._mv = new MasonVoice(this); // the Mason's own voice: recorded (masonVoice.js); its synthesised call only while the clips are not there
+    this._pack = new SamplePack(this);
     this._sfx = new SfxEngine(this, SFX_BANK); // the designed SFX: its own bus routes + the legacy handlers' _sfxTake hooks
     this._sfx.attach(bus);
     this.registerSfx(NOTICE_ID, NOTICE_RECIPE); // MASON_SIGHT.md: creature:notice (via the extension points, SFX_DESIGN.md §6)
@@ -1368,6 +1374,7 @@ export class AudioManager3D {
     this._sfx.update(dt, game);
     const running = this._live();
     if (running && this._mv.state === '' && this._clock > 1.5) this._mv.load();
+    if (running && this._pack.state === '' && this._clock > 1) this._pack.load();
 
     // Follow the live settings object (volume slider) without needing an event.
     const vol = U.clamp(num(this.settings && this.settings.volume, this._polledVolume), 0, 1);
@@ -2049,6 +2056,9 @@ export class AudioManager3D {
     out.gain.value = U.clamp(num(level, 0), 0, 4);
     v.nodes.push(out);
     v.out = out;
+    v.main = out; // (v.out may become a side road: samplePack.js)
+    v.at = 0;
+    v.sample = null;
     let tail = out;
     if (cutoff > 0) {
       const lp = ctx.createBiquadFilter();
@@ -2093,6 +2103,7 @@ export class AudioManager3D {
     }
     const n = this.activeVoices;
     if (n > this._peakVoices) this._peakVoices = n;
+    if (this._pack) this._pack.take(name, v);
     return v;
   }
 
@@ -2129,6 +2140,7 @@ export class AudioManager3D {
 
   /** Schedules every source of the voice to stop at v.end (sources are started when created). */
   _commit(v) {
+    if (v.sample) this._pack.start(v);
     for (let i = 0; i < v.sources.length; i++) {
       try {
         v.sources[i].stop(v.end);
@@ -2142,8 +2154,8 @@ export class AudioManager3D {
     if (!v.alive || v.dying) return;
     v.dying = true;
     try {
-      v.out.gain.cancelScheduledValues(now);
-      v.out.gain.setTargetAtTime(0, now, fade);
+      v.main.gain.cancelScheduledValues(now);
+      v.main.gain.setTargetAtTime(0, now, fade);
     } catch {
       // ignore
     }
@@ -2186,6 +2198,8 @@ export class AudioManager3D {
     v.nodes.length = 0;
     v.sources.length = 0;
     v.out = null;
+    v.main = null;
+    v.sample = null;
     v.panner = null;
     if (v.hrtf) {
       v.hrtf = false;

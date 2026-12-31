@@ -56,6 +56,42 @@ export const AREAS = Object.freeze({
   ]),
 });
 
+/**
+ * THE DRAWN MASONRY of the stylized look (docs/abyssal-tether-3d/plans/INK_STYLE.md): the joints an artist would draw, over the scan. The paint melts small
+ * stones into one tone, and a floor without slabs is sand. Per area { f: floor, w: wall, u: where the facing has come off }, each
+ * [block length m (negative: square tiles in two tones), height m, strength 0..1, share of the lines that is lost 0..1], null = none.
+ * Level 1 only: level 2 keeps its scans as they are.
+ */
+export const JOINTS = Object.freeze({
+  1: Object.freeze([
+    { f: [1.7, 1.15, 1, 0.3], w: null, u: null }, // The Threshold: broad flagstones; its castle stone shows by itself
+    { f: [1.35, 0.95, 1, 0.3], w: [0.78, 0.3, 0.8, 0.42], u: null }, // The Long Swing: big worn brick
+    { f: [-0.9, 0.9, 1, 0.3], w: null, u: [0.62, 0.24, 0.9, 0.2] }, // Broken Gallery: two-tone tiles, brick under the plaster
+    { f: [2.6, 1.9, 0.9, 0.36], w: null, u: null }, // The Listening Vault: slabs in a cave
+    { f: [0.8, 0.4, 0.9, 0.36], w: [7, 0.95, 0.7, 0.36], u: null }, // The Gullet Stair: brick floor, layered rock
+    { f: [1.5, 1, 1, 0.34], w: [0.95, 0.5, 0.8, 0.4], u: null }, // The Two Descents: rubble in courses
+    { f: [-1.6, 1.6, 0.9, 0.25], w: null, u: null }, // The Hollow Nave: a church floor in two tones
+    { f: [1.9, 1.3, 1, 0.42], w: [1.25, 0.62, 0.8, 0.36], u: null }, // The Last Throat: slabs half under earth, great stones
+  ]),
+});
+
+/**
+ * Two or three colours per place (the stylized look): what the shadows lean to, what the lit side leans to, the haze of the far distance.
+ * [colour, how much of it 0..1], and `gloom`: how dark it gets high over the eye. The shadow's hue is the other side of the wheel from the light's, so a room is never one colour.
+ */
+export const INK_PALETTES = Object.freeze({
+  1: Object.freeze([
+    { shade: ['#3f6fa8', 0.6], light: ['#ffe2b0', 0.25], haze: ['#5d7f9c', 0.5], gloom: 0.15 }, // The Threshold: lamp gold, night blue
+    { shade: ['#5a4aa0', 0.62], light: ['#ffcf8a', 0.25], haze: ['#7a5a78', 0.45], gloom: 0.75 }, // The Long Swing: orange, violet
+    { shade: ['#7a3f78', 0.6], light: ['#e8f0a0', 0.3], haze: ['#7f8f58', 0.45], gloom: 0.75 }, // Broken Gallery: sick green, plum
+    { shade: ['#2f3f9a', 0.55], light: ['#ffd9a0', 0.35], haze: ['#2f8a94', 0.5], gloom: 0.6 }, // The Listening Vault: teal, indigo, a little gold
+    { shade: ['#1f6a80', 0.6], light: ['#ffb48a', 0.3], haze: ['#8a3f34', 0.45], gloom: 0.85 }, // The Gullet Stair: red, petrol
+    { shade: ['#35588a', 0.62], light: ['#ffc8a0', 0.3], haze: ['#6a5a74', 0.45], gloom: 0.8 }, // The Two Descents: rust, steel blue
+    { shade: ['#3a52b0', 0.5], light: ['#fff0c8', 0.4], haze: ['#8296c0', 0.55], gloom: 0.5 }, // The Hollow Nave: moonlight, candle
+    { shade: ['#2f6a8a', 0.62], light: ['#ffe09a', 0.3], haze: ['#a8803c', 0.45], gloom: 0.85 }, // The Last Throat: gold, sea blue
+  ]),
+});
+
 /** The area at a section index of a chapter (clamped). */
 export function areaOf(chapter, section) {
   const l = AREAS[chapter === 2 ? 2 : 1];

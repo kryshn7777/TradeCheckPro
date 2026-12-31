@@ -2254,6 +2254,12 @@ export class Game3D {
     });
     // ASSIST PACK (gripMode 'toggle', input/assistLatch.js): the squeeze that lets a latched grip go counts as the pull that frees a
     // Holdfast hand (its out-pull: no cost)
+    // the look, switched in place (render/inkStyle.js): works in a run, in the menus and on the title
+    bus.on('input:style', () => {
+      const ink = this.settings.artStyle === 'real';
+      this.applySettings({ artStyle: ink ? 'ink' : 'real' });
+      this._toast(ink ? 'Look: stylized' : 'Look: realistic', 1.6);
+    });
     bus.on('input:gripRelease', (e) => {
       if (e && e.hand && this._inRun() && this.holdfast && typeof this.holdfast.assistPull === 'function') this.holdfast.assistPull(e.hand);
     });

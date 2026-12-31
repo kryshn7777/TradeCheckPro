@@ -19,6 +19,7 @@
  */
 
 import * as THREE from 'three';
+import { patchVoid } from './inkShade.js';
 import { AREA, areaPatch, loadAreaSet, placeholderSet } from './areaStone.js';
 import { LM_RANGE_LAMP, LM_RANGE_STATIC } from './lightmapFormat.js';
 import { installDither } from './vrShade.js';
@@ -26,6 +27,7 @@ import { NOISE, NOISE_ASH, NOISE_COLOR, NOISE_DECL, NOISE_FOG, NOISE_HEAD, NOISE
 import { REL, attachRelief } from './reliefMaps.js';
 import { PLANAR, PLANAR_FN, PLANAR_FRAG } from './planarReflection.js';
 import { AIR_GLSL, installAirUniforms } from './airLight.js';
+import { installInk } from './inkShade.js';
 import { SSS_LOOP_PRE, sssLoopPost } from './subsurface.js';
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
@@ -1538,6 +1540,12 @@ const BEVEL_FRAG = `
     vec3 atBe = max( vAtBh - abs( vAtBp ), vec3( 0.0 ) ) + vAtFN * 1.0e3;
     vec3 atBw = min( vec3( uBevelK.y ), vAtBh * 0.9 );
     vec3 atBfw = fwidth( atBe );
+#ifdef TONE_MAPPING
+    if ( uInkVR[ 0 ].x > 0.0 ) { // the stylized look in a headset (inkShade.js): a pen line along the box's edges
+      vec3 atBpx = atBe / max( atBfw, vec3( 1e-6 ) );
+      atPenLine = 1.0 - smoothstep( 0.35, 0.8, min( atBpx.x, min( atBpx.y, atBpx.z ) ) / uInkVR[ 0 ].z );
+    }
+#endif
     if ( uBevelK.x > 0.001 && dot( vViewPosition, vViewPosition ) < uBevelK.z * uBevelK.z ) {
       vec3 atBs = 1.0 - smoothstep( 0.45 * atBw, 1.1 * atBw, atBfw );
       vec3 atBk = ( 1.0 - clamp( atBe / atBw, 0.0, 1.0 ) ) * atBs;
@@ -1665,7 +1673,7 @@ export function patchMaterial(mat, opts = {}) {
       if (bevel) {
         // unit-box solids: the fragment's box-local position in metres, the box half extents and the face axis (see BEVEL_FRAG)
         vDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\n';
-        fDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\nuniform vec4 uBevelK;\n';
+        fDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\nuniform vec4 uBevelK;\n#define AT_PEN_LINE\nfloat atPenLine = 0.0;\n';
       }
       const uvSrc =
         uvMode === 'box'
@@ -1730,12 +1738,17 @@ ${UV_ASSIGN}
       if (ash) fDecl += 'uniform float uAsh;\nuniform vec3 uAshColor;\n';
       if (crack) fDecl += 'uniform sampler2D uCrackMap;\nuniform float uCrackScale;\nuniform float uCrackAmt;\n';
       if (macro) fDecl += 'uniform sampler2D uMacroMap;\nuniform float uMacroAmt;\n';
+      if (area) fDecl += area.late; // (reads uMacroMap and vAtUv)
       let inject = '#include <map_fragment>\n';
       if (macro) {
         inject += `  {
     float atMa = texture2D( uMacroMap, vAtUv * 0.083 + vec2( 0.31, 0.17 ) ).r;
     float atMb = texture2D( uMacroMap, vAtUv * 0.021 + vec2( 0.53, 0.71 ) ).r;
-    diffuseColor.rgb *= mix( 1.0, 0.55 + 0.6 * atMa + 0.35 * ( atMb - 0.5 ), uMacroAmt );
+    float atMacroK = uMacroAmt;
+  #ifdef AT_PEN_STONE
+    if ( ( uInkVR[ 0 ].x + uInkVR[ 0 ].w ) * uInkVR[ 3 ].a > 0.0 ) atMacroK *= 0.35; // a drawn place (data/areas.js): tones go slab by slab, not in clouds
+  #endif
+    diffuseColor.rgb *= mix( 1.0, 0.55 + 0.6 * atMa + 0.35 * ( atMb - 0.5 ), atMacroK );
   }
 `;
       }
@@ -1964,6 +1977,7 @@ export const FOG_GRADIENT = { up: 0.55, down: 0.6 };
 
 export function installRadialFog() {
   installAirUniforms(THREE);
+  installInk(THREE);
   const vpars = '#ifdef USE_FOG\n\tvarying float vFogDepth;\n\tvarying vec3 vFogView;\n#endif\n';
   const vtx = '#ifdef USE_FOG\n\tvFogDepth = length( mvPosition.xyz );\n\tvFogView = mvPosition.xyz;\n#endif\n';
   const pars = `#ifdef USE_FOG
@@ -2156,6 +2170,7 @@ export class MaterialLibrary {
     m.plaque = this._std(S.distant || S.rock, { emissive: new THREE.Color(PALETTE.phos), emissiveIntensity: 0.0, envMapIntensity: 0.4 }, { uv: 'metric', role: 'distant' });
     // Sky dome (Renderer3D): fully fogged, so it shows exactly the graded fog colour.
     m.sky = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: true });
+    patchVoid(m.sky); // the stylized look: not empty air but arcades behind arcades
     // Decals (levelView): alpha-blended lit quads cut from the decal atlas; rgb = colour, a = coverage, vertex colour
     // (rgb tint, a strength). The atlas only exists as baked sets: nothing is drawn until it loads (LevelView checks .map).
     m.decal = this._std(null, { vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.92, metalness: 0, envMapIntensity: 0.25 }, { role: 'decals', lit: true, grade: true });

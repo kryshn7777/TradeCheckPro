@@ -2,7 +2,6 @@
  "about": "The files voice/performer.py --fetch downloads from huggingface.co/Zyphra/ZONOS3-Mini (Apache-2.0) into servers/ggml/, each checked against its SHA-256.",
  "files": {
   "gguf/backbone-ptq-edit.gguf": {"from": "gguf/backbone-ptq-edit.gguf", "sha256": "7e23d261e2cef3cbbbaa33f43fbe683acb393a157ac672f2de04858aef21011f"},
-  "gguf/zac.gguf": {"from": "gguf/zac.gguf", "sha256": "9dc8e29cb681dae320bd77329c0f7a39806ad5de6c231ad111adab1a1f6774d8"},
   "gguf/zac-keep2.gguf": {"from": "gguf/zac-keep2.gguf", "sha256": "834e5b70b88294afc3c702a478487e0664dcc6b574c16fc6167d72444aabeafd"},
   "gguf/spk-encoder.gguf": {"from": "gguf/spk-encoder.gguf", "sha256": "9539f340b70be246005403b9c254732e180e85e0b3c57fb1973f0d6bc6c59bdc"},
   "gguf/steer.gguf": {"from": "gguf/steer.gguf", "sha256": "6e8e3f86e89a09801ce083b9286f43263ec696acfaff72e25aca537aa9efa90c"},

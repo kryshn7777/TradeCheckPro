@@ -50,6 +50,7 @@ async function immersive(browser, label, { latency = 0, throttle = THROTTLE, war
       await p0.goto(srv.base + '?autovr=1');
       await until(() => booted(p0), { timeout: 120000, label: 'warm-up boot' });
       await p0.close();
+      await sleep(5000); // the first game is still being torn down: without this the next start pays for it (measured: 4.2-6.7 s, after it 2.3-3.1 s)
     }
     const page = await newPage(ctx, { xr: true });
     await throttled(ctx, page, throttle);

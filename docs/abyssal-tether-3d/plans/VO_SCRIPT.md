@@ -1,7 +1,7 @@
 # ABYSSAL TETHER 3D — Voice-over script and actor package
 
 **Status (2026-10-30): no human voice exists in the game.** Nobody has been cast or recorded. Every spoken radio line ships as
-an **AI placeholder** clip (Kokoro-82M text-to-speech), disclosed in the About credits and the store listing. This document is
+an **AI placeholder** clip (ZONOS3-Mini text-to-speech), disclosed in the About credits and the store listing. This document is
 what a casting director, the actors and the recording engineer need to replace those placeholders with real performances. The
 pipeline is built so that recordings drop in **with no code change**.
 
@@ -73,35 +73,22 @@ Lines without a recording keep the AI placeholder (or, with `--no-ai`, the synth
 
 ## 5. The AI placeholder (what ships today)
 
-| Speaker | Kokoro voice blend (style tensors mixed by weight) | Language | Base speed | Pitch | Always-on fx |
-|---|---|---|---|---|---|
-| ODESSA | af_heart 0.65 + af_nicole 0.25 + af_kore 0.10 | American English | 0.94 | -0.3 st | |
-| TICK | am_puck 0.70 + am_fenrir 0.30 | American English | 1.08 | | |
-| MAREN | bf_emma 0.70 + bf_isabella 0.30 | British English | 0.93 | -0.6 st | |
-| VESPER | bm_george 0.70 + bm_daniel 0.30 | British English | 1.00 | | (never a breath) |
-| ELIAS | am_michael 0.70 + am_onyx 0.30 | American English | 0.94 | -0.5 st | close (proximity) |
+| Speaker | Stock voice of the model | Directed |
+|---|---|---|
+| ODESSA | Savannah (American) | older, a little lower |
+| TICK | Jett (American) | lower, more like talk than like a presenter |
+| MAREN | Imogen (British) | two steps older, a little lower |
+| VESPER | Rupert (British) | the melody taken out, never a breath |
+| ELIAS | Wyatt (American) | older, deeper, husky; always close (inside the suit) |
 
-- **Engine:** Kokoro-82M v1.0 at **full precision**: the onnx-community fp32 ONNX export (`onnx/model.onnx`, 325,532,232 bytes,
-  SHA-256 `8fbea51e...21a34cb`, pinned to repository revision `1939ad2a`), replacing the q8 quantisation (`model_quantized.onnx`,
-  `fbae9257...a1478`) the first placeholders used. Run on CPU by `kokoro-onnx` 0.6.1 (onnxruntime, a fixed thread count) with
-  espeak-ng phonemes. `build_voices.py --fetch` downloads the model and the 11 official voice style tensors the cast blends from,
-  from huggingface.co at that revision, and refuses any file whose SHA-256 differs (the table is `ENGINE` / `VOICE_SHA256` in
-  `build_voices.py`); they live in `tools/abyssal-tether-3d/voice/.cache/kokoro-fp32/` (git-ignored, ~331 MB).
-- **Licence:** Apache-2.0 (model and voices). Commercial use is permitted; we credit it. The generated clips contain no third-party
-  recording. espeak-ng (GPL-3.0) and PocketSphinx (BSD-2) are build-time tools only and are not shipped.
-- **Direction (the AI now acts):** `tools/abyssal-tether-3d/voice/performance.json` performs every line: the story moment, the
-  emotion and register, a line speed and pitch, and the take itself, phrase by phrase: each phrase synthesised on its own (its own
-  speed and pitch, stressed words forced to primary stress in the phonemes and lifted 2 dB) and joined with measured silences;
-  false starts cut from the speech itself; synthesised breaths, exhales and half-laughs; trailing off; per-line fx (close,
-  breathy, hushed, off mic). A line too long for its Max s gives its pauses first, then its pace (<= 1.16x). The word timing is
-  aligned phrase by phrase. The per-line table, the cast choices and what was measured: `VO_DIRECTION.md`. The `ai_pace` /
-  `ai_pitch` columns of `lines.csv` echo the line speed and pitch from it; the Direction column stays the actors' brief.
-- **Clips:** Ogg Opus mono 24 kHz at 32 kb/s (was 24 kb/s: the breaths and the dry in-suit voice keep their air), -23 LUFS each,
-  peaks under -1 dBFS; about 0.9 MB for the 67 clips (budget 2.5 MB).
-- **Measured, not heard:** nobody has listened to these clips during the build (there was no listener in the build session).
-  They were checked by machine: loudness and peaks, every clip word-aligned, the pauses measured in the audio, and a generic
-  speech recogniser (PocketSphinx, its default news language model) as a rough intelligibility check (see VO_DIRECTION.md).
-  That is a weak recogniser, not a perception test. **Listen to them before any release.**
+- **Engine:** ZONOS3-Mini (Zyphra), its native CPU server at a pinned commit; every model file is checked against a pinned SHA-256
+  (`voice/zonos_models.json`). `python3 voice/performer.py --fetch` clones, builds and downloads it once (about 3 GB, git-ignored).
+- **Licence:** Apache-2.0 (model and voices), MIT (runtime). Only the model's own stock voices are used, no recording of a real person was
+  given to it. PocketSphinx (BSD-2), faster-whisper (MIT) and ffmpeg are build tools and are not shipped.
+- **Direction:** `voice/performance.json` (mood, pauses, stress, false starts, per line); the takes are chosen by audition and kept in
+  `voice/takes.json`. How, and what was measured: `VO_DIRECTION.md`.
+- **Clips:** Ogg Opus mono 24 kHz at 32 kb/s, -23 LUFS each, peaks under -1 dBFS (budget 2.5 MB together).
+- **Measured, not heard:** no person listened to these clips during the build. **Listen to them before any release.**
 - **Disclosure:** while any AI clip ships, the About credits (page and VR panel) and the store listing say the radio voices are
   AI-generated placeholders, not actors (RELEASE.md §18.0 item 10).
 

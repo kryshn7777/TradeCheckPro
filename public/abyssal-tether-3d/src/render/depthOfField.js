@@ -267,6 +267,7 @@ export class DepthOfField {
     this.r = renderer;
     this.gain = surfaceSwitch('dof'); // ?dof=0
     this.active = false; // this frame goes through the lens
+    this.held = false; // the drawn look has the frame (inkStyle.js): a drawing is sharp all over
     this.lens = { k: 0, far: 0, near: 0, hand: 0, taps: 0 };
     this.stats = { passes: 0, overlays: 0, width: 0, height: 0 };
     this.show = false; // debug: the blur radius in false colour
@@ -302,7 +303,7 @@ export class DepthOfField {
     i.speed = this._speed;
     this._dt = dt || 0;
     const was = this.active;
-    this.active = this.gain > 0 && dofLens(i, this.lens) && this._supported();
+    this.active = this.gain > 0 && !this.held && dofLens(i, this.lens) && this._supported();
     if (!this.active && was) this._free(); // switched off or into a headset: give the memory back
     if (this.active && !was) this._cut = true;
   }

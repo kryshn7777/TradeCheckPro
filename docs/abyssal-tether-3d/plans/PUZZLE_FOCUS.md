@@ -18,7 +18,7 @@
 | The radio | `src/sim/comms3d.js` | `CommsDirector.focus(line)`: a new trigger kind, priority `FOCUS_PRIO` 1.5 (above the flavour lines, below the story and the beats), short ttl (7 s: stale lines are dropped, never played late), once per run. |
 | The ping | `src/audio/focusPing.js` | A designed SFX recipe `focus.ping` (three layers: a tick-tick, a glass partial, a breath of air; 'hash' variation by position, no Math.random) and its route `focus:ping`, registered through audio3d.js `registerSfx` / `registerSfxRoute`. |
 | The glow | `src/render/objectiveHintView.js` | A second instance of the 20 s hint's glow (the same visual language), one target, while a beat runs. |
-| The voices | `assets/audio/voice/<speaker>/pf-*.ogg` | Kokoro-82M fp32 placeholders (status `focus` in `voice/lines.csv`, performances in `voice/performance.json`), human takes override them as for every line (VO_SCRIPT.md §4). |
+| The voices | `assets/audio/voice/<speaker>/pf-*.ogg` | ZONOS3-Mini placeholders (status `focus` in `voice/lines.csv`, performances in `voice/performance.json`), human takes override them as for every line (VO_SCRIPT.md §4). |
 
 ### Steps (each at most once per puzzle per run)
 
