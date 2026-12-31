@@ -148,13 +148,13 @@ const ok = (c, m) => {
 {
   const A = await import(new URL('src/data/areas.js', PUB).href);
   const R = await import(new URL('src/render/areaStone.js', PUB).href);
-  const one = { chapter: 1, sections: Array.from({ length: 8 }, (_, i) => ({ yBottom: -10 * i })) };
+  const one = { data: { chapter: 1 }, sections: Array.from({ length: 8 }, (_, i) => ({ yBottom: -10 * i })) };
   ok(A.JOINTS[1].length === A.AREAS[1].length && A.INK_PALETTES[1].length === A.AREAS[1].length, 'every area of level 1 has joints and colours');
   ok(A.JOINTS[1].every((j) => j.f && [j.f, j.w, j.u].every((v) => !v || (Math.abs(v[0]) >= 0.5 && v[1] >= 0.2 && v[2] > 0 && v[2] <= 1 && v[3] >= 0 && v[3] < 0.6))), 'every floor has slabs, of a size a hand would draw');
   R.setAreas(one);
   const f = R.AREA.uArFj.value;
   ok(f[0].x === A.JOINTS[1][0].f[0] && f[2].x < 0 && R.AREA.uArWj.value[0].z === 0, 'the table reaches the stone');
-  R.setAreas({ chapter: 2, sections: one.sections });
+  R.setAreas({ data: { chapter: 2 }, sections: one.sections });
   ok(f.every((v) => v.z === 0), 'level 2 keeps its scans as they are');
   R.setAreas(one);
   const drawn = R.areaPatch('solid').finish('#include <map_fragment>');

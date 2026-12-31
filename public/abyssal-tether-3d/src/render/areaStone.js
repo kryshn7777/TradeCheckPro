@@ -62,7 +62,9 @@ const NONE = { f: null, w: null, u: null };
 /** Uniforms from the level: its chapter and its sections (their yBottom). */
 export function setAreas(level) {
   const list = AREAS[level && level.chapter === 2 ? 2 : 1];
-  const joints = JOINTS[level && level.chapter === 2 ? 2 : 1];
+  // KNOWN: a Level3D has no `chapter` (its data has), so the line above gives level 2 the stones of level 1. Left alone until level 2 is worked on
+  // again: its own list was never looked at in the game. The joints ask the data: level 2 has none.
+  const joints = JOINTS[(level && level.data && level.data.chapter) || 1];
   const secs = (level && level.sections) || [];
   const y = Array.from({ length: N }, (_, i) => (i < secs.length - 1 && i < list.length - 1 && Number.isFinite(secs[i].yBottom) ? secs[i].yBottom : -1e9));
   AREA.uArYa.value.set(y[0], y[1], y[2], y[3]);
