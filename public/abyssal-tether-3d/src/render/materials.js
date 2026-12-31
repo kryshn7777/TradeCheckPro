@@ -19,7 +19,7 @@
  */
 
 import * as THREE from 'three';
-import { patchVoid } from './inkShade.js';
+import { patchFar, patchVoid } from './inkShade.js';
 import { AREA, areaPatch, loadAreaSet, placeholderSet } from './areaStone.js';
 import { LM_RANGE_LAMP, LM_RANGE_STATIC } from './lightmapFormat.js';
 import { installDither } from './vrShade.js';
@@ -2167,6 +2167,7 @@ export class MaterialLibrary {
     // Colossal silhouettes: unlit, colour follows the fog, fog capped.
     m.colossal = new THREE.MeshBasicMaterial({ color: 0x0b0c0d, toneMapped: false });
     patchMaterial(m.colossal, { fog: 'cap', fogCap: 0.5, shade: true });
+    patchFar(m.colossal);
     m.plaque = this._std(S.distant || S.rock, { emissive: new THREE.Color(PALETTE.phos), emissiveIntensity: 0.0, envMapIntensity: 0.4 }, { uv: 'metric', role: 'distant' });
     // Sky dome (Renderer3D): fully fogged, so it shows exactly the graded fog colour.
     m.sky = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, depthWrite: false, depthTest: false, toneMapped: true });

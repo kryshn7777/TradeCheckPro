@@ -20,6 +20,16 @@ export const INK = Object.freeze({
   hatch: 0.62, // how far strokes reach into the next step
   gap: 9, // distance of two strokes
   color: Object.freeze([0.012, 0.01, 0.016]),
+  pen: 0.6, // how much of the alpha the stone's joints use: 1 = nothing drawn, 1 - pen = a full line, 0 = the Mason (which draws itself, see atDread)
+});
+/** The Mason in this look: no pen on it. A mass of black, and what one hard light from below picks out of it: bone, dead skin, meat. */
+export const DREAD_INK = Object.freeze({
+  key: Object.freeze([-0.52, -0.46, 0.72]), // the light, seen from the eye: low, from the lantern's side
+  black: Object.freeze([0.006, 0.004, 0.008]),
+  skin: Object.freeze([Object.freeze([0.13, 0.125, 0.165]), Object.freeze([0.72, 0.68, 0.62])]), // half lit, lit
+  bone: Object.freeze([Object.freeze([0.46, 0.41, 0.36]), Object.freeze([0.97, 0.92, 0.82])]),
+  meat: Object.freeze([Object.freeze([0.26, 0.004, 0.01]), Object.freeze([0.78, 0.02, 0.018])]),
+  at: Object.freeze([0.2, 0.44]), // how much light it takes for the first and the second
 });
 
 /** INK_VR: the look's shared uniform, five vec4 (one array: three's uniform clones keep a typed array by reference).
@@ -122,6 +132,23 @@ vec3 atPress( vec3 c, float h ) {
   c = mix( c, vec3( hi ), 0.5 * smoothstep( 1.0, 1.8, hi ) );
   return c;
 }
+// the Mason: c as the screen would show it, n its surface seen from the eye, nv how much it faces the eye, ao how open the place is,
+// m what it is made of (_MASK: meat, bone and teeth, hair, skin)
+vec3 atDread( vec3 c, vec3 n, float nv, float ao, vec4 m ) {
+  float L = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) + 0.35 * c.r;
+  float key = smoothstep( 0.05, 0.85, dot( n, normalize( ${f3(DREAD_INK.key)} ) ) );
+  float x = L * ( 0.12 + 0.88 * key ) * smoothstep( 0.12, 0.62, ao ) * smoothstep( 0.06, 0.36, nv ); // holes, folds and every rim: black
+  float bone = clamp( m.g * 1.6 - 0.2, 0.0, 1.0 );
+  float meat = clamp( m.r * 1.6 - 0.2, 0.0, 1.0 ) * ( 1.0 - bone );
+  float a = ${DREAD_INK.at[0].toFixed(3)} * ( 1.0 - 0.35 * bone - 0.25 * meat );
+  float b = ${DREAD_INK.at[1].toFixed(3)} * ( 1.0 - 0.45 * bone - 0.3 * meat );
+  vec3 lo = mix( mix( ${f3(DREAD_INK.skin[0])}, ${f3(DREAD_INK.meat[0])}, meat ), ${f3(DREAD_INK.bone[0])}, bone );
+  vec3 hi = mix( mix( ${f3(DREAD_INK.skin[1])}, ${f3(DREAD_INK.meat[1])}, meat ), ${f3(DREAD_INK.bone[1])}, bone );
+  vec3 o = mix( ${f3(DREAD_INK.black)}, lo, smoothstep( a, a + 0.035, x ) );
+  o = mix( o, hi, smoothstep( b, b + mix( 0.34, 0.05, max( bone, meat ) ), x ) ) * ( 1.0 - 0.94 * smoothstep( 0.02, 0.15, m.b ) );
+  float glow = smoothstep( 0.32, 0.62, c.r - 1.4 * max( c.g, c.b ) ) * ( 1.0 - 0.7 * smoothstep( 0.2, 0.6, x ) ); // what burns inside it
+  return mix( o, vec3( 0.95, 0.045, 0.02 ) * max( c.r, 0.5 ), glow );
+}
 // far things sink into the colour of the air, ink and all; what glows shines through
 // (up: metres over the eye; the dark gathers under the ceilings)
 vec3 atFar( vec3 c, float d, float up ) {
@@ -149,8 +176,20 @@ ${INK_GLSL}
   C.tonemapping_fragment = `
 #if defined( TONE_MAPPING )
   #ifdef STANDARD
+  #ifdef AT_DREAD
+  if ( uInkVR[ 0 ].x + uInkVR[ 0 ].w > 0.0 ) {
+    float atDd = length( vViewPosition );
+    vec3 atDn = normalize( mix( nonPerturbedNormal, normal, 0.3 ) );
+    float atDv = dot( atDn, vViewPosition ) / atDd;
+    vec3 atDc = sqrt( toneMapping( gl_FragColor.rgb * ( uInkVR[ 0 ].x > 0.0 ? ${INK.exposure.toFixed(3)} : 1.0 ) ) );
+    atDc = AT_DREAD;
+    if ( uInkVR[ 0 ].x > 0.0 ) atDc = mix( atDc, atFar( atDc, atDd, - dot( vViewPosition, vec3( viewMatrix[ 0 ].y, viewMatrix[ 1 ].y, viewMatrix[ 2 ].y ) ) ), 0.5 );
+    gl_FragColor = vec4( atDc * atDc, uInkVR[ 0 ].w > 0.0 ? 0.0 : gl_FragColor.a );
+  } else
+  #endif
+  {
   #ifdef AT_PEN_STONE
-  if ( uInkVR[ 0 ].w > 0.0 ) gl_FragColor.a = 1.0 - atPenStone;
+  if ( uInkVR[ 0 ].w > 0.0 ) gl_FragColor.a = 1.0 - ${INK.pen.toFixed(3)} * atPenStone;
   #endif
   if ( uInkVR[ 0 ].x > 0.0 ) {
     vec3 atIc = sqrt( toneMapping( gl_FragColor.rgb * ${INK.exposure.toFixed(3)} ) );
@@ -175,16 +214,19 @@ ${INK_GLSL}
     atIc = mix( atIc, ${f3(INK.color)}, atInk * ( 1.0 - smoothstep( 15.0, 45.0, atId ) ) );
     atIc = atFar( atIc, atId, - dot( vViewPosition, vec3( viewMatrix[ 0 ].y, viewMatrix[ 1 ].y, viewMatrix[ 2 ].y ) ) );
     gl_FragColor.rgb = atIc * atIc;
-  } else
-  #endif
+  } else gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );
+  }
+  #else
   gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );
+  #endif
 #endif
 `;
 }
 
 /**
- * What stands behind a hole in the masonry: storeys of pointed arches, three rows deep, each paler than the one before it, down and up without an end.
- * Drawn on the sky dome in the colour of its haze, so it belongs to the place; at rest in the world, too far away to come closer.
+ * What stands behind a hole in the masonry: a round building without a top or a bottom, storey on storey of pointed arches, three rings of it, each paler
+ * than the one before it. Drawn on the sky dome, over the fog, so no fog hides it: ink round every arch, light on one side of every pier and on the
+ * ledges, a lamp still burning in a window here and there. At rest in the world, too far away to come closer.
  */
 export function patchVoid(mat) {
   mat.onBeforeCompile = (shader) => {
@@ -196,17 +238,35 @@ export function patchVoid(mat) {
         `#include <common>
 varying vec3 vAtDir;
 uniform vec4 uInkVR[ 5 ];
-// one row of arches: n of them around, storeys of height p (tangent of the view's elevation); 1 = stone, 0 = open
-float atArcade( vec2 q, float n, float p, float shift ) {
+// one ring: n bays around it, storeys of height p (tangent of the view's elevation), px the size of a pixel.
+// x how much stone there is, y the light on it, z the ink, w a lamp behind the opening
+vec4 atRing( vec2 q, float n, float p, float shift, float px ) {
   vec2 c = vec2( q.x * n + shift, q.y / p + shift * 0.37 );
-  float col = floor( c.x );
   c.y += 0.5 * mod( floor( c.x / 5.0 ), 2.0 );
-  c = fract( c );
+  vec2 id = floor( c );
+  c -= id;
+  float a = px * max( n * 0.159, 1.0 / p ); // a pixel in the size of a bay
   float x = abs( c.x - 0.5 );
-  float top = 0.86 - 0.42 * pow( x / 0.36, 1.7 ); // a pointed arch
-  float open = step( x, 0.36 ) * step( c.y, top ) * step( 0.07, c.y );
-  open *= 1.0 - step( abs( c.y - 0.3 ), 0.012 ); // a rail
-  return 1.0 - open * step( 0.12, fract( sin( col * 91.7 + shift ) * 43.7 ) );
+  float top = 0.8 - 0.42 * pow( x / 0.32, 1.7 ); // a pointed arch
+  float f = min( ( 0.32 - x ) * 0.8, min( ( top - c.y ) * 0.62, ( c.y - 0.12 ) * 1.4 ) ); // inside it: how far from the stone
+  float r = fract( sin( dot( id, vec2( 91.7, 37.3 ) ) + shift * 11.0 ) * 43.7 );
+  float walled = step( r, 0.1 ); // some were closed long ago
+  float open = smoothstep( - a, a, f - 0.035 ) * ( 1.0 - walled ); // (behind the reveal: the wall is thick)
+  float rail = 1.0 - smoothstep( 0.012, 0.012 + a, abs( c.y - 0.31 ) );
+  float post = ( 1.0 - smoothstep( 0.008, 0.008 + a, abs( fract( c.x * 9.0 ) - 0.5 ) / 9.0 ) ) * step( c.y, 0.31 );
+  open *= 1.0 - max( rail, post );
+  float lit = smoothstep( 0.0, a, f ) * step( c.x, 0.5 ) * 0.9; // the reveal that faces the light
+  lit = max( lit, smoothstep( 0.93 - a, 0.93, c.y ) ); // the ledge of the storey
+  lit = max( lit, 0.7 * smoothstep( 0.41, 0.41 + a, x ) * step( 0.5, c.x ) * step( c.y, 0.9 ) ); // the shaft on the pier
+  lit = max( lit, 0.35 * ( 1.0 - smoothstep( 0.012, 0.012 + a, abs( f + 0.055 ) ) ) ); // the moulding over the arch
+  float w = 0.009;
+  float ink = 1.0 - smoothstep( w, w + a, abs( f ) );
+  ink = max( ink, 1.0 - smoothstep( w, w + a, abs( f - 0.035 ) ) );
+  ink = max( ink, 1.0 - smoothstep( w, w + a, abs( c.y - 0.92 ) ) );
+  ink = max( ink, 0.7 * ( 1.0 - smoothstep( w * 0.6, w * 0.6 + a, abs( x - 0.41 ) ) ) );
+  ink *= 1.0 - 0.8 * smoothstep( 0.12, 0.35, a ); // (too fine to draw: a tone, no lines)
+  float lamp = step( 0.965, r ) * ( 1.0 - smoothstep( 0.0, 0.5, length( vec2( x * 1.4, c.y - 0.36 ) ) ) );
+  return vec4( 1.0 - open, lit, ink, lamp );
 }`,
       )
       .replace(
@@ -216,12 +276,40 @@ float atArcade( vec2 q, float n, float p, float shift ) {
     vec3 atD = normalize( vAtDir );
     float atHz = max( length( atD.xz ), 0.05 );
     vec2 atQ = vec2( atan( atD.x, atD.z ) / 6.2831853 + 0.5, atD.y / atHz );
-    float atV = 1.5;
-    atV = mix( atV, 1.2, atArcade( atQ, 130.0, 0.115, 0.31 ) );
-    atV = mix( atV, 0.95, atArcade( atQ, 84.0, 0.19, 0.17 ) );
-    atV = mix( atV, 0.72, atArcade( atQ, 52.0, 0.33, 0.0 ) );
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, uInkVR[ 3 ].rgb, uInkVR[ 3 ].a ) * mix( atV, 0.9, smoothstep( 1.0, 2.6, abs( atQ.y ) ) ) * ( 1.0 - uInkVR[ 4 ].x * smoothstep( 0.1, 0.7, atQ.y ) );
+    float atPx = length( fwidth( atD ) ) * 0.7 / atHz;
+    vec3 atAir = mix( gl_FragColor.rgb, uInkVR[ 3 ].rgb, max( uInkVR[ 3 ].a, 0.85 ) );
+    atAir *= 0.62 / max( max( atAir.r, max( atAir.g, atAir.b ) ), 0.2 ); // as light in every place: only its colour is the place's
+    vec3 atLt = mix( atAir, uInkVR[ 2 ].rgb * 0.62, 0.35 );
+    vec3 atC = atAir * 1.45;
+    vec3 atGlow = vec3( 1.0, 0.78, 0.42 );
+    vec4 atR = atRing( atQ, 120.0, 0.115, 0.31, atPx );
+    atC = mix( atC, atAir * mix( 1.02, 1.2, atR.y ) * ( 1.0 - 0.2 * atR.z ), atR.x );
+    atR = atRing( atQ, 76.0, 0.19, 0.17, atPx );
+    atC = mix( mix( atC, atGlow, atR.w ), atAir * mix( 0.58, 0.92, atR.y ) * ( 1.0 - 0.5 * atR.z ), atR.x );
+    atR = atRing( atQ, 44.0, 0.34, 0.0, atPx );
+    atC = mix( mix( atC, atGlow, atR.w ), mix( atAir * 0.27, atLt * 0.8, atR.y * 0.75 ) * ( 1.0 - 0.85 * atR.z ), atR.x );
+    atC = mix( atC, atAir * 0.5, smoothstep( 1.2, 3.0, abs( atQ.y ) ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, atC * ( 1.0 - 0.55 * uInkVR[ 4 ].x * smoothstep( 0.3, 1.5, atQ.y ) ), smoothstep( 0.0, 0.3, uInkVR[ 3 ].a ) );
   }`,
       );
   };
+}
+
+/** The great shapes that hang in front of it (materials.js `colossal`): nearer, so darker; drawn already, so the page neither prints nor hazes them again. */
+export function patchFar(mat) {
+  const was = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (shader, r) => {
+    if (was) was.call(mat, shader, r);
+    shader.uniforms.uInkVR = { value: INK_VR };
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uInkVR[ 5 ];').replace(
+      /\}\s*$/,
+      `  if ( ( uInkVR[ 0 ].x + uInkVR[ 0 ].w ) * uInkVR[ 3 ].a > 0.0 ) {
+    vec3 atAir = uInkVR[ 3 ].rgb * 0.62 / max( max( uInkVR[ 3 ].r, max( uInkVR[ 3 ].g, uInkVR[ 3 ].b ) ), 0.2 );
+    gl_FragColor = vec4( mix( gl_FragColor.rgb, atAir * mix( 0.1, 0.42, smoothstep( 50.0, 260.0, 1.0 / gl_FragCoord.w ) ), smoothstep( 0.0, 0.3, uInkVR[ 3 ].a ) ), uInkVR[ 0 ].w > 0.0 ? 0.0 : gl_FragColor.a );
+  }
+}`,
+    );
+  };
+  mat.customProgramCacheKey = () => (key ? key.call(mat) : '') + '-far';
 }

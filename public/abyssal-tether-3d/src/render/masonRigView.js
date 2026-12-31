@@ -32,6 +32,7 @@ import { skinUnit } from './reliefMaps.js';
 import { bakeThin } from './subsurface.js';
 import { makeMasonUniforms, patchMasonBody, patchMasonEye, patchMasonMaterial } from './mason/masonMaterial.js';
 import { makeSkitterUniforms, patchSkitterMaterial } from './mason/skitterMaterial.js';
+import { settle, settleFrames } from '../sim/bodySolver.js';
 import { blockScales, clamp, computeFrames, mul3, quat3, sectionHeadScale } from './mason/masonPose.js';
 
 const DEFAULTS = {
@@ -54,6 +55,35 @@ const DEFAULTS = {
 const SEG = 20;
 const CLIP_LISTS = [BASE_CLIPS, ADDITIVE_CLIPS];
 const LIFT_FALLOFF = [1, 0.6, 0.3, 0.12];
+const NECK_MAX = 1.3; // rad: how far the face may look off the line of the neck (past it the skull is in its own shoulder)
+const _off = new Float64Array(3);
+/** The direction (d) brought within `lim` rad of the neck's (block 1 -> the head), its length kept. */
+function offNeck(F, dx, dy, dz, lim) {
+  const nx = F[0] - F[12];
+  const ny = F[1] - F[13];
+  const nz = F[2] - F[14];
+  const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+  const cs = (dx * nx + dy * ny + dz * nz) / (nl * dl);
+  _off[0] = dx;
+  _off[1] = dy;
+  _off[2] = dz;
+  if (cs >= Math.cos(lim)) return _off;
+  const ax = dx / dl - (nx / nl) * cs;
+  const ay = dy / dl - (ny / nl) * cs;
+  const az = dz / dl - (nz / nl) * cs;
+  const al = Math.sqrt(ax * ax + ay * ay + az * az);
+  if (al < 1e-3) return _off;
+  // straight behind it there is no side to look to: the neck comes back to the front (from 135 degrees on)
+  const ang = Math.acos(cs < -1 ? -1 : cs);
+  const k = lim * (1 - clamp((ang - 2.35) / 0.7, 0, 1));
+  const c = (Math.cos(k) / nl) * dl;
+  const s = (Math.sin(k) / al) * dl;
+  _off[0] = nx * c + ax * s;
+  _off[1] = ny * c + ay * s;
+  _off[2] = nz * c + az * s;
+  return _off;
+}
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _m4aim = new THREE.Matrix4();
@@ -497,6 +527,12 @@ export class MasonRigView {
       F[i * 12 + 1] += F[i * 12 + 7] * k;
       F[i * 12 + 2] += F[i * 12 + 8] * k;
     }
+    // Each of the layers above moves the blocks for its own reasons. The last word (sim/bodySolver.js): links keep their length, joints bend
+    // like joints, the back stays out of the head's room, no block is rolled away from its neighbour.
+    if (!o.variant && B.rest) {
+      settle(F, SEG, B.rest);
+      settleFrames(F, SEG);
+    }
     // per-bone uniform scale from the link lengths (the taper lives in the sim). It follows the REST length of the two links at the block
     // (B.rest, from the sim's taper), not the live chord: the chords change by ~0.5 m/s per link while it crawls (corners, the wall fit), and
     // sizing from them made every block swell and shrink by 10-20 % ("the creature's body compresses and expands"). The live chord is the
@@ -737,9 +773,16 @@ export class MasonRigView {
     const attacking = this.graph.snapshot.phase !== null || !!(this.snake && this.snake.active && this.snake.coil > 0.05); // the coil aims the head itself
     if (D) foc = this._gaze.set(D.lookX, D.lookY, D.lookZ);
     if (foc && (D || !attacking)) {
-      const dx = foc.x - F[0];
-      const dy = foc.y - F[1];
-      const dz = foc.z - F[2];
+      let dx = foc.x - F[0];
+      let dy = foc.y - F[1];
+      let dz = foc.z - F[2];
+      if (!this.opts.variant) {
+        // the head turns on a neck: never further off it than NECK_MAX, whatever the head's own frame already does
+        const t = offNeck(F, dx, dy, dz, NECK_MAX);
+        dx = t[0];
+        dy = t[1];
+        dz = t[2];
+      }
       const lr = dx * F[9] + dy * F[10] + dz * F[11];
       const lu = dx * F[6] + dy * F[7] + dz * F[8];
       const lf = dx * F[3] + dy * F[4] + dz * F[5];

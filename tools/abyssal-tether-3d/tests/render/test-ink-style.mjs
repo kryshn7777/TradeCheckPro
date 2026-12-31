@@ -74,10 +74,35 @@ const ok = (c, m) => {
   S.installInk(THREE); // (a second call changes nothing)
   const pars = THREE.ShaderChunk.tonemapping_pars_fragment;
   ok(pars.split('uniform vec4 uInkVR').length === 2 && /#ifdef STANDARD\s*uniform vec4 uInkVR/.test(pars), 'installed once, for standard materials only');
-  ok(/if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(THREE.ShaderChunk.tonemapping_fragment) && /else\s*#endif\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);/.test(THREE.ShaderChunk.tonemapping_fragment), 'off = the plain tone mapping');
+const tone = THREE.ShaderChunk.tonemapping_fragment;
+  ok(/if \( uInkVR\[ 0 \]\.x > 0\.0 \) \{/.test(tone) && /\} else gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);\s*\}\s*#else\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);\s*#endif/.test(tone), 'off = the plain tone mapping');
+  ok((tone.match(/\{/g) || []).length === (tone.match(/\}/g) || []).length && (tone.match(/#if/g) || []).length === (tone.match(/#endif/g) || []).length, 'the step is whole in every variant');
+  // the Mason (and its blood) draws itself: no print, no hatching, no lines over its face; on the flat page its alpha says so
+  ok(/#ifdef AT_DREAD\s*if \( uInkVR\[ 0 \]\.x \+ uInkVR\[ 0 \]\.w > 0\.0 \)/.test(tone) && /uInkVR\[ 0 \]\.w > 0\.0 \? 0\.0 : gl_FragColor\.a/.test(tone) && !/AT_DREAD[\s\S]*?atPress/.test(tone.slice(0, tone.indexOf('#endif'))), 'AT_DREAD: its own drawing, marked in the alpha');
+  ok(/AT_DREAD/.test(read('render/mason/masonMaterial.js')) && /AT_DREAD/.test(read('render/oozeView.js')) && /bloodBlend\(\)/.test(read('render/oozeView.js')) && /blendSrcAlpha: THREE\.ZeroFactor/.test(read('render/bloodPoolView.js')), 'the Mason, its blood, its pools carry the mark');
   const u = THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms);
   ok(u.uInkVR.value === S.INK_VR && THREE.ShaderLib.physical.uniforms.uInkVR.value === S.INK_VR, 'every material reads the one shared array');
   ok(/#ifdef TONE_MAPPING\s*if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(read('render/materials.js')), 'the box edges are inked only where the uniform exists (not in the mirror)');
+}
+
+// what stands behind the openings: over the fog, in three rings; the shapes in front of it darker than all of them
+{
+  const lib = THREE.ShaderLib.basic;
+  const shader = () => ({ uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader });
+  const sky = new THREE.MeshBasicMaterial();
+  S.patchVoid(sky);
+  const a = shader();
+  sky.onBeforeCompile(a);
+  ok(a.uniforms.uInkVR.value === S.INK_VR && a.fragmentShader.split('atR = atRing(').length === 4 && a.fragmentShader.indexOf('#include <fog_fragment>') < a.fragmentShader.lastIndexOf('atRing('), 'three rings of arches, drawn after the fog');
+  ok(/vAtDir = position/.test(a.vertexShader) && /uInkVR\[ 3 \]\.a > 0\.0/.test(a.fragmentShader), 'only where the place has a haze of its own');
+  const far = new THREE.MeshBasicMaterial();
+  let ran = 0;
+  far.onBeforeCompile = () => ran++;
+  far.customProgramCacheKey = () => 'k';
+  S.patchFar(far);
+  const b = shader();
+  far.onBeforeCompile(b);
+  ok(ran === 1 && far.customProgramCacheKey() === 'k-far' && /\}\s*\}\s*$/.test(b.fragmentShader) && /\? 0\.0 : gl_FragColor\.a/.test(b.fragmentShader), 'the great shapes keep their own patch and draw themselves');
 }
 
 // one frame on a recording renderer
@@ -160,7 +185,7 @@ const ok = (c, m) => {
   const drawn = R.areaPatch('solid').finish('#include <map_fragment>');
   ok(/#ifdef AT_PEN_STONE/.test(drawn) && !/AT_PEN_STONE/.test(R.areaPatch('dress').finish('#include <map_fragment>')), 'walls and floors, not carved stone');
   ok(/#if defined\( TONE_MAPPING \) && defined\( STANDARD \)\s*#define AT_PEN_STONE/.test(R.areaPatch('solid').decl), 'not in the mirror and the probes');
-  ok(/gl_FragColor\.a = 1\.0 - atPenStone/.test(THREE.ShaderChunk.tonemapping_fragment) && /1\.0 - texture2D\( tScene, vUv \)\.a/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha');
+  ok(new RegExp(`gl_FragColor\\.a = 1\\.0 - ${S.INK.pen.toFixed(3).replace('.', '\\.')} \\* atPenStone`).test(THREE.ShaderChunk.tonemapping_fragment) && S.INK.pen < 0.7 && /\( 1\.0 - qa \) \/ \$\{INK\.pen/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha (never as deep as the mark of the Mason)');
   const out = new Float32Array(20);
   const pal = A.INK_PALETTES[1];
   const lum = (i) => out[i] * 0.2126 + out[i + 1] * 0.7152 + out[i + 2] * 0.0722;

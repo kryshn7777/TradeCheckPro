@@ -5,6 +5,8 @@
  *   STRANDS  hang from the lower jaw: thick, slow, swinging as the head moves, growing longer until the end lets go
  *   DROPS    fall, are thrown when the head whips round, fly in front of it when it strikes; each knows from the start where it will land
  *   STAINS   where they land, on floor and wall; more where more has fallen; the oldest go first
+ *   POOLS    what lands on a floor runs together and spreads there as a fluid (sim/bloodPool.js); a strand that reaches the floor lies on it and
+ *            pours into its pool; an open mouth pours in streams
  *
  * Hanging over you without a sound (masonPattern.js: 'climb' 'above' 'face') the drops are all there is to tell you: first a few metres off,
  * then nearer, then on you ('mason:drip' {x, y, z, near, above}, 'mason:drip:you').
@@ -13,10 +15,12 @@
  *                          mode '' | 'above' | 'strike' | 'hurt', level, player}
  * Pure (no three.js, no DOM), deterministic.
  */
+import { BloodPool } from './bloodPool.js';
+
 export const OOZE = Object.freeze({
   strands: 11,
   nodes: 6,
-  drops: 64,
+  drops: 96,
   stains: 56,
   lenLo: 0.22,
   lenHi: 1.9, // m a strand grows to before it lets go (its head is as tall as a door)
@@ -25,6 +29,10 @@ export const OOZE = Object.freeze({
   fall: 42, // m a drop is followed
   stainT: 75, // s a stain stays when nobody needs its place
   range: 46, // m from you: farther off nothing runs
+  weight: 0.34, // of a drop's volume that counts in the pool (it is a very big head)
+  lie: 3.2e-4, // m3/s a strand pours that lies on the floor
+  gush: 3, // strands that pour when the mouth stands open
+  gushT: 0.055, // s between the drops of such a stream
 });
 
 const N = OOZE.nodes;
@@ -40,9 +48,16 @@ export class MasonOoze {
     this.len = new Float32Array(OOZE.strands);
     this.rate = new Float32Array(OOZE.strands);
     this.drops = [];
-    for (let i = 0; i < OOZE.drops; i++) this.drops.push({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 0, T: 0, land: false, lx: 0, ly: 0, lz: 0, nx: 0, ny: 1, nz: 0, above: false, near: false });
+    for (let i = 0; i < OOZE.drops; i++) this.drops.push({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, t: 0, T: 0, land: false, lx: 0, ly: 0, lz: 0, nx: 0, ny: 1, nz: 0, above: false, run: false, near: false });
     this.stains = [];
     for (let i = 0; i < OOZE.stains; i++) this.stains.push({ on: false, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, size: 0, want: 0, age: 0, seed: 0, run: 0 });
+    this.floor = new Float32Array(OOZE.strands).fill(-1e9); // the stone under each strand
+    this._fi = 0;
+    this.pool = new BloodPool();
+    this.pool.onSpill = (x, y, z, nx, nz) => this._spill(x, y, z, nx, nz);
+    this._c = null;
+    this._gushT = 0;
+    this._gi = 0;
     this._si = 0;
     this._di = 0;
     this.live = false; // strands are placed
@@ -70,6 +85,7 @@ export class MasonOoze {
   reset() {
     for (const d of this.drops) d.on = false;
     for (const s of this.stains) s.on = false;
+    this.pool.reset();
     this.live = false;
     this.shown = false;
   }
@@ -91,8 +107,10 @@ export class MasonOoze {
     this.t += dt;
     if (this._youT > 0) this._youT -= dt;
     if (this._dripT > 0) this._dripT -= dt;
+    this._c = c;
     this._fall(dt, c);
     this._age(dt);
+    if (c.level) this.pool.step(dt, c.level);
     this.shown = !!c.on;
     if (!c.on) {
       this.live = false;
@@ -100,6 +118,7 @@ export class MasonOoze {
       return;
     }
     if (!this.live) this._place(c);
+    this._feel(c);
     this._aboveT = c.mode === 'above' ? this._aboveT + dt : 0;
     this._strands(dt, c);
     if (c.mode === 'strike' || c.mode === 'hurt') {
@@ -110,6 +129,35 @@ export class MasonOoze {
         this._spray(c);
       }
     } else this._sprayT = 0;
+    if ((c.open || 0) > 0.3 && this.live) {
+      // an open mouth pours: from the ends of a few strands, drop on drop
+      this._gushT -= dt;
+      while (this._gushT <= 0) {
+        this._gushT += OOZE.gushT / OOZE.gush;
+        this._gi = (this._gi + 1) % OOZE.gush;
+        const a = (Math.floor(((this._gi + 0.5) * OOZE.strands) / OOZE.gush) * N + 2) * 3;
+        const P = this.pos;
+        this._drop(c, P[a], P[a + 1], P[a + 2], (this._rnd() - 0.5) * 0.22, -1.2, (this._rnd() - 0.5) * 0.22, 0.026 + 0.016 * this._rnd(), false).run = true;
+      }
+    } else this._gushT = 0;
+  }
+
+  /** Blood that ran over an edge. */
+  _spill(x, y, z, nx, nz) {
+    if (this._c) this._drop(this._c, x, y, z, nx * 0.25, 0, nz * 0.25, 0.034 + 0.014 * this._rnd(), false);
+  }
+
+  /** The stone under the strands, two of them a frame. */
+  _feel(c) {
+    const lv = c.level;
+    if (!lv || !lv.raycast) return;
+    for (let k = 0; k < 2; k++) {
+      const i = this._fi;
+      this._fi = (i + 1) % OOZE.strands;
+      const a = i * N * 3;
+      const h = lv.raycast(this.pos[a], this.pos[a + 1] + 0.05, this.pos[a + 2], 0, -1, 0, OOZE.lenHi * 1.3, this._hit);
+      this.floor[i] = h && h.t > 0.02 ? h.y : -1e9;
+    }
   }
 
   _place(c) {
@@ -177,6 +225,23 @@ export class MasonOoze {
           }
         }
       }
+      // the floor: it lies on it, sticks to it, and pours into the pool there
+      const fy = this.floor[i] + 0.012;
+      let down = 0;
+      for (let k = 1; k < N; k++) {
+        const o = a + k * 3;
+        if (P[o + 1] >= fy || P[a + 1] <= fy) continue;
+        P[o + 1] = Q[o + 1] = fy;
+        P[o] = Q[o] += (P[o] - Q[o]) * 0.2;
+        P[o + 2] = Q[o + 2] += (P[o + 2] - Q[o + 2]) * 0.2;
+        if (!down) down = o;
+      }
+      if (down && c.level) {
+        this.pool.pour(c.level, P[down], this.floor[i], P[down + 2], OOZE.lie * (1 + 2 * (c.open || 0)) * dt);
+        if (this.len[i] > P[a + 1] - fy + 0.3) this.len[i] -= 0.8 * dt; // what reaches the pool runs off into it
+        else this.len[i] += OOZE.grow * 0.3 * dt;
+        continue;
+      }
       // it grows, and its end lets go: heavier the longer it hung; whipped about, sooner
       const e = a + (N - 1) * 3;
       const v = len3(P[e] - Q[e], P[e + 1] - Q[e + 1], P[e + 2] - Q[e + 2]) / dt;
@@ -215,6 +280,7 @@ export class MasonOoze {
     this._di = (this._di + 1) % OOZE.drops;
     const p = c.player;
     d.above = c.mode === 'above';
+    d.run = false; // one of a stream: drawn as a piece of it (oozeView.js)
     d.near = false;
     if (d.above && own && p) {
       // over you: they fall ever nearer to you (its head follows you), a hand's breadth at last
@@ -245,12 +311,12 @@ export class MasonOoze {
     this.stats.drops++;
     // where it will land: along the arc, a few straight pieces
     const lv = c.level;
-    if (!lv || !lv.raycast) return;
+    if (!lv || !lv.raycast) return d;
     let ax = x;
     let ay = y;
     let az = z;
     let t = 0;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 16; i++) {
       const v = Math.abs(vy) + OOZE.gravity * t;
       const s = Math.min(0.45, 2.6 / Math.max(2, v + Math.abs(vx) + Math.abs(vz)));
       const q = t + s;
@@ -269,7 +335,7 @@ export class MasonOoze {
         d.ly = h.y;
         d.lz = h.z;
         this._face(h.solid, h.x, h.y, h.z, d);
-        return;
+        return d;
       }
       ax = bx;
       ay = by;
@@ -278,6 +344,7 @@ export class MasonOoze {
       if (y - by > OOZE.fall) break;
     }
     d.T = t;
+    return d;
   }
 
   _face(s, x, y, z, o) {
@@ -322,13 +389,29 @@ export class MasonOoze {
       if (d.t < d.T) continue;
       d.on = false;
       if (!d.land) continue;
-      this._stain(d.lx, d.ly, d.lz, d.nx, d.ny, d.nz, d.r, d.t);
+      this._land(d, c.level);
       const near = p ? len3(d.lx - p.x, d.ly - p.y, d.lz - p.z) : 99;
       if (near < 16 && d.r > 0.02 && this._dripT <= 0) {
         this._dripT = 0.09;
         this._emit('mason:drip', d.lx, d.ly, d.lz, near, d.above);
       }
     }
+  }
+
+  /** On a floor it joins the pool; from a wall half of it runs down to the floor below. */
+  _land(d, level) {
+    const v = 4.19 * d.r * d.r * d.r * OOZE.weight;
+    if (d.ny > 0.5) {
+      const deep = this.pool.depthAt(d.lx, d.ly, d.lz);
+      this.pool.pour(level, d.lx, d.ly, d.lz, v);
+      if (deep > 0.001) return;
+    } else if (d.ny > -0.5 && level && level.raycast) {
+      const x = d.lx + d.nx * 0.1;
+      const z = d.lz + d.nz * 0.1;
+      const h = level.raycast(x, d.ly, z, 0, -1, 0, 3.5, this._hit);
+      if (h && h.t > 0.02) this.pool.pour(level, h.x, h.y, h.z, v * 0.5);
+    }
+    this._stain(d.lx, d.ly, d.lz, d.nx, d.ny, d.nz, d.r, d.t);
   }
 
   _stain(x, y, z, nx, ny, nz, r, t) {

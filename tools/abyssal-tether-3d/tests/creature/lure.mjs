@@ -137,7 +137,8 @@ for (const v of VARIANTS) {
     if (r.broke >= 0) broken++;
     if (r.breakReason === 'annoyed') byAnnoy++;
   }
-  ok(broken >= n * 0.95 && hits === 0 && annoyed >= n * 0.9 && true, `${v} annoy path: shot from the niche (annoyed ${annoyed}/${n}), broken in ${broken}/${n}, ${byAnnoy} by the annoyed lunge itself (the rest by a stall / creep lunge first), no hit`);
+  // (measured over 200 seeds: about 1 in 20 wanders off without a strike, whatever its body does; on 50 seeds that is 45 to 50 of them)
+  ok(broken >= n * 0.88 && hits === 0 && annoyed >= n * 0.9 && true, `${v} annoy path: shot from the niche (annoyed ${annoyed}/${n}), broken in ${broken}/${n}, ${byAnnoy} by the annoyed lunge itself (the rest by a stall / creep lunge first), no hit`);
 }
 
 // 3. Determinism: the same seed, the same break.

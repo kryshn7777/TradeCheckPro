@@ -72,9 +72,16 @@ void main() {
   float o = 0.0; // bends toward us and outlines, seen from the far side
   float i2 = 0.0; // bends away
   float lo = d0;
+  float qa = texture2D( tScene, vUv ).a;
+  float me = 1.0 - smoothstep( 0.1, 0.3, qa ); // the Mason draws itself (inkShade.js atDread)
+  float rim = 0.0; // ... and stands out of the picture in a heavy, uneven edge
+  float thick = 2.1 + 0.7 * sin( vUv.x * 83.0 + 2.0 * sin( vUv.y * 61.0 ) );
   for ( int i = 0; i < 4; i ++ ) {
     float a = 0.7853982 * float( i );
     vec2 r = vec2( cos( a ), sin( a ) ) * e;
+    #ifdef BRUSH
+      rim = max( rim, max( 1.0 - texture2D( tScene, vUv + r * thick ).a, 1.0 - texture2D( tScene, vUv - r * thick ).a ) );
+    #endif
     float p = dio( vUv + r );
     float q = dio( vUv - r );
     lo = min( lo, min( p, q ) );
@@ -85,7 +92,9 @@ void main() {
   float k = 1.0 / ( max( d0, 1e-4 ) * uPx.z * px ); // bend as the change of slope across the pen
   float ink = smoothstep( 0.9, 2.4, o * k );
   ink = max( ink, 0.75 * smoothstep( 1.3, 3.0, i2 * k ) * step( d0 * 0.93, lo ) ); // (the near side of an outline is not a corner)
-  ink = max( ink, 1.0 - texture2D( tScene, vUv ).a ); // the joints of the masonry (areaStone.js), drawn by the stone itself
+  ink = mix( ink, smoothstep( 1.6, 3.4, o * k ) * smoothstep( 0.05, 0.11, dn / max( d0, 1e-4 ) - 1.0 ), me ); // on the Mason: one limb before another, no more
+  ink = max( ink, clamp( ( 1.0 - qa ) / ${INK.pen.toFixed(2)}, 0.0, 1.0 ) * ( 1.0 - me ) ); // the joints of the masonry (areaStone.js), drawn by the stone itself
+  ink = max( ink, smoothstep( 0.72, 0.95, rim ) * ( 1.0 - me ) * step( d0, dn * 0.999 ) );
   ink *= 1.0 - smoothstep( uPx.w * 0.45, uPx.w, 1.0 / max( dn, 1e-4 ) );
   gl_FragColor = vec4( c, ink );
 }
@@ -93,6 +102,7 @@ void main() {
 
 const PRESS_FRAG = /* glsl */ `
 uniform sampler2D tPaint;
+uniform sampler2D tScene;
 uniform vec2 uTexel;
 uniform float uPx1;  // tangent of one pixel
 uniform vec4 uPen;  // stroke distance (px), haze distance (m), show the ink alone, strength of the hatching
@@ -119,9 +129,10 @@ ${INK_GLSL}void main() {
     h = atStrokes( s, uPen.x, uPx1 * dist ) * uPen.w * ( 1.0 - smoothstep( uPen.y * 0.35, uPen.y, dist ) );
   }
   bool open = dist > 300.0 && uInkVR[ 3 ].a > 0.0; // the sky dome brings its picture with it (inkShade.js patchVoid)
-  if ( ! open ) c = atPress( c, h );
+  float me = 1.0 - smoothstep( 0.1, 0.3, texture2D( tScene, vUv ).a ); // the Mason: it is drawn already
+  if ( ! open ) c = mix( atPress( c, h ), c, me );
   c = mix( c, ${f3(INK.color)}, ink );
-  if ( ! open ) c = atFar( c, dist, w.y * dist );
+  if ( ! open ) c = mix( c, atFar( c, dist, w.y * dist ), 1.0 - 0.5 * me );
   if ( uPen.z > 0.5 ) c = vec3( 1.0 - ink );
   gl_FragColor = vec4( c, 1.0 );
 }
@@ -180,7 +191,7 @@ export class InkStyle {
     const make = (name, frag, uniforms, defines) => new THREE.ShaderMaterial({ name, vertexShader: VERT, fragmentShader: frag, uniforms, defines: defines || {}, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: THREE.NoBlending });
     this.mats = {
       paint: make('ink.paint', PAINT_FRAG, { tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPx: this.u.px }, brush),
-      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
+      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
     };
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));

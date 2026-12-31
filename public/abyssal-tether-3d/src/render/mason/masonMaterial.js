@@ -182,7 +182,11 @@ vec3 mPreFog = gl_FragColor.rgb;
 #ifdef USE_FOG
 {
   ${fogExpr()}
-  gl_FragColor.rgb = mix( mPreFog, fogColor, min( mFog, uFogCap ) ) + totalEmissiveRadiance * uGlowPierce * mFog;
+  float mCap = uFogCap;
+  #if defined( TONE_MAPPING ) && defined( AT_DREAD )
+  if ( uInkVR[ 0 ].x + uInkVR[ 0 ].w > 0.0 ) mCap *= 0.45; // in the drawing it stands black before the haze
+  #endif
+  gl_FragColor.rgb = mix( mPreFog, fogColor, min( mFog, mCap ) ) + totalEmissiveRadiance * uGlowPierce * mFog;
 }
 #endif`;
 const PARS = `#include <common>
@@ -222,6 +226,7 @@ const LIFE = `
 export function patchMasonBody(mat, U, unit = 1) {
   mat.userData.masonUniforms = U;
   mat.side = THREE.FrontSide; // every part is a closed volume
+  mat.defines = { ...mat.defines, AT_DREAD: 'atDread( atDc, atDn, atDv, mAo, vMasonMask )' }; // the stylized look (inkShade.js)
   mat.metalness = 1;
   mat.roughness = 1;
   if (mat.normalScale) mat.normalScale.multiplyScalar(1.05);
@@ -291,6 +296,12 @@ export function patchMasonEye(mat, U) {
   mat.userData.masonUniforms = U;
   mat.side = THREE.FrontSide;
   mat.roughness = 0.07;
+  // the stylized look: one burns, one is dead and white; the pupil a hole in both
+  mat.defines = {
+    ...mat.defines,
+    AT_DREAD:
+      'mix( mix( vec3( 1.0, 0.03, 0.015 ), mix( vec3( 1.0, 0.42, 0.2 ), vec3( 1.0, 0.03, 0.015 ), eFar ), eIn ), vec3( 0.86, 0.84, 0.76 ), eBlind * ( 1.0 - 0.8 * eFar ) ) * ( 1.0 - ePup * eIn * ( 1.0 - eFar ) ) * ( 1.0 - 0.9 * eLid ) * smoothstep( 0.95, 0.5, eR )',
+  };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     shader.vertexShader = shader.vertexShader

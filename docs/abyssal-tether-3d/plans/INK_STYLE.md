@@ -36,6 +36,22 @@ no outline.
 
 **Not measured yet:** the frame time on a real headset. If it is too slow there, the governor and the Low setting already drop the strokes.
 
+## The Mason draws itself (`atDread`)
+
+Request: "The shader makes the Mason less menacing, make it more terrifying under the shader. A lot of lines on its face currently."
+
+The steps, hatching and lines that suit masonry made its face a grey scribble. Its materials (and its blood) now carry the define `AT_DREAD`, and the tone
+mapping step hands them to a drawing of their own:
+
+- **Black first.** One hard light from below, on one side. Folds, holes, everything that turns away from the eye: black.
+- **Then three things only:** bone and teeth in a warm white, meat in pure red, skin in one grey that fades out of the black.
+- **Eyes:** one burning red with a black pupil in a black socket, one dead and white.
+- **No lines over it.** Only where one limb passes before another. Around the whole of it runs one heavy, uneven black edge.
+- **It comes out of the haze first:** the air takes half as much from it as from the walls.
+
+On the flat screen it tells the page with its alpha (0 = drawn already; the joints of the stone use 1 to 0.4). `bloodBlend()` writes the same mark for blood, so blood
+stays red in every area's colours. All colours and limits: `DREAD_INK`. The realistic look is unchanged.
+
 ## Numbers
 
 All in `INK` (`inkShade.js`). `renderer.ink.show = true` shows the lines alone; `renderer.ink.forceVR = true` shows the headset's version on the flat screen.
@@ -53,7 +69,10 @@ same weight. All of it is data in `src/data/areas.js`, per area, for level 1 onl
 - **Colours** (`INK_PALETTES`): the shadows lean to one hue and the lit side to another from the other side of the wheel, at the same lightness. None of it
   through the night vision goggles.
 - **Distance** (`atFar`): from 9 m on things sink into the haze colour of the place, ink included; what glows shines through.
-- **Openings into nothing** (`patchVoid`): the sky dome shows three rows of arcades, one paler than the other, where there was a flat rectangle.
+- **Openings into nothing** (`patchVoid`): a round building without top or bottom stands behind every opening: three rings of pointed arches, the near one dark
+  and inked, with lit ledges, reveals and railings, the two behind it paler, a lamp in a window here and there. It is drawn on the sky dome after the fog, so
+  no fog hides it, and equally light in every area (only its colour is the area's). The great hanging shapes in front of it (`patchFar`) are darker than all
+  three rings and no longer stand closer than 55 m to the wall, where one of them alone filled a window.
 - **Waterfalls** (`waterView.js`): strands with hard edges and gaps, ragged sides, foam where they land. They were pale bars.
 
 The realistic look has none of this (the same uniforms are 0). In a headset the joints, colours and distance work inside the materials; the extra cost is two

@@ -1,6 +1,7 @@
 /* THE LANTERN — render/oozeView.js
  * MASON_BLOOD.md: draws what runs from the Mason's mouth (sim/masonOoze.js).
  *   the strands and the drops in one mesh (rounded tubes, tears drawn out along their fall): one draw call, ~2,000 triangles at most
+ *   the pools on the floor: render/bloodPoolView.js, one draw call
  *   the stains as instanced quads of the blood atlas (assets/textures/blood_atlas.png), wet: they catch the light: one draw call
  *
  *   new OozeView(scene, sim)   .load()   .update()   .dispose()
@@ -8,6 +9,8 @@
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
 import { OOZE } from '../sim/masonOoze.js';
+import { BloodPoolView, bloodBlend } from './bloodPoolView.js';
+import { INK_VR } from './inkShade.js';
 
 const ATLAS = new URL('../../assets/textures/blood_atlas.png', import.meta.url).href;
 // cells of the atlas (blood_atlas.json): [u0, v0, u1, v1]
@@ -48,6 +51,7 @@ const FRAG = /* glsl */ `
 #include <common>
 #include <fog_pars_fragment>
 uniform sampler2D uMap;
+uniform vec4 uInkVR[ 5 ];
 varying vec2 vUv;
 varying vec3 vW;
 varying vec3 vN;
@@ -56,6 +60,12 @@ void main() {
   vec4 t = texture2D(uMap, vUv);
   float a = t.a * vFade;
   if (a < 0.02) discard;
+  if (uInkVR[0].x + uInkVR[0].w > 0.0) { // the stylized look: red and nothing else (inkShade.js)
+    float k = smoothstep(0.35, 0.35 + fwidth(a) + 0.02, a);
+    if (k < 0.02) discard;
+    gl_FragColor = vec4(mix(vec3(0.3, 0.0, 0.01), vec3(0.72, 0.03, 0.03), smoothstep(0.42, 0.5, a + 0.25 * t.r)), k);
+    return;
+  }
   vec3 V = cameraPosition - vW;
   float d = length(V);
   V /= d;
@@ -108,6 +118,7 @@ export class OozeView {
     geo.setIndex(this.index).setDrawRange(0, 0);
     this.material = new THREE.MeshStandardMaterial({ color: 0xa00c08, roughness: 0.13, metalness: 0, emissive: 0x5a0402, emissiveIntensity: 0.75 });
     this.material.name = 'mason-blood';
+    this.material.defines = { ...this.material.defines, AT_DREAD: 'atDread( atDc * 1.6, atDn, atDv, 1.0, vec4( 1.0, 0.0, 0.0, 0.0 ) )' }; // the stylized look: red, whatever the colours of the place
     patchMaterial(this.material, { lit: true, grade: true });
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.name = 'mason-blood';
@@ -115,6 +126,7 @@ export class OozeView {
     this.mesh.matrixAutoUpdate = false;
     this.mesh.visible = false;
     scene.add(this.mesh);
+    this.pools = new BloodPoolView(scene, sim.pool);
     this.stainMesh = null;
     this._loading = false;
     this._m = new THREE.Matrix4();
@@ -139,14 +151,14 @@ export class OozeView {
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: null } }]),
       vertexShader: VERT,
       fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
+      ...bloodBlend(),
       fog: true,
       polygonOffset: true,
       polygonOffsetFactor: -5,
       polygonOffsetUnits: -5,
     });
     m.uniforms.uMap.value = t;
+    m.uniforms.uInkVR = { value: INK_VR };
     this.stainMesh = new THREE.InstancedMesh(g, m, OOZE.stains);
     this.stainMesh.name = 'mason-stains';
     this.stainMesh.frustumCulled = false;
@@ -185,6 +197,8 @@ export class OozeView {
       this.index.needsUpdate = true;
     }
     this._stains();
+    this.pools.t = s.t % 1000;
+    this.pools.update();
   }
 
   /** A strand: a tube along its nodes, thick at the lip, thin in the middle, a bead at its end. */
@@ -266,7 +280,7 @@ export class OozeView {
     const ty = d.vy / v;
     const tz = d.vz / v;
     const r = d.r;
-    const tail = r * (1.6 + Math.min(4.5, v * 0.32));
+    const tail = d.run ? Math.max(r * 2, v * OOZE.gushT * 1.25) : r * (1.6 + Math.min(4.5, v * 0.32));
     const o = at * 3;
     P[o] = d.x - tx * tail;
     P[o + 1] = d.y - ty * tail;
@@ -358,5 +372,6 @@ export class OozeView {
       m.material.dispose();
     }
     if (this.atlas) this.atlas.dispose();
+    this.pools.dispose();
   }
 }

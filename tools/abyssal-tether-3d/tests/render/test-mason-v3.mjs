@@ -77,7 +77,9 @@ ok('every shader anchor is found (a renamed three.js chunk would silently drop t
     const eye = /Emissive/i.test(mat.name);
     assert.ok(sh.vertexShader.includes('vMasonMask = _mask;'), mat.name + ' mask');
     assert.ok(sh.fragmentShader.includes('uNear.x'), mat.name + ' near dissolve');
-    assert.ok(sh.fragmentShader.includes('uFogCap )'), mat.name + ' fog cap');
+    assert.ok(/min\( mFog, (uFogCap|mCap)/.test(sh.fragmentShader), mat.name + ' fog cap');
+    assert.ok(/^atDread\(/.test(mat.defines.AT_DREAD) || eye, mat.name + ' has its own drawing in the stylized look (inkShade.js)');
+    assert.ok(mat.defines.AT_DREAD, mat.name + ' AT_DREAD');
     if (eye) assert.ok(sh.fragmentShader.includes('float ePup') && sh.fragmentShader.includes('totalEmissiveRadiance = eRed') && sh.vertexShader.includes('vEyeUv ='), 'the iris and its glow');
     else {
       assert.ok(sh.fragmentShader.includes('uAmb * mAo'), 'ambient');
