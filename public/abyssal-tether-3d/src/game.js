@@ -3755,7 +3755,6 @@ export class Game3D {
     }
     const hood = inRun && this.hood && this.hood.k > 0 ? this.hood : null; // THE HOOD: the flame pinched to a slit, the shaft goes black
     if (hood) f *= hood.lightMul; // x(1 - 0.93 k)
-    r.lanternLevel = f / (inRun ? lanternFadeAt(r.depthF || 0) : 1); // (the drawn circle does not shrink with depth: it has to matter most down there)
     if (L.base === L.base) r.lanternBase = L.base * f;
     else r.lantern.intensity *= f;
     if (L.range > 0) r.lantern.distance = L.range * (0.6 + 0.4 * f) * (hood ? hood.rangeMul : 1); // x(0.25 + 0.75 (1 - k))

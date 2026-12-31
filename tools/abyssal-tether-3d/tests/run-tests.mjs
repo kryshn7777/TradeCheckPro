@@ -85,7 +85,6 @@ const suites = [
   ['render: surfaces of Chapter I (procedural noise, relief / roughness layers, the floor mirror: geometry, cost, nothing left behind)', 'render/test-surface-maps.mjs'],
   ['render: depth of field (blur formula, when it is on, what stays sharp, one frame on a recording renderer, the setting)', 'render/test-depth-of-field.mjs'],
   ['render: stylized look (the switch, light in steps, the headset version, one frame on a recording renderer, back to realistic)', 'render/test-ink-style.mjs'],
-  ['render: drawn light (pools beside the ways, the circle of the lantern, one accent colour per area; no new bake, nothing in level 2)', 'render/test-drawn-light.mjs'],
   ['render: the rope braid (no seam, how much of it glows, hardware never does, the far average)', 'render/test-rope-braid.mjs'],
   ['render: the light of the haze itself (air light volumes, nine colours by direction, shader twin, off = the old fog)', 'render/test-air-light.mjs'],
   ['render: night vision really lights the scene (gain, infrared lamp, pale tint) and shows the health panel', 'render/test-night-vision-look.mjs'],

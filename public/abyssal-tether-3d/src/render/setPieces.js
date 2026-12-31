@@ -16,7 +16,6 @@
 import * as THREE from 'three';
 import { getKTX2Loader, patchMaterial } from './materials.js';
 import { SET_KINDS } from '../sim/setPieceKinds.js';
-import { INK_PALETTES } from '../data/areas.js';
 
 const url = (p) => new URL('../../assets/' + p, import.meta.url).href;
 export const SET_FILES = Object.freeze({ model: url('models/set_pieces.bin'), albedo: url('textures/props_albedo.ktx2'), nr: url('textures/props_nr.ktx2') });
@@ -44,15 +43,6 @@ export function parseSetPieces(buffer) {
 }
 
 const FLAME = [1.0, 0.42, 0.1];
-/** Where the cloth lies in the atlas [u0, v0, u1, v1] (v from the top): the banner's, the tarpaulin's. The stylized look dyes it in the area's own colour. */
-const CLOTH = [[0.75, 0.25, 1, 0.375], [0, 0.25, 0.25, 0.5]];
-/** The colour that belongs to one area alone (data/areas.js `accent`), linear, 0..255; none (level 2): no dye. */
-export function accentOf(chapter, section) {
-  const l = INK_PALETTES[chapter];
-  const p = l && l[Math.max(0, Math.min(l.length - 1, section | 0))];
-  if (!p || !p.accent) return null;
-  return [1, 3, 5].map((i) => Math.round(255 * Math.pow(parseInt(p.accent.slice(i, i + 2), 16) / 255, 2.2)));
-}
 
 /** The material: the level's lit patch with the atlas read in its own packing. */
 export function setPieceMaterial(albedo, nr, time) {
@@ -64,20 +54,15 @@ export function setPieceMaterial(albedo, nr, time) {
   mat.onBeforeCompile = (sh, r) => {
     prev.call(mat, sh, r);
     sh.uniforms.uSetT = time;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSet;\nattribute vec4 aDye;\nvarying vec4 vSet;\nvarying vec4 vDye;\n').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSet = aSet;\n  vDye = aDye;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSet;\nvarying vec4 vSet;\n').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSet = aSet;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vSet;\nvarying vec4 vDye;\nuniform float uSetT;\n')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vSet;\nuniform float uSetT;\n')
       .replace(
         '#include <map_fragment>',
         `vec4 atPA = texture2D( map, vMapUv ); // colour, metal
   vec3 atPN = texture2D( normalMap, vNormalMapUv ).xyz; // normal x, y, roughness
   // no two of a kind are alike: some are paler, some sootier
   float atTone = vSet.y * 2.0 * ( 0.78 + 0.44 * vSet.w );
-  float atDye = uInkVR[ 0 ].x + uInkVR[ 0 ].w > 0.0 ? step( 0.02, max( vDye.r, max( vDye.g, vDye.b ) ) ) : 0.0;
-  if ( atDye > 0.0 ) { // cloth: its own folds, stains and gold thread, in the colour of the place
-    float atHi = max( atPA.r, max( atPA.g, atPA.b ) );
-    atPA.rgb = mix( vDye.rgb * 1.5 * clamp( atHi * 3.2, 0.35, 1.25 ), atPA.rgb * 1.4, vDye.a * smoothstep( 0.3, 0.6, atPA.g / max( atPA.r, 1e-3 ) ) * smoothstep( 0.1, 0.25, atPA.g ) );
-  }
   diffuseColor.rgb *= atPA.rgb * mix( vec3( 1.0 ), vec3( 1.05, 1.0, 0.92 ), vSet.w ) * atTone * vSet.x;`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 1.0, atPN.z, 0.4 + 0.6 * vSet.x );')
@@ -93,7 +78,6 @@ export function setPieceMaterial(albedo, nr, time) {
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vDye.rgb * ( 0.16 * atDye * clamp( dot( atPA.rgb, vec3( 1.2 ) ), 0.3, 1.0 ) ); // (a colour you find again, also where no light falls)
   if ( vSet.z > 0.02 ) { // a flame (1) or live coal (~0.3)
     float atF = 0.8 + 0.2 * sin( uSetT * 11.0 + vSet.w * 40.0 ) * sin( uSetT * 5.3 + vSet.w * 17.0 );
     totalEmissiveRadiance += vec3( ${FLAME.map((v) => v.toFixed(3)).join(', ')} ) * 3.2 * atF * vSet.z * vSet.z;
@@ -150,7 +134,7 @@ export class SetPiecesView {
     this.game = game;
     this.scene = game.renderer.scene;
     this.level = game.level;
-    this.list = ((this.level && this.level.setPieces) || []).concat((this.level && this.level.wayPieces) || []);
+    this.list = (this.level && this.level.setPieces) || [];
     this.ready = this.loading = this.failed = false;
     this.error = null;
     this.data = null;
@@ -215,7 +199,6 @@ export class SetPiecesView {
   /** From parsed models and two textures (also the tests). */
   build(data, albedo, nr) {
     this.data = data;
-    this.chapter = this.game.chapter === 2 ? 2 : 1;
     this.textures = [albedo, nr];
     const T = (this.T = SET_TIERS[this.tier]);
     // the pieces: their middle and how far they reach
@@ -230,7 +213,7 @@ export class SetPiecesView {
       const cz = k.d / 2;
       const dx = [0, 1, 0, -1][q];
       const dz = [1, 0, -1, 0][q];
-      this.items.push({ p, L, s, q, x: p[1] + dx * cz * s, y: p[2] + cy * s, z: p[3] + dz * cz * s, r: 0.5 * Math.hypot(k.w, k.h, k.d) * s, slot: [-1, -1, -1], d: 0, want: -1, dye: accentOf(this.chapter, this.level.sectionIndexAt ? this.level.sectionIndexAt(p[2] - (k.at === 'face' ? k.lift : 0) - 0.5) : 0), lights: k.lights || [] });
+      this.items.push({ p, L, s, q, x: p[1] + dx * cz * s, y: p[2] + cy * s, z: p[3] + dz * cz * s, r: 0.5 * Math.hypot(k.w, k.h, k.d) * s, slot: [-1, -1, -1], d: 0, want: -1, lights: k.lights || [] });
     }
     // the pool: slots of one size per level of detail
     const cap = [0, 0, 0];
@@ -243,9 +226,8 @@ export class SetPiecesView {
     const nor = (this.nor = new THREE.BufferAttribute(new Int8Array(n * 4), 4, true));
     const uv = (this.uv = new THREE.BufferAttribute(new Uint16Array(n * 2), 2, true));
     const set = (this.set = new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
-    const dye = (this.dye = new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
     const geo = new THREE.BufferGeometry();
-    for (const [k, a] of [['position', pos], ['normal', nor], ['uv', uv], ['aSet', set], ['aDye', dye]]) geo.setAttribute(k, a.setUsage(THREE.DynamicDrawUsage));
+    for (const [k, a] of [['position', pos], ['normal', nor], ['uv', uv], ['aSet', set]]) geo.setAttribute(k, a.setUsage(THREE.DynamicDrawUsage));
     const index = (this.index = new THREE.BufferAttribute(new Uint32Array(Math.ceil(T.tris * 3 + Math.max(...icap))), 1).setUsage(THREE.DynamicDrawUsage));
     geo.setIndex(index).setDrawRange(0, 0);
     this.material = setPieceMaterial(albedo, nr, this.time);
@@ -273,7 +255,7 @@ export class SetPiecesView {
     }
     this._buildGlow(T.glow);
     this.stats.verts = n;
-    this.stats.bytes = n * 28 + index.array.byteLength;
+    this.stats.bytes = n * 24 + index.array.byteLength;
     this.ready = true;
     this._last.set(1e9, 1e9, 1e9);
   }
@@ -306,8 +288,6 @@ export class SetPiecesView {
     const N = this.nor.array;
     const U = this.uv.array;
     const S = this.set.array;
-    const Y = this.dye.array;
-    const dye = it.dye;
     const c = [1, 0, -1, 0][it.q];
     const s = [0, 1, 0, -1][it.q];
     const k = it.s / 4096;
@@ -333,12 +313,8 @@ export class SetPiecesView {
       S[o * 4 + 1] = u8[b + 17];
       S[o * 4 + 2] = u8[b + 18];
       S[o * 4 + 3] = tone;
-      let c0 = -1;
-      if (dye) for (let q = 0; q < CLOTH.length; q++) if (u16[a + 6] > CLOTH[q][0] * 65535 && u16[a + 6] < CLOTH[q][2] * 65535 && u16[a + 7] > CLOTH[q][1] * 65535 && u16[a + 7] < CLOTH[q][3] * 65535) c0 = q;
-      for (let q = 0; q < 3; q++) Y[o * 4 + q] = c0 < 0 ? 0 : dye[q];
-      Y[o * 4 + 3] = c0 === 0 ? 255 : 0; // (gold thread on the banners)
     }
-    for (const a of [this.pos, this.nor, this.uv, this.set, this.dye]) {
+    for (const a of [this.pos, this.nor, this.uv, this.set]) {
       a.addUpdateRange(slot.base * a.itemSize, vn * a.itemSize);
       a.needsUpdate = true;
     }
@@ -415,7 +391,7 @@ export class SetPiecesView {
     }
     // write what is wanted and not there yet: the nearest first, a few thousand vertices a frame
     let room = T.write;
-    for (const a of [this.pos, this.nor, this.uv, this.set, this.dye]) a.clearUpdateRanges();
+    for (const a of [this.pos, this.nor, this.uv, this.set]) a.clearUpdateRanges();
     for (const i of this._near) {
       if (room <= 0) break;
       const it = this.items[i];

@@ -27,7 +27,6 @@ export const INK = Object.freeze({
   calm: Object.freeze([6, 26, 0.62]), // far stone: the light in it goes softer from step to step (a scan's grain no longer turns into black and white dots)
   pen: 0.6, // how much of the alpha the stone's joints use: 1 = nothing drawn, 1 - pen = a full line, 0 = the Mason (which draws itself, see atDread)
   mark: 0.3, // ... and this: a thing to take or to use (markMaterial)
-  pool: Object.freeze([0.22, 0.66]), // drawn light (drawnLight.js) works in full up to this lightness and no longer from this one
   gold: Object.freeze([1, 0.83, 0.42]),
   goldFar: Object.freeze([32, 48]), // its edge fades from here to there (m)
 });
@@ -44,13 +43,8 @@ export const DREAD_INK = Object.freeze({
 /** INK_VR: the look's shared uniform, six vec4 (one array: three's uniform clones keep a typed array by reference).
  *  [0] headset strength, strokes 0/1, pen in pixels, flat screen 0/1 (the stone hands its joints to the full-screen pass in its alpha)
  *  [1] what the shadows lean to (luminance 1) and how much, [2] the lit side, [3] the haze of the distance (as the screen shows it) and how much,
- *  [4].x how dark it gets high above the eye, .y how much of the coloured dark is gone with the lantern (drawnLight.js), [5] the colour between light and shadow (luminance 1) and how much of it */
+ *  [4].x how dark it gets high above the eye, [5] the colour between light and shadow (luminance 1) and how much of it */
 export const INK_VR = new Float32Array(24);
-/** The drawn light (drawnLight.js): the lantern's circle and the INK_POOLS nearest pools, each two vec4: middle, 1 / radius^2; colour x strength.
- *  Nearest first: a headset reads INK_POOLS_VR of them. */
-export const INK_POOLS = 10;
-export const INK_POOLS_VR = 5;
-export const INK_LIT = new Float32Array((INK_POOLS + 1) * 8);
 
 const LUM = [0.2126, 0.7152, 0.0722];
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -138,7 +132,7 @@ export function pressLight(l, h = 0, P = INK) {
 
 export const f3 = (v) => `vec3( ${v.map((x) => x.toFixed(4)).join(', ')} )`;
 
-/** Shared by the full-screen press and the materials in a headset. `uInkVR` must be declared before it (and `uInkLit`, AT_LITS: how many of it). */
+/** Shared by the full-screen press and the materials in a headset. `uInkVR` must be declared before it. */
 export const INK_GLSL = /* glsl */ `
 // strokes on the surface: a triangle wave across them, -0.5..0.5. Their distance is px pixels whatever the slant (so a floor seen at a low angle never
 // turns to moire), in sizes that double, faded from one to the next; lim bounds it where the surface breaks off
@@ -154,26 +148,10 @@ float atStrokes( vec2 p, float px, float lim ) {
 }
 // the three sides of a block in the dark, as one draws them: the top lightest, one flank darker than the other (n: in the world)
 float atSide( vec3 n ) { n = n * n; return ( 1.25 * n.y + 1.0 * n.x + 0.68 * n.z ) / max( n.x + n.y + n.z, 1e-6 ); }
-// the drawn light at a place: P, and n the way its surface looks (towards the eye)
-vec3 atPools( vec3 P, vec3 n ) {
-  vec3 s = vec3( 0.0 );
-  for ( int i = 0; i < AT_LITS; i ++ ) {
-    vec4 q = uInkLit[ 2 * i ];
-    vec3 v = q.xyz - P;
-    float d2 = dot( v, v );
-    float k = max( 1.0 - d2 * q.w, 0.0 );
-    s += uInkLit[ 2 * i + 1 ].rgb * k * k * ( 3.0 - 2.0 * k ) * smoothstep( - 0.2, 0.55, dot( n, v ) * inversesqrt( max( d2, 1e-4 ) ) );
-  }
-  return s / ( 1.0 + 0.6 * max( s.r, s.b ) ); // (two lights on one spot are not twice as bright)
-}
 // the light in steps, the colour cleaned up; c as the screen shows it, h the stroke at this spot, d its distance (m),
-// side how light this side of a thing is in the dark (atSide), lit the drawn light here (atPools)
-vec3 atPress( vec3 c, float h, float d, float side, vec3 lit ) {
+// side how light this side of a thing is in the dark (atSide)
+vec3 atPress( vec3 c, float h, float d, float side ) {
   float L = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float mine = smoothstep( ${INK.near[0].toFixed(2)}, ${INK.near[1].toFixed(2)}, d );
-  // drawn light lifts what is dark into the middle tones, with the grain of the thing in it; what is bright already it leaves alone
-  c += lit * ( 0.24 + 0.9 * L ) * ( 1.0 - smoothstep( ${INK.pool[0].toFixed(2)}, ${INK.pool[1].toFixed(2)}, L ) ) * mix( 0.3, 1.0, mine );
-  L = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
   float t = pow( clamp( L, 0.0, 1.0 ), ${INK.lift.toFixed(3)} );
   float x = t * ${INK.steps.toFixed(1)} + h * ( 1.0 - smoothstep( 0.3, 0.56, t ) );
   float i = floor( x );
@@ -189,11 +167,12 @@ vec3 atPress( vec3 c, float h, float d, float side, vec3 lit ) {
   c = mix( c, g * uInkVR[ 1 ].rgb, uInkVR[ 1 ].a * ( 1.0 - smoothstep( 0.1, 0.5, g ) ) );
   c = mix( c, g * uInkVR[ 2 ].rgb, uInkVR[ 2 ].a * smoothstep( 0.35, 0.8, g ) );
   // between the two they cancel each other out (an orange lamp in a blue shadow is grey): there the place has a third colour
+  float mine = smoothstep( ${INK.near[0].toFixed(2)}, ${INK.near[1].toFixed(2)}, d );
   hi = max( c.r, max( c.g, c.b ) );
   st = ( hi - min( c.r, min( c.g, c.b ) ) ) / max( hi, 1e-3 );
   c = mix( c, g * uInkVR[ 5 ].rgb, uInkVR[ 5 ].a * mine * ( 1.0 - smoothstep( ${INK.mud[0].toFixed(2)}, ${INK.mud[1].toFixed(2)}, st ) ) * smoothstep( 0.1, 0.24, g ) * ( 1.0 - smoothstep( 0.5, 0.82, g ) ) );
   // a dark thing is a dark COLOUR, not a hole: black belongs to the pen and to the Mason
-  float deep = ${INK.deep.toFixed(3)} * side * mix( 1.0, ${INK.deepFar[2].toFixed(2)}, smoothstep( ${INK.deepFar[0].toFixed(1)}, ${INK.deepFar[1].toFixed(1)}, d ) ) * mix( 0.55, 1.0, mine ) * ( 1.0 - uInkVR[ 4 ].y );
+  float deep = ${INK.deep.toFixed(3)} * side * mix( 1.0, ${INK.deepFar[2].toFixed(2)}, smoothstep( ${INK.deepFar[0].toFixed(1)}, ${INK.deepFar[1].toFixed(1)}, d ) ) * mix( 0.55, 1.0, mine );
   c = mix( max( c, uInkVR[ 1 ].rgb * deep * min( uInkVR[ 1 ].a * 1.7, 1.0 ) + 0.35 * c ), c, smoothstep( 0.1, 0.34, g ) );
   // an over-bright colour goes toward white, not flat
   hi = max( c.r, max( c.g, c.b ) );
@@ -234,12 +213,10 @@ vec3 atFar( vec3 c, float d, float up ) {
 export function installInk(T) {
   const C = T.ShaderChunk;
   if (C.tonemapping_pars_fragment.indexOf('uInkVR') >= 0) return;
-  for (const k of ['standard', 'physical']) if (T.ShaderLib[k]) Object.assign(T.ShaderLib[k].uniforms, { uInkVR: { value: INK_VR }, uInkLit: { value: INK_LIT } });
+  for (const k of ['standard', 'physical']) if (T.ShaderLib[k]) T.ShaderLib[k].uniforms.uInkVR = { value: INK_VR };
   C.tonemapping_pars_fragment += `
 #ifdef STANDARD
 uniform vec4 uInkVR[ 6 ];
-uniform vec4 uInkLit[ ${2 * (INK_POOLS + 1)} ];
-#define AT_LITS ${INK_POOLS_VR + 1}
 ${INK_GLSL}
 #endif
 `;
@@ -274,15 +251,13 @@ ${INK_GLSL}
     float atId = length( vViewPosition );
     float atIh = 0.0;
     vec3 atIn = nonPerturbedNormal;
-    vec3 atIp = ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
-    vec3 atIw = atIn * mat3( viewMatrix );
-    vec3 atIl = atPools( atIp, atIw );
-    atIw = abs( atIw );
     if ( uInkVR[ 0 ].y > 0.0 && atId < 22.0 ) {
+      vec3 atIp = ( - vViewPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );
+      vec3 atIw = abs( atIn * mat3( viewMatrix ) );
       vec2 atIs = atIw.y > max( atIw.x, atIw.z ) ? atIp.xz : atIw.x > atIw.z ? atIp.zy : atIp.xy;
       atIh = atStrokes( atIs, 8.0, 0.004 * atId ) * ${INK.hatch.toFixed(3)} * ( 1.0 - smoothstep( 8.0, 22.0, atId ) );
     }
-    atIc = atPress( atIc, atIh, atId, atSide( atIw ), atIl );
+    atIc = atPress( atIc, atIh, atId, atSide( atIn * mat3( viewMatrix ) ) );
     float atNv = abs( dot( atIn, vViewPosition ) ) / atId;
     float atRm = atNv / max( fwidth( atNv ), 1e-5 ) / uInkVR[ 0 ].z;
     float atInk = 1.0 - smoothstep( 0.6, 1.4, atRm );

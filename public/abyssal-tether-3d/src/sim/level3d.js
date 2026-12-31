@@ -410,10 +410,8 @@ export class Level3D {
     // The set pieces (data/set-pieces.js, sim/setPiecePlan.js: furniture, tombs, machines) stand first in that list and stay in it
     this.setPieces = Array.isArray(d.setPieces) ? d.setPieces : [];
     this.loose = Array.isArray(d.loose) ? d.loose : []; // LOOSE_OBJECTS.md
-    this.wayPieces = Array.isArray(d.wayPieces) ? d.wayPieces : []; // candles and cloth beside the ways (data/waylights.js): like the others, but not in the baked light
-    this.wayPools = Array.isArray(d.wayPools) ? d.wayPools : [];
     this._setBoxes = 0;
-    if (this.setPieces.length) this._setBoxes = this.addDecorColliders(setPieceBoxes(this.setPieces.concat(this.wayPieces), 'solid'), 'set');
+    if (this.setPieces.length) this._setBoxes = this.addDecorColliders(setPieceBoxes(this.setPieces, 'solid'), 'set');
     this._hazardIndex = new YIndex(this.hazards, (s) => s.minY, (s) => s.maxY);
     this._anchorIndex = new YIndex(
       this.anchors.filter((a) => !a.dynamic),

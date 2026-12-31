@@ -54,8 +54,8 @@ function pointsOf(data) {
   return pts;
 }
 
-export function planChapter(ch, { log = () => {}, extra = null } = {}) {
-  const data = Object.assign({}, ch === 2 ? LEVEL_DATA_CH2 : LEVEL_DATA_3D, { setPieces: null, wayPieces: null });
+export function planChapter(ch, { log = () => {} } = {}) {
+  const data = Object.assign({}, ch === 2 ? LEVEL_DATA_CH2 : LEVEL_DATA_3D, { setPieces: null });
   const level = new Level3D(data, 'normal');
   const kitFile = JSON.parse(fs.readFileSync(path.join(HERE, 'kit_bounds.json'), 'utf8'))[ch];
   const kit = kitFile.kit.filter((k) => !FLAT.test(k[0])).map((k) => k.slice(1));
@@ -428,9 +428,7 @@ export function planChapter(ch, { log = () => {}, extra = null } = {}) {
   log(`chapter ${ch}: ${loose.length} loose things`);
   placed.sort((a, b) => b.p[2] - a.p[2]);
   log(`chapter ${ch}: ${placed.length} pieces on ${new Set(placed.map((q) => q.floor.id)).size} floors, ${missed.length} wishes without a place`);
-  // plan_waylights.mjs: what is added between all of this
-  const more = extra && extra({ level, cells, placed, loose, ok, wallAt, hit, over, dist, seedOf });
-  return { list: placed.map((q) => q.p), missed, loose, floors: placed.map((q) => q.floor.id), more };
+  return { list: placed.map((q) => q.p), missed, loose, floors: placed.map((q) => q.floor.id) };
 }
 
 const rowsOf = (l) => l.map((p) => `  ${JSON.stringify(p).replace(/,/g, ', ').replace(/"/g, "'")},`).join('\n');
