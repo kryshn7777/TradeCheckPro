@@ -12,7 +12,7 @@
  *   areaPatch(mode)          the GLSL edits of materials.js patchMaterial   mode: 'solid' (walls and floors) | 'dress' (carved stone)
  */
 import * as THREE from 'three';
-import { AREAS, DRESSED, LAYERS } from '../data/areas.js';
+import { AREAS, DRESSED, JOINTS, LAYERS } from '../data/areas.js';
 import { buildNoisePack } from './surfaceNoise.js';
 
 const N = 8; // most areas of a level
@@ -29,11 +29,17 @@ export const AREA = {
   uArWt: { value: vec3s() }, // tints
   uArFt: { value: vec3s() },
   uArDt: { value: vec3s() }, // carved stone
+  uArFj: { value: vec4s() }, // the drawn joints of the stylized look (data/areas.js JOINTS): floor, wall, what is under a wall's facing
+  uArWj: { value: vec4s() },
+  uArUj: { value: vec4s() },
   uArL: { value: LAYERS.map((l) => new THREE.Vector2(AREA_TILE / l.tile, l.relief)) }, // per layer: repeat, relief (m)
 };
 
 /** GLSL of the noise the facing breaks along (0..1): walls and floors in their own metric uv. Its twin below gives the thresholds. */
-const BREAK = 'texture2D( uMacroMap, vAtUv * 0.137 + vec2( 0.37, 0.61 ) ).r * 0.62 + texture2D( uMacroMap, vAtUv * 0.71 + vec2( 0.11, 0.29 ) ).r * 0.38';
+const breakAt = (uv, lod) => {
+  const t = (m, o) => (lod ? `textureLod( uMacroMap, ${uv} * ${m} + ${o}, 0.0 ).r` : `texture2D( uMacroMap, ${uv} * ${m} + ${o} ).r`);
+  return `( ${t('0.137', 'vec2( 0.37, 0.61 )')} * 0.62 + ${t('0.71', 'vec2( 0.11, 0.29 )')} * 0.38 )`;
+};
 let _quant = null;
 /** The value of that noise below which a share `p` of a surface lies. */
 export function breakThreshold(p) {
@@ -52,9 +58,11 @@ export function breakThreshold(p) {
   return p >= 1 ? 2 : _quant[Math.floor(p * _quant.length)];
 }
 
+const NONE = { f: null, w: null, u: null };
 /** Uniforms from the level: its chapter and its sections (their yBottom). */
 export function setAreas(level) {
   const list = AREAS[level && level.chapter === 2 ? 2 : 1];
+  const joints = JOINTS[level && level.chapter === 2 ? 2 : 1];
   const secs = (level && level.sections) || [];
   const y = Array.from({ length: N }, (_, i) => (i < secs.length - 1 && i < list.length - 1 && Number.isFinite(secs[i].yBottom) ? secs[i].yBottom : -1e9));
   AREA.uArYa.value.set(y[0], y[1], y[2], y[3]);
@@ -66,11 +74,24 @@ export function setAreas(level) {
     AREA.uArWt.value[i].fromArray(a.wallTint);
     AREA.uArFt.value[i].fromArray(a.floorTint);
     AREA.uArDt.value[i].fromArray(a.dress);
+    const j = joints ? joints[Math.min(i, joints.length - 1)] : NONE;
+    // the lines are lost where a noise is low: its threshold for the share asked for
+    for (const [u, v] of [[AREA.uArFj, j.f], [AREA.uArWj, j.w], [AREA.uArUj, j.u]]) {
+      if (v) u.value[i].set(v[0], v[1], v[2], breakThreshold(v[3]));
+      else u.value[i].set(1, 1, 0, 0);
+    }
   }
   return list;
 }
 
-const DECL = `uniform vec4 uArYa;
+const DECL = `#if defined( TONE_MAPPING ) && defined( STANDARD )
+#define AT_PEN_STONE
+float atPenStone = 0.0;
+#endif
+uniform vec4 uArFj[ ${N} ];
+uniform vec4 uArWj[ ${N} ];
+uniform vec4 uArUj[ ${N} ];
+uniform vec4 uArYa;
 uniform vec4 uArYb;
 uniform vec4 uArW[ ${N} ];
 uniform vec4 uArF[ ${N} ];
@@ -78,6 +99,47 @@ uniform vec3 uArWt[ ${N} ];
 uniform vec3 uArFt[ ${N} ];
 uniform vec3 uArDt[ ${N} ];
 uniform vec2 uArL[ ${LAYERS.length} ];
+`;
+/**
+ * The stylized look's masonry (data/areas.js JOINTS): every slab a tone of its own, and its joints in pen. The pen goes to atPenStone (inkShade.js: over the
+ * picture, never through the paint). A joint is as wide as a real one near by and never under a pixel; on a far wall the blocks double in size before their
+ * joints run together, on a far floor they fade out. Returns the middle of the slab, in the units of vAtUv.
+ */
+const SLABS = `#ifdef AT_PEN_STONE
+vec3 atSlabTone = vec3( 1.0 );
+vec2 atSlab( vec4 J, vec2 f, bool grow ) {
+  vec4 n = texture2D( uMacroMap, vAtUv * 1.13 );
+  vec2 b = abs( J.xy );
+  float near = 1.0;
+  if ( grow ) {
+    float o = log2( 13.0 / max( min( b.x / f.x, b.y / f.y ), 0.01 ) );
+    float k = clamp( ceil( o ), 0.0, 4.0 );
+    b *= exp2( k );
+    near = o > 0.0 ? smoothstep( 0.0, 0.25, k - o ) * smoothstep( 0.0, 0.25, 1.0 - k + o ) * step( o, 4.0 ) : smoothstep( 0.0, 0.25, - o );
+  }
+  vec2 c = ( vAtUv * ${AREA_TILE}.0 + ( n.rg - 0.5 ) * 0.035 * min( b.y, 1.5 ) ) / b;
+  float row = floor( c.y );
+  float bond = J.x > 0.0 ? 0.5 * row + 0.3 * fract( sin( row * 12.99 ) * 437.58 ) : 0.0;
+  c.x += bond;
+  vec2 id = floor( c );
+  c -= id;
+  vec2 e = min( c, 1.0 - c ) * b; // metres to the joints
+  vec2 w = max( vec2( 0.008 ), f * 0.55 ) * ( 0.5 + 0.9 * n.r );
+  vec2 s = smoothstep( vec2( 5.0 ), vec2( 15.0 ), b / f );
+  s = mix( s, vec2( min( s.x, s.y ) ), grow ? 1.0 : 0.6 ); // (no rows of loose dashes on a wall seen from the side)
+  vec2 l = ( 1.0 - smoothstep( w, w + f, e ) ) * s;
+  float lost = smoothstep( -0.05, 0.02, texture2D( uMacroMap, vAtUv * 0.29 + 0.37 ).r * 0.62 + n.r * 0.38 - J.w );
+  atPenStone = max( l.x, l.y ) * J.z * lost * near;
+  vec2 h = fract( sin( vec2( dot( id, vec2( 127.1, 311.7 ) ), dot( id, vec2( 269.5, 183.3 ) ) ) ) * 4375.85 );
+  if ( J.x < 0.0 ) h.x = 0.8 * mod( id.x + id.y, 2.0 ) + 0.2 * h.x;
+  // a tone, a little warmer or cooler than its neighbour, and the worn lip that takes the light
+  atSlabTone = ( J.x < 0.0 ? mix( 0.5, 1.3, h.x ) : 0.66 + 0.6 * h.x ) * mix( vec3( 1.1, 1.0, 0.86 ), vec3( 0.88, 1.0, 1.16 ), h.y );
+  atSlabTone = mix( vec3( 1.0 ), atSlabTone, J.z * near * min( s.x, s.y ) );
+  vec2 r = ( 1.0 - smoothstep( w + f, w * 2.0 + f * 3.0 + 0.012, e ) ) * s;
+  atSlabTone *= 1.0 + 0.3 * max( r.x, r.y ) * J.z * near;
+  return vec2( id.x + 0.5 - bond, id.y + 0.5 ) * b * ${1 / AREA_TILE};
+}
+#endif
 `;
 /** After the noise head, before the parallax: atLay the layer, atAS its repeat, atRel its relief, atTint, atEdge the shade under a broken edge. */
 const head = (mode) => `float atArY = vAtW.y + ( texture2D( uMacroMap, vAtUv * 0.23 ).r - 0.5 ) * 2.6; // no ruler-straight border between two areas
@@ -91,10 +153,24 @@ vec3 atTint = uArDt[ atSec ];
     : `bool atFl = vAtTop > 0.7;
 vec4 atArP = atFl ? uArF[ atSec ] : uArW[ atSec ];
 vec3 atTint = atFl ? uArFt[ atSec ] : uArWt[ atSec ];
-float atBr = ${BREAK} - atArP.z;
+float atBr = ${breakAt('vAtUv')} - atArP.z;
+bool atWhole = false;
+#ifdef AT_PEN_STONE
+if ( uInkVR[ 0 ].x + uInkVR[ 0 ].w > 0.0 && vAtTop > -0.7 ) {
+  vec2 atJf = fwidth( vAtUv ) * ${AREA_TILE}.0 + 1e-5; // metres per pixel
+  vec4 atJ = atFl ? uArFj[ atSec ] : atBr < 0.0 && uArUj[ atSec ].z > 0.0 ? uArUj[ atSec ] : uArWj[ atSec ];
+  if ( atJ.z > 0.0 ) {
+    vec2 atJm = atSlab( atJ, atJf, ! atFl );
+    if ( atFl ) { // a drawn floor changes its stone slab by slab
+      atWhole = true;
+      atBr = ${breakAt('atJm', true)} - atArP.z;
+    }
+  }
+}
+#endif
 if ( vAtTop < -0.7 ) atBr = 1.0;
 float atLay = vAtTop < -0.7 ? uArF[ atSec ].w : atBr < 0.0 ? atArP.y : atArP.x;
-atEdge = atBr < 0.0 ? mix( 0.42, 1.0, smoothstep( 0.0, 0.05, - atBr ) ) : 1.0 + 0.16 * ( 1.0 - smoothstep( 0.0, 0.02, atBr ) );
+atEdge = atWhole ? ( atBr < 0.0 ? 0.8 : 1.0 ) : atBr < 0.0 ? mix( 0.42, 1.0, smoothstep( 0.0, 0.05, - atBr ) ) : 1.0 + 0.16 * ( 1.0 - smoothstep( 0.0, 0.02, atBr ) );
 `
 }vec2 atArL = uArL[ int( atLay + 0.5 ) ];
 float atAS = atArL.x;
@@ -107,6 +183,7 @@ export function areaPatch(mode) {
   const arr = (s) => s.replace(/textureGrad\( normalMap, (\w+),/g, 'textureGrad( normalMap, vec3( $1, atLay ),');
   return {
     decl: DECL,
+    late: mode === 'solid' ? SLABS : '',
     parallax: (s) =>
       arr(s)
         .replace('vec2 atPUv = atUv0;', head(mode) + 'vec2 atPUv = atUv0;')
@@ -119,7 +196,7 @@ export function areaPatch(mode) {
       fs
         .replace('#include <map_pars_fragment>', 'uniform highp sampler2DArray map;')
         .replace('#include <normalmap_pars_fragment>', THREE.ShaderChunk.normalmap_pars_fragment.replace('uniform sampler2D normalMap;', 'uniform highp sampler2DArray normalMap;'))
-        .replace('#include <map_fragment>', 'vec4 atAl = textureGrad( map, vec3( vMapUv, atLay ), atGx, atGy );\n  diffuseColor.rgb *= atAl.rgb * atTint * atEdge;\n')
+        .replace('#include <map_fragment>', 'vec4 atAl = textureGrad( map, vec3( vMapUv, atLay ), atGx, atGy );\n  diffuseColor.rgb *= atAl.rgb * atTint * atEdge;\n' + (mode === 'solid' ? '#ifdef AT_PEN_STONE\n  diffuseColor.rgb *= atSlabTone;\n#endif\n' : ''))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * atAl.a;\n'),
   };
 }

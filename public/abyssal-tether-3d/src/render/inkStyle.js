@@ -15,7 +15,8 @@
  */
 import * as THREE from 'three';
 import { isOverlay } from './depthOfField.js';
-import { INK, INK_GLSL, INK_VR, f3, resolveStyle } from './inkShade.js';
+import { INK, INK_GLSL, INK_VR, f3, resolveStyle, setPalette } from './inkShade.js';
+import { INK_PALETTES } from '../data/areas.js';
 
 const VERT = 'varying vec2 vUv;\nvoid main() {\n  vUv = position.xy * 0.5 + 0.5;\n  gl_Position = vec4( position.xy, 0.0, 1.0 );\n}\n';
 const DIO = /* glsl */ `
@@ -84,6 +85,7 @@ void main() {
   float k = 1.0 / ( max( d0, 1e-4 ) * uPx.z * px ); // bend as the change of slope across the pen
   float ink = smoothstep( 0.9, 2.4, o * k );
   ink = max( ink, 0.75 * smoothstep( 1.3, 3.0, i2 * k ) * step( d0 * 0.93, lo ) ); // (the near side of an outline is not a corner)
+  ink = max( ink, 1.0 - texture2D( tScene, vUv ).a ); // the joints of the masonry (areaStone.js), drawn by the stone itself
   ink *= 1.0 - smoothstep( uPx.w * 0.45, uPx.w, 1.0 / max( dn, 1e-4 ) );
   gl_FragColor = vec4( c, ink );
 }
@@ -96,6 +98,7 @@ uniform float uPx1;  // tangent of one pixel
 uniform vec4 uPen;  // stroke distance (px), haze distance (m), show the ink alone, strength of the hatching
 uniform mat4 uRay;  // clip -> world, of the camera
 uniform vec3 uEye;
+uniform vec4 uInkVR[ 5 ];
 varying vec2 vUv;
 ${DIO}
 ${INK_GLSL}void main() {
@@ -107,16 +110,18 @@ ${INK_GLSL}void main() {
   // hatching
   float h = 0.0;
   float dist = 1.0 / max( dio( vUv ), 1e-4 );
+  vec4 q = uRay * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
+  vec3 w = q.xyz / q.w - uEye;
   if ( uPen.w > 0.0 && dist < uPen.y ) {
-    vec4 q = uRay * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
-    vec3 w = q.xyz / q.w - uEye;
     vec3 P = uEye + w * dist; // (uRay's far point is one metre deep: see render())
     vec3 N = abs( cross( dFdx( P ), dFdy( P ) ) );
     vec2 s = N.y > max( N.x, N.z ) ? P.xz : N.x > N.z ? P.zy : P.xy;
     h = atStrokes( s, uPen.x, uPx1 * dist ) * uPen.w * ( 1.0 - smoothstep( uPen.y * 0.35, uPen.y, dist ) );
   }
-  c = atPress( c, h );
+  bool open = dist > 300.0 && uInkVR[ 3 ].a > 0.0; // the sky dome brings its picture with it (inkShade.js patchVoid)
+  if ( ! open ) c = atPress( c, h );
   c = mix( c, ${f3(INK.color)}, ink );
+  if ( ! open ) c = atFar( c, dist, w.y * dist );
   if ( uPen.z > 0.5 ) c = vec3( 1.0 - ink );
   gl_FragColor = vec4( c, 1.0 );
 }
@@ -139,8 +144,8 @@ export class InkStyle {
     this._m = new THREE.Matrix4();
   }
 
-  /** Decide for this frame. tier low / quest / high; lite = the governor is saving. */
-  update(settings, tier, lite) {
+  /** Decide for this frame. tier low / quest / high; lite = the governor is saving; place = { chapter, ia, ib, w } (renderer3d.js themeAt), nv 0..1. */
+  update(settings, tier, lite, place = null, nv = 0) {
     this.on = resolveStyle(settings) === 'ink';
     const was = this.active;
     const xr = !!(this.r.xr && this.r.xr.isPresenting) || this.forceVR;
@@ -148,6 +153,9 @@ export class InkStyle {
     INK_VR[0] = this.on && xr ? 1 : 0;
     INK_VR[1] = lite || tier === 'low' ? 0 : 1;
     INK_VR[2] = 2.2;
+    INK_VR[3] = this.active ? 1 : 0;
+    const pal = place && INK_PALETTES[place.chapter];
+    setPalette(pal && pal[place.ia], pal && pal[place.ib], place ? place.w : 0, 1 - nv);
     const t = lite ? 'low' : tier;
     if (this._built && (!this.active || this._tier !== t)) this._free();
     this._tier = t;
@@ -172,7 +180,7 @@ export class InkStyle {
     const make = (name, frag, uniforms, defines) => new THREE.ShaderMaterial({ name, vertexShader: VERT, fragmentShader: frag, uniforms, defines: defines || {}, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: THREE.NoBlending });
     this.mats = {
       paint: make('ink.paint', PAINT_FRAG, { tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPx: this.u.px }, brush),
-      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye }),
+      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
     };
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));

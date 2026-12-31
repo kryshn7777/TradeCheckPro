@@ -74,10 +74,10 @@ const ok = (c, m) => {
   S.installInk(THREE); // (a second call changes nothing)
   const pars = THREE.ShaderChunk.tonemapping_pars_fragment;
   ok(pars.split('uniform vec4 uInkVR').length === 2 && /#ifdef STANDARD\s*uniform vec4 uInkVR/.test(pars), 'installed once, for standard materials only');
-  ok(/if \( uInkVR\.x > 0\.0 \)/.test(THREE.ShaderChunk.tonemapping_fragment) && /else\s*#endif\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);/.test(THREE.ShaderChunk.tonemapping_fragment), 'off = the plain tone mapping');
+  ok(/if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(THREE.ShaderChunk.tonemapping_fragment) && /else\s*#endif\s*gl_FragColor\.rgb = toneMapping\( gl_FragColor\.rgb \);/.test(THREE.ShaderChunk.tonemapping_fragment), 'off = the plain tone mapping');
   const u = THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms);
   ok(u.uInkVR.value === S.INK_VR && THREE.ShaderLib.physical.uniforms.uInkVR.value === S.INK_VR, 'every material reads the one shared array');
-  ok(/#ifdef TONE_MAPPING\s*if \( uInkVR\.x > 0\.0 \)/.test(read('render/materials.js')), 'the box edges are inked only where the uniform exists (not in the mirror)');
+  ok(/#ifdef TONE_MAPPING\s*if \( uInkVR\[ 0 \]\.x > 0\.0 \)/.test(read('render/materials.js')), 'the box edges are inked only where the uniform exists (not in the mirror)');
 }
 
 // one frame on a recording renderer
@@ -142,6 +142,43 @@ const ok = (c, m) => {
   ink.update(set, 'quest', false);
   ok(S.INK_VR[0] === 0, 'realistic in a headset: the materials draw as before');
   ink.dispose();
+}
+
+// the drawn masonry and the colours of the places
+{
+  const A = await import(new URL('src/data/areas.js', PUB).href);
+  const R = await import(new URL('src/render/areaStone.js', PUB).href);
+  const one = { chapter: 1, sections: Array.from({ length: 8 }, (_, i) => ({ yBottom: -10 * i })) };
+  ok(A.JOINTS[1].length === A.AREAS[1].length && A.INK_PALETTES[1].length === A.AREAS[1].length, 'every area of level 1 has joints and colours');
+  ok(A.JOINTS[1].every((j) => j.f && [j.f, j.w, j.u].every((v) => !v || (Math.abs(v[0]) >= 0.5 && v[1] >= 0.2 && v[2] > 0 && v[2] <= 1 && v[3] >= 0 && v[3] < 0.6))), 'every floor has slabs, of a size a hand would draw');
+  R.setAreas(one);
+  const f = R.AREA.uArFj.value;
+  ok(f[0].x === A.JOINTS[1][0].f[0] && f[2].x < 0 && R.AREA.uArWj.value[0].z === 0, 'the table reaches the stone');
+  R.setAreas({ chapter: 2, sections: one.sections });
+  ok(f.every((v) => v.z === 0), 'level 2 keeps its scans as they are');
+  R.setAreas(one);
+  const drawn = R.areaPatch('solid').finish('#include <map_fragment>');
+  ok(/#ifdef AT_PEN_STONE/.test(drawn) && !/AT_PEN_STONE/.test(R.areaPatch('dress').finish('#include <map_fragment>')), 'walls and floors, not carved stone');
+  ok(/#if defined\( TONE_MAPPING \) && defined\( STANDARD \)\s*#define AT_PEN_STONE/.test(R.areaPatch('solid').decl), 'not in the mirror and the probes');
+  ok(/gl_FragColor\.a = 1\.0 - atPenStone/.test(THREE.ShaderChunk.tonemapping_fragment) && /1\.0 - texture2D\( tScene, vUv \)\.a/.test(read('render/inkStyle.js')), 'the joints go around the paint, in the alpha');
+  const out = new Float32Array(20);
+  const pal = A.INK_PALETTES[1];
+  const lum = (i) => out[i] * 0.2126 + out[i + 1] * 0.7152 + out[i + 2] * 0.0722;
+  for (const p of pal) {
+    S.setPalette(p, p, 0, 1, out);
+    if (Math.abs(lum(4) - 1) > 1e-5 || Math.abs(lum(8) - 1) > 1e-5 || Math.max(...out.slice(4, 7)) > 5) ok(false, 'a palette moves hue, not lightness');
+    // the two hues are far apart: a room is never one colour
+    const hue = (i) => Math.atan2(Math.sqrt(3) * (out[i + 1] - out[i + 2]), 2 * out[i] - out[i + 1] - out[i + 2]);
+    let d = Math.abs(hue(4) - hue(8));
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    if (d < 1.7) ok(false, 'shadow and light are different colours ' + p.shade[0] + ' ' + p.light[0] + ' ' + d.toFixed(2));
+  }
+  S.setPalette(pal[0], pal[1], 0.5, 1, out);
+  const mid = out[7];
+  S.setPalette(pal[0], pal[1], 0.5, 0, out);
+  ok(mid > 0.5 && out[7] === 0 && out[11] === 0 && out[15] === 0 && out[16] === 0, 'none of it through the night vision goggles');
+  S.setPalette(null, null, 0, 1, out);
+  ok(out[7] === 0 && out[15] === 0, 'a place without a palette is left alone');
 }
 
 console.log(`${pass} passed, ${fail} failed`);

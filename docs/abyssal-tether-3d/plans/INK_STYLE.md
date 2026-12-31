@@ -40,3 +40,21 @@ no outline.
 
 All in `INK` (`inkShade.js`). `renderer.ink.show = true` shows the lines alone; `renderer.ink.forceVR = true` shows the headset's version on the flat screen.
 A failing pass switches itself off and the realistic frame is drawn instead.
+
+## Level 1, area by area (drawn masonry, colours, distance)
+
+A tour of all eight areas showed three weak spots. The paint melted the paving, so every floor read as sand; every area was one hue; near and far had the
+same weight. All of it is data in `src/data/areas.js`, per area, for level 1 only (level 2 has no entries and stays as it was).
+
+- **Drawn masonry** (`JOINTS`, `render/areaStone.js` `atSlab`): block sizes per floor and wall, joints in pen, a tone and a slight warmth per slab, a light
+  worn lip. A floor changes its stone slab by slab, not in clouds. The joints do not go through the paint: the stone writes them into the alpha of the scene
+  picture, and the pass adds them to the ink. Far floors lose their joints; on far walls the blocks double in size instead. Broken Gallery and the Nave have
+  square tiles in two tones; under broken plaster there is brick.
+- **Colours** (`INK_PALETTES`): the shadows lean to one hue and the lit side to another from the other side of the wheel, at the same lightness. None of it
+  through the night vision goggles.
+- **Distance** (`atFar`): from 9 m on things sink into the haze colour of the place, ink included; what glows shines through.
+- **Openings into nothing** (`patchVoid`): the sky dome shows three rows of arcades, one paler than the other, where there was a flat rectangle.
+- **Waterfalls** (`waterView.js`): strands with hard edges and gaps, ragged sides, foam where they land. They were pale bars.
+
+The realistic look has none of this (the same uniforms are 0). In a headset the joints, colours and distance work inside the materials; the extra cost is two
+noise reads per stone pixel, four on floors. **Not measured on a real Quest.**

@@ -1014,7 +1014,9 @@ export class Renderer3D {
     this.contactShadows.update(d, game, head, this);
     this.lanternShadow.update(d, game);
     this.planar.update(d, game, head, LOOK.uWet.value);
-    this.ink.update(this.settings, this.lighting.tier, this.governor.level >= 2);
+    const place = this._themeTarget;
+    place.chapter = (game && game.chapter) || 1;
+    this.ink.update(this.settings, this.lighting.tier, this.governor.level >= 2, place, THREE.MathUtils.clamp(num(game && game.nv && game.nv.k, 0), 0, 1));
     this.dof.held = this.ink.active;
     this.dof.update(d, game, this.lighting.tier, this.governor.level >= 2);
 
