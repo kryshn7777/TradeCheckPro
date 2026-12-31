@@ -122,7 +122,7 @@ export function rockMaterial(stone, room, tier, rooms) {
   const f = (v) => v.toFixed(4);
   m.defines = {
     LA: `${L.a}.`, LB: `${L.b}.`, LP: `${before.b}.`, LN: `${L.b}.`, SA: f(1 / SPAN[L.a]), SB: f(1 / SPAN[L.b]), SP: f(1 / SPAN[before.b]), SN: f(1 / SPAN[L.b]),
-    LD: `${L.d}.`, KD: L.d === 2 ? '.48' : '.72', KB: L.a === 2 && L.b === 0 ? '.55' : '1.', SD: f(1 / CLOSE_SPAN[L.d]), LF: `${L.floor}.`, SF: f(1 / CLOSE_SPAN[L.floor]), LE: `${L.extra}.`, SE: f(1 / CLOSE_SPAN[L.extra]),
+    LD: `${L.d}.`, KD: L.d === 2 ? '.48' : '.72', KA: L.a === 0 && L.b === 2 ? '.80' : '1.', KB: L.a === 2 && L.b === 0 ? '.55' : L.a === 0 && L.b === 2 ? '1.55' : '1.', SD: f(1 / CLOSE_SPAN[L.d]), LF: `${L.floor}.`, SF: f(1 / CLOSE_SPAN[L.floor]), LE: `${L.extra}.`, SE: f(1 / CLOSE_SPAN[L.extra]),
     ...(L.flow > 0 ? { FLOW: 1 } : {}), ...(tier.grain ? { GRAIN: 1 } : {}),
   };
   m.onBeforeCompile = (s) => {
@@ -190,8 +190,8 @@ float cal = drip;
 if (cal < .98){
   // the cliff
   float wB = vMix.x;
-  vec4 cA = wB < .98 ? col(tMC, LA, SA) : vec4(0), cB = wB > .02 ? col(tMC, LB, SB) * vec4(vec3(KB), 1.) : vec4(0);
-  float hA = cA.a + (1. - wB) * 1.5, hB = cB.a + wB * 1.5, m0 = max(hA, hB) - .16;
+  vec4 cA = wB < .98 ? col(tMC, LA, SA) * vec4(vec3(KA), 1.) : vec4(0), cB = wB > .02 ? col(tMC, LB, SB) * vec4(vec3(KB), 1.) : vec4(0);
+  float k2 = n31(vW * 1.7) * .5 + n31(vW * 6.1) * .25 - .375, hA = cA.a + (1. - wB) * 1.3, hB = cB.a + (wB + k2 * .8 * step(.02, wB)) * 1.3, m0 = max(hA, hB) - .6;
   vec2 ab = max(vec2(hA, hB) - m0, 0.); ab /= ab.x + ab.y;
   c = cA * ab.x + cB * ab.y; ra = vec2(0);
   if (ab.x > .02){ bump += nrm(tMN, LA, SA, r1) * ab.x; ra += r1 * ab.x; }
@@ -208,7 +208,7 @@ if (cal < .98){
   c.rgb *= mix(vec3(1.), clamp(d.rgb / (mean + .01), .25, 2.2), KD * near * mine);
   bump += nrm(tDN, LD, SD, r1) * near * 1.05; ra = vec2(mix(ra.x, r1.x, .5), ra.y * mix(1., r1.y, near));
   #ifdef GRAIN
-  if (far < 5.){ vec2 r3; float k = 1. - smoothstep(1.5, 5., far); bump += nrm(tDN, 1., .37 * 5.7, r3) * .55 * k; c.rgb *= mix(1., .62 + r3.y * .5, k); }
+  if (far < 6.){ vec2 r3; float k = 1. - smoothstep(1.5, 6., far); vec4 g = col(tDC, 1., 1.9); bump += nrm(tDN, 1., 1.9, r3) * .95 * k; c.rgb *= mix(vec3(1.), clamp(g.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r3.y * .5), k * .75); }
   #endif
 }
 #ifdef FLOW
