@@ -47,6 +47,7 @@ const suites = [
   ['physics: LOOSE THINGS (plans/LOOSE_OBJECTS.md: crates, barrels, urns: rest, stacks, walls, you, blasts, the tethers; the Mason struck by one, and throwing them; where they lie)', 'physics/loose.mjs'],
   ['creature: BODY (plans/MASON_BODY.md: the gaze in darts, the cracking neck, the sections, legs that search, brace, reach, curl)', 'creature/body.mjs'],
   ['render: fresh marks (plans/DECALS.md: craters, broken stone and claw marks lie on a face, a fixed number of them)', 'render/test-fresh-marks.mjs'],
+  ['render: the player\'s soft shadow (plans/AREAS.md: away from the lamps that see the player, a small quad, gone in the air)', 'render/test-body-shadow.mjs'],
   ['creature: ABOVE (plans/MASON_PATTERN.md: put over you in the real sections, in a clear line, its body nowhere near you)', 'creature/above.mjs'],
   ['creature: BLOOD (plans/MASON_BLOOD.md: strands from its jaw, drops, stains; over you, silent, ever nearer, then on you)', 'creature/ooze.mjs'],
   ['creature: TETHERS (plans/TETHERS.md: ropes between things: press / release, three at once, 3 s apart, cut; the Mason held 3..10 s by its speed; what it does about it by depth; hauled into the wall it is hurt; its recorded voice)', 'creature/tethers.mjs'],

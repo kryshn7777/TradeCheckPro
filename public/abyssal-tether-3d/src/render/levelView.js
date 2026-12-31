@@ -6615,7 +6615,8 @@ export class LevelView {
       this._glowBase[i * 3] = _c.r * k;
       this._glowBase[i * 3 + 1] = _c.g * k;
       this._glowBase[i * 3 + 2] = _c.b * k;
-      size[i] = THREE.MathUtils.clamp(0.8 + num(l.range, 10) * 0.08, 0.8, 5);
+      // a flame has a halo; a cold fill (light that falls in from somewhere else) has nothing there to glow: no orb hanging in the air
+      size[i] = l.flicker || l.far ? THREE.MathUtils.clamp(0.8 + num(l.range, 10) * 0.08, 0.8, 5) : 0;
       if (l.flicker) this._glowFlicker.push({ i, amt: typeof l.flicker === 'number' ? l.flicker : 0.5, seed: i * 1.37 });
     }
     let o = lights.length;

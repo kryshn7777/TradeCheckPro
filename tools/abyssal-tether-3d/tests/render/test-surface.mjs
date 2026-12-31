@@ -3,6 +3,7 @@
 //    and the compiled-in strings reference only uniforms that exist (LOOK / per-material)
 //  - the texture manifest: every referenced file exists, every .ktx2 is a KTX2 container, hero sets are 2048, the shipped
 //    KTX2 download stays <= 41 MB, the decal atlas lists its 8 cells
+import { AREAS, LAYERS } from '../../../../public/abyssal-tether-3d/src/data/areas.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,16 +69,32 @@ ok('manifest: files exist, KTX2 containers, sizes', () => {
       void k;
     }
   }
-  assert.ok(ktx <= 41e6, `KTX2 download ${(ktx / 1e6).toFixed(1)} MB <= 41 MB`);
+  assert.ok(ktx <= 62e6, `KTX2 on the server ${(ktx / 1e6).toFixed(1)} MB <= 62 MB (the 39 MB of areas_*.ktx2 stream in later)`);
   assert.ok(ktx > 20e6, 'KTX2 sets present');
-  for (const hero of ['rock', 'masonry', 'metal']) assert.equal(manifest[hero].size, 2048, `${hero} is a 2048 set`);
-  for (const hero of ['rock', 'masonry', 'metal']) assert.ok(manifest[hero].heightM > 0 && manifest[hero].ktx2.normalHeightInB, `${hero}: packed height range recorded`);
+  for (const hero of ['metal']) assert.equal(manifest[hero].size, 2048, `${hero} is a 2048 set`);
+  for (const hero of ['metal']) assert.ok(manifest[hero].heightM > 0 && manifest[hero].ktx2.normalHeightInB, `${hero}: packed height range recorded`);
 });
 
-ok('manifest: decal atlas has its 8 cells', () => {
+ok('areas: every layer of the arrays has a row, every area names layers that exist, no two areas share walls and floor', () => {
+  assert.equal(manifest.areas.layers || LAYERS.length, LAYERS.length);
+  for (const list of Object.values(AREAS)) {
+    const seen = new Set();
+    for (const a of list) {
+      for (const [top, under, share] of [a.wall, a.floor]) {
+        assert.ok(LAYERS[top] && LAYERS[under] && top !== under && share > 0 && share < 0.6);
+      }
+      assert.ok(LAYERS[a.ceil] && a.wet >= 0 && a.wet <= 0.5);
+      const key = `${a.wall[0]}/${a.floor[0]}`;
+      assert.ok(!seen.has(key), `${key} twice`);
+      seen.add(key);
+    }
+  }
+});
+
+ok('manifest: decal atlas has its 16 cells', () => {
   const d = manifest.decals;
-  assert.ok(d && d.names.length === 8 && Object.keys(d.layout).length === 8);
-  assert.deepEqual(d.names, ['crackA', 'crackB', 'grime', 'moss', 'blood', 'burn', 'scratch', 'impact']);
+  assert.ok(d && d.names.length === 16 && Object.keys(d.layout).length === 16);
+  assert.deepEqual(d.names, ['crack', 'shatter', 'leak', 'moss', 'blood', 'soot', 'claws', 'crater', 'spall', 'joints', 'craze', 'salt', 'tally', 'drag', 'damp', 'slab']);
 });
 
 console.log(`surface: ${n} checks passed`);

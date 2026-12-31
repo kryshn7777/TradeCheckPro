@@ -27,6 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { candles, casters } from './areaScene.mjs';
 import { fileURLToPath } from 'node:url';
 import { Level3D } from '../../../public/abyssal-tether-3d/src/sim/level3d.js';
 import { LEVEL_DATA_3D } from '../../../public/abyssal-tether-3d/src/data/level-data-3d.js';
@@ -249,6 +250,7 @@ export function bake(level, opts = {}) {
   const [DX, DY, DZ] = cfg.dims;
   const vox = [cfg.size[0] / DX, cfg.size[1] / DY, cfg.size[2] / DZ];
   const solids = level.solids.filter((s) => s.kind !== 'crumble');
+  for (const [minX, minY, minZ, maxX, maxY, maxZ] of casters(level)) solids.push({ minX, minY, minZ, maxX, maxY, maxZ, kind: 'set' });
   const grid = new SolidGrid(solids, cfg.min, cfg.size, cfg.cell);
   const N = DX * DY * DZ;
   const at = (x, y, z) => (y * DZ + z) * DX + x;
@@ -429,12 +431,12 @@ export function bake(level, opts = {}) {
   // ---- bounce light: level lights + shaft fills ------------------------------
   const eWarm = new Float32Array(N);
   const eCool = new Float32Array(N);
-  const lamps = (level.lights || []).map((l) => ({
+  const lamps = [...(level.lights || []), ...candles(level)].map((l) => ({
     x: l.x,
     y: l.y,
     z: l.z || 0,
     range: Math.max(2, l.range || 12),
-    candela: Math.max(0, l.intensity == null ? 1 : l.intensity) * Math.max(6, 0.06 * (l.range || 12) * (l.range || 12)) * 1.6,
+    candela: l.candela || Math.max(0, l.intensity == null ? 1 : l.intensity) * Math.max(6, 0.06 * (l.range || 12) * (l.range || 12)) * 1.6,
     warm: isWarm(l.color),
   }));
   const offs = [[0, 0, 0], [0.9, 0, 0], [-0.9, 0, 0], [0, 0.9, 0], [0, 0, 0.9], [0, 0, -0.9]];

@@ -680,7 +680,7 @@ export class CreatureView {
       return null;
     };
     const slots = [
-      ['uTexStone', 'x', pick('stone', 'masonry', 'rock')],
+      ['uTexStone', 'x', pick('stone', 'masonry', 'rock', 'distant')],
       ['uTexRust', 'y', pick('rust', 'metal', 'iron')],
       ['uTexIron', 'z', pick('iron', 'metal', 'rust')],
       ['uTexFlesh', 'w', pick('flesh', 'sinew')],

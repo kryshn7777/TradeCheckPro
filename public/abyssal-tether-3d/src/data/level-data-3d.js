@@ -251,7 +251,7 @@ dec('girder', 0, 26, 0, 22, 1, 1, PI / 4);
 dec('glyphs', -10.9, -3.5, -7.5, 0.1, 1.2, 6, -PI / 2);
 dec('far-structure', 75, 20, 0, 24, 90, 40, 0, { variant: 'arch' }); // seen through the east window
 dec('far-structure', 60, -10, 45, 14, 120, 14, 0, { variant: 'tower' });
-dec('shaft-light', 2, 25, 2, 6, 40, 6, 0, { color: '#6fa3b5' });
+dec('shaft-light', 2, 25, 2, 6, 40, 6, 0, { color: '#c4d6de' });
 light(-9.6, 1.8, 6, '#e0a050', 0.9, 9, 0.35);
 // The sill sits 5 m below the lip: a lit lamp and a tall Lanternwright on it
 // show the landing from the spawn before you can see its floor.
@@ -262,8 +262,8 @@ light(-2, -3.2, -10.4, '#e0a050', 0.7, 10, 0.2);
 // onto the far wall, a lit well shaft that lures the eye toward the descent.
 lampPool(-8.4, 4.4, 9.5, 0, 1.1, 11, 0.3);
 lampPool(0.4, 4.4, 9.5, 0, 1.1, 11, 0.3);
-light(10, 19, 0, '#a8d8ea', 2.6, 42, 0);
-dec('shaft-light', 7, 14, -3, 4, 40, 4, 0, { color: '#7fb4c8' });
+light(10, 19, 0, '#d8e8f0', 2.3, 42, 0);
+dec('shaft-light', 7, 14, -3, 4, 40, 4, 0, { color: '#c4d6de' });
 
 // =============================================================================
 // S2 — THE LONG SWING (y −8 → −58) · "Momentum is a promise"
@@ -333,12 +333,12 @@ dec('glyphs', 10.9, -42, 0, 0.1, 1.5, 12, PI / 2);
 dec('girder', -19.25, -31, 0, 1.5, 1, 22, 0); // a snapped beam across the hall
 light(-33, -23.5, -9, '#e0a050', 1.0, 12, 0.6);
 // ART PASS S2: warm landing, cold west window behind the colossus (rim light), warm pools between the arches, a cold shaft from the well.
-light(-32.5, -17.5, 0, '#a8d0e0', 3.0, 48, 0);
+light(-32.5, -17.5, 0, '#f6d8b0', 3.0, 48, 0);
 lampPool(10.6, -19.6, -6, PI / 2, 1.0, 12, 0.3);
 lampPool(-11.5, -26.4, -10.4, PI, 0.9, 13, 0.4);
 lampPool(-11.5, -26.4, 10.4, 0, 0.9, 13, 0.4);
 lampPool(-24, -24, 10.4, 0, 0.8, 12, 0.5);
-dec('shaft-light', 5.5, -21, 2, 4, 30, 4, 0, { color: '#7fb4c8' });
+dec('shaft-light', 5.5, -21, 2, 4, 30, 4, 0, { color: '#f0bc80' });
 
 // The Outer Dark beyond the S1 / S2 windows: nothing but fog, and far below,
 // rubble floors that end any fall through a window.
@@ -409,12 +409,12 @@ dec('chain', -8, -68, 7, 0.4, 15, 0.4, 0, { link: 0.7, id: 'cage-s3-chain' });
 dec('glyphs', -33.9, -88, -6, 0.1, 2, 10, -PI / 2);
 dec('pipe', 10.6, -80, -10.4, 0.8, 40, 0.8, 0);
 dec('arch', -12, -75, 10.6, 20, 14, 1.2, 0);
-dec('shaft-light', -16, -78, 0, 5, 40, 5, 0, { color: '#7c9a9c' });
-light(-16, -62, 0, '#9cc8c8', 2.0, 32, 0);
+dec('shaft-light', -16, -78, 0, 5, 40, 5, 0, { color: '#b2c684' });
+light(-16, -62, 0, '#c8d0ae', 2.0, 32, 0);
 // ART PASS S3: warm landing, a lit beacon over the narrow last span, a pale-teal glow along the glyph band.
 lampPool(10.6, -65.6, 8, PI / 2, 1.0, 12, 0.3);
 lampPool(-33.6, -73.4, -2.5, -PI / 2, 1.3, 14, 0.5);
-light(-33.2, -88, -6, '#3fa090', 0.9, 14, 0);
+light(-33.2, -88, -6, '#a8cc90', 0.9, 14, 0);
 
 // =============================================================================
 // S4 — THE LISTENING VAULT (y −98 → −150) · "Something answered"
@@ -462,8 +462,8 @@ chainRing('s4-up', -12, -135, -2, 74, 'ring', 'recovery');
 dec('far-structure', -60, -170, -150, 30, 220, 18, 0, { variant: 'spire' });
 dec('far-structure', 40, -190, -145, 40, 180, 20, 0, { variant: 'statue' });
 dec('far-structure', -10, -230, -120, 120, 14, 10, 0, { variant: 'bridge' });
-dec('shaft-light', -30, -180, -110, 10, 240, 10, 0, { color: '#b8f0e0' });
-dec('shaft-light', 50, -170, -80, 8, 220, 8, 0, { color: '#b8f0e0' });
+dec('shaft-light', -30, -180, -110, 10, 240, 10, 0, { color: '#5cd0e0' });
+dec('shaft-light', 50, -170, -80, 8, 220, 8, 0, { color: '#5cd0e0' });
 dec('plaque', -16, -103.6, -5.5, 3.6, 0.9, 0.15, PI, { text: 'DO NOT ANSWER WHAT KNOCKS FROM INSIDE THE WALL. IT HAS LEARNED OUR KNOCKS.' });
 dec('plaque', 9, -117.4, -10.85, 3.6, 0.9, 0.15, PI, { text: 'THE VAULT WAS NOT DUG. IT WAS FOUND FULL, AND LISTENING.', lore: true }); // the shelf (safe line)
 dec('ribs', -40, -150, -15, 30, 50, 2, 0);
@@ -471,7 +471,11 @@ dec('machinery', 9, -108, -9, 3, 6, 3, 0);
 dec('glyphs', 10.9, -112, 4, 0.1, 1.5, 12, PI / 2);
 dec('lamp', 10.6, -98.4, 6, 0.4, 0.8, 0.4, PI / 2, { lit: true, flicker: 0.7 });
 light(10.4, -98.4, 6, '#e0a050', 0.8, 10, 0.7);
-light(-30, -150, -120, '#b8f0e0', 3.6, 140, 0, { far: true });
+light(-30, -150, -120, '#5cd8e8', 3.6, 140, 0, { far: true });
+// The cave's own cold glow (AREAS.md): three pools of it, near, middle and far, with dark rock between them.
+light(-12, -112, 0, '#5cd8e8', 2.0, 34, 0);
+light(2, -128, -8, '#4cc0d8', 1.6, 28, 0);
+light(-30, -122, -18, '#5cd8e8', 2.2, 38, 0);
 // ART PASS S4: lit waypoints (catwalk end, shelf, plinth), mid-distance cold columns inside the Vault.
 // THE LAMPS (LEVEL_FUN_PLAN P3, S4's objective: lamp-s4a/b/c in FIXTURES): the catwalk's three lamps have gone cold. Both
 // lines stand on the catwalk; hold the lantern to each (the Vault's baked lamp light follows how many are lit: render/
@@ -481,8 +485,8 @@ dec('lamp', -12.15, -103.6, -15, 0.4, 0.8, 0.4, PI / 2, { lit: false, flicker: 0
 dec('lamp', -19.85, -103.6, -15, 0.4, 0.8, 0.4, -PI / 2, { lit: false, flicker: 0.4, fixture: 'lamp-s4c' }); // west rail
 lampPool(10.6, -117.6, -8, PI / 2, 1.0, 12, 0.4);
 lampPool(-16, -124.6, 10.4, 0, 1.0, 12, 0.4);
-dec('shaft-light', -50, -170, -60, 14, 220, 14, 0, { color: '#9fe0d0' });
-dec('shaft-light', 22, -170, -45, 10, 220, 10, 0, { color: '#8fd8e8' });
+dec('shaft-light', -50, -170, -60, 14, 220, 14, 0, { color: '#4cb4c8' });
+dec('shaft-light', 22, -170, -45, 10, 220, 10, 0, { color: '#4cc0d8' });
 
 // =============================================================================
 // S5 — THE GULLET STAIR (y −150 → −204) · "It has your scent"
@@ -548,8 +552,8 @@ dec('cage', -7, -190, 6, 2, 3, 2, 0);
 dec('shaft-light', -12, -180, 0, 4, 50, 4, 0, { color: '#7a3b22' });
 light(-12, -160, 0, '#8a5a3c', 0.6, 14, 0.2);
 // ART PASS S5: cold light leaking down from the vault above, hot forge glow rising from the fork below, lamps on alternate ledges.
-light(-12, -152, 0, '#6fa3b5', 1.2, 24, 0);
-light(-12, -198, 0, '#d06a30', 2.6, 36, 0.15);
+light(-12, -152, 0, '#8fa8cc', 2.0, 30, 0);
+light(-12, -198, 0, '#dc9468', 1.7, 36, 0.15);
 lampPool(-20.6, -158.6, -6.5, -PI / 2, 1.0, 11, 0.5);
 lampPool(-3.4, -174.6, 6.5, PI / 2, 1.0, 11, 0.5);
 lampPool(-3.4, -182.6, -5, PI / 2, 1.0, 11, 0.5);
@@ -619,18 +623,18 @@ dec('cables', 9.5, -230, -10, 1, 1, 1, 0, { x2: -10.5, y2: -238, z2: 10 });
 dec('machinery', -32, -215, 9, 3, 5, 3, 0);
 dec('ribs', 9.25, -268, 0, 1.5, 26, 18, PI / 2);
 light(-19.4, -207, -5.4, '#e0a050', 0.8, 10, 0.25);
-light(-4.6, -207, -5.4, '#9a4a2a', 0.8, 10, 0.6);
+light(-4.6, -207, -5.4, '#d8925c', 0.8, 10, 0.6);
 // ART PASS S6: the fork is a two-colour choice: warm lamps down the long stair, cold teal down the throat with one rust-red warning lamp.
 lampPool(-33.6, -216, -6, -PI / 2, 1.0, 12, 0.3);
 lampPool(-33.6, -228, 6, -PI / 2, 1.0, 12, 0.3);
 lampPool(-33.6, -240, -6, -PI / 2, 1.0, 12, 0.3);
 lampPool(-33.6, -252, 6, -PI / 2, 1.0, 12, 0.3);
 lampPool(-33.6, -264, -6, -PI / 2, 1.0, 12, 0.3);
-light(4, -232, 0, '#5fb0b4', 1.7, 28, 0);
-light(4, -258, 0, '#5fb0b4', 1.7, 28, 0);
-light(4.5, -225, -4, '#c0442a', 1.1, 12, 0.5);
+light(4, -232, 0, '#b8b0cc', 2.4, 32, 0);
+light(4, -258, 0, '#b8b0cc', 2.4, 32, 0);
+light(4.5, -225, -4, '#e07a48', 1.1, 12, 0.5);
 dec('shaft-light', -24, -240, 0, 5, 60, 5, 0, { color: '#c88a3c' });
-dec('shaft-light', 2, -245, 0, 6, 70, 6, 0, { color: '#5fb0c0' });
+dec('shaft-light', 2, -245, 0, 6, 70, 6, 0, { color: '#aca0c8' });
 
 // =============================================================================
 // S7 — THE HOLLOW NAVE (y −284 → −420) · "Nothing to stand on"
@@ -705,14 +709,16 @@ dec('bones', 20, -421, -30, 8, 4, 8, 0.7);
 dec('cage', 22, -340, -32, 3, 4, 3, 0);
 dec('chain', 22, -312, -32, 0.5, 52, 0.5, 0, { link: 0.9 });
 dec('plaque', -51.85, -352, 26, 0.15, 0.9, 3.6, -PI / 2, { text: 'IT WEARS OUR WORK. NONE OF OUR STONE WAS QUARRIED.' });
-dec('shaft-light', 20, -350, -26, 8, 120, 8, 0, { color: '#b8f0e0' });
-light(-12, -414, 0, '#b8f0e0', 2.4, 80, 0, { far: true }); // cold glow under the spire's tip
+dec('shaft-light', 20, -350, -26, 8, 120, 8, 0, { color: '#c8d8f4' });
+light(-12, -414, 0, '#dce8ff', 2.4, 80, 0, { far: true }); // cold glow under the spire's tip
 // ART PASS S7: the spire is the lit landmark (cold, top to tip); the corner colossi hold warm lanterns far out.
-light(-12, -293, 0, '#b8f0e0', 1.5, 30, 0);
-light(-12, -350, 0, '#9fe0d0', 1.3, 44, 0);
+light(-12, -293, 0, '#dce8ff', 3.4, 48, 0);
+light(4, -283, 4, '#dce8ff', 2.4, 34, 0); // the first hall of the nave: moon-pale from one side, the other in the dark (AREAS.md)
+light(-32, -283, -2, '#c8d8f4', 1.5, 30, 0);
+light(-12, -350, 0, '#c8d8f4', 2.4, 52, 0);
 light(-40, -366, -28, '#e0a050', 1.8, 44, 0.2);
 light(16, -366, 28, '#e0a050', 1.8, 44, 0.2);
-dec('shaft-light', -30, -340, 20, 7, 100, 7, 0, { color: '#9fe0d0' });
+dec('shaft-light', -30, -340, 20, 7, 100, 7, 0, { color: '#c8d8f4' });
 
 // =============================================================================
 // S8 — THE LAST THROAT (y −420 → −562) · "Down. Now."
@@ -1162,7 +1168,7 @@ const sections = [
     yTop: 40, yBottom: -8,
     shaft: { minX: -11, maxX: 11, minZ: -11, maxZ: 11 },
     checkpoint: { x: -4, y: 0.4, z: 8.5, yaw: 0 },
-    theme: theme('#2f414d', '#7fb6cc', '#e8a458', 10, 110, 0.38, { rim: 0.8 }),
+    theme: theme('#46535c', '#c4d6de', '#ffb060', 10, 120, 0.4, { rim: 0.7 }),
     creature: creature('dormant', false, 260),
     hints: [
       {
@@ -1195,7 +1201,7 @@ const sections = [
     yTop: -8, yBottom: -58,
     shaft: { minX: -34, maxX: 11, minZ: -11, maxZ: 11 },
     checkpoint: { x: 8, y: -21.6, z: -6, yaw: PI / 2 },
-    theme: theme('#293a49', '#7fb0c8', '#e8a458', 8, 100, 0.34, { rim: 0.75 }),
+    theme: theme('#4e3a26', '#dcc4a2', '#ffa860', 8, 110, 0.35, { rim: 0.6 }),
     creature: Object.assign(creature('dormant', false, 260), { holdfast: holdfast(hf('hf-s2-east', 'c-s2-east', 3.4, -30.2)) }), // the first Holdfast: the climb back up
     hints: [
       {
@@ -1227,7 +1233,7 @@ const sections = [
     yTop: -58, yBottom: -98,
     shaft: { minX: -34, maxX: 11, minZ: -11, maxZ: 11 },
     checkpoint: { x: 7, y: -65.6, z: 0, yaw: PI / 2 },
-    theme: theme('#25322f', '#86aeaa', '#4fa08e', 7, 90, 0.31, { rim: 0.7 }),
+    theme: theme('#343f28', '#bac4a4', '#b0d494', 7, 105, 0.34, { rim: 0.6 }),
     creature: Object.assign(creature('dormant', false, 240), { dresser: dresser({ walkMul: 0.85, measureRange: 14, by: { nightmare: { walkMul: 1, measureRange: 16 }, abyss: { walkMul: 1, measureRange: 16 } } }), holdfast: holdfast(hf('hf-s3-shelf', 'c-s3-shelf', -6.2, -88.8)) }),
     hints: [
       {
@@ -1252,7 +1258,7 @@ const sections = [
     shaft: { minX: -34, maxX: 11, minZ: -11, maxZ: 11 },
     reach: { normal: 30, nightmare: 28, abyss: 26 }, // the rings start to rust (REACH below)
     checkpoint: { x: 5, y: -99.6, z: 6, yaw: 0 },
-    theme: theme('#254650', '#6aa4b4', '#b8f0e0', 10, 190, 0.3, { rim: 0.8 }),
+    theme: theme('#123c4a', '#4cb4c8', '#7cf0e4', 10, 190, 0.32, { rim: 0.9 }),
     // Nightmare / Abyss: no staged sighting, the hunt starts here (a lethal stalk, like S5)
     creature: Object.assign(creature('sighting', false, 220), { by: { nightmare: { mode: 'stalk', lethal: true, spawnOffsetY: 130 }, abyss: { mode: 'stalk', lethal: true, spawnOffsetY: 130 } }, dresser: dresser(), holdfast: holdfast(hf('hf-s4-answer', 'c-s4-shelf', -6.4, -112.4, 'answer')) }), // knock, and a hand answers
     // LEVEL_FUN_PLAN P3: the S4 verb (the catwalk's cold lamps)
@@ -1273,7 +1279,7 @@ const sections = [
     shaft: { minX: -21, maxX: -3, minZ: -9, maxZ: 9 },
     reach: { normal: 29, nightmare: 27, abyss: 25 },
     checkpoint: { x: -6, y: -151.6, z: 0, yaw: PI / 2 },
-    theme: theme('#38211a', '#a8683c', '#c4602a', 5, 70, 0.27, { rim: 0.7 }),
+    theme: theme('#4a1a10', '#d09478', '#ff7a48', 6, 95, 0.32, { rim: 0.6 }),
     // CREATURE_PACING.md: a healthy player met nothing here (the Mason hunts only the hurt): the Dresser, gentler than S6, measures
     // the whole; a cut ring or a bite drops you below 35 % and the Mason comes for the scent (the keystone lure needs it)
     creature: Object.assign(creature('stalk', true, 130, 1, 0, skit(0, 0, 1)), { dresser: dresser({ walkMul: 0.9, measureRange: 14, by: { nightmare: { walkMul: 1, measureRange: 16 }, abyss: { walkMul: 1, measureRange: 16 } } }), holdfast: holdfast(hf('hf-s5-sinew', 'c-s5-east', 1.5, -180.2)) }), // Abyss: a skitterling already here
@@ -1310,7 +1316,7 @@ const sections = [
     shaft: { minX: -34, maxX: 10, minZ: -11, maxZ: 11 },
     reach: { normal: 28, nightmare: 27, abyss: 25 },
     checkpoint: { x: -12, y: -207.6, z: 0, yaw: 0 },
-    theme: theme('#2e2420', '#6a98a2', '#c0602e', 6, 85, 0.25, { rim: 0.75 }),
+    theme: theme('#373038', '#b8b0c4', '#ffb27a', 7, 105, 0.3, { rim: 0.6 }),
     creature: Object.assign(creature('hunt', true, 120, 1, 0, skit(1, 1, 1)), { dresser: dresser({ walkMul: 1.1 }) }), // THE CORRIDOR
     // the fork is briefed in S5 (see its second hint); the reach (REACH) is at its shortest from here down
     hints: [
@@ -1331,7 +1337,7 @@ const sections = [
     shaft: { minX: -52, maxX: 28, minZ: -40, maxZ: 40 },
     reach: { normal: 26, nightmare: 25, abyss: 24 },
     checkpoint: { x: -12, y: -287.6, z: 0, yaw: 0 },
-    theme: theme('#1d3541', '#5f9aaa', '#b8f0e0', 12, 150, 0.24, { rim: 0.8 }),
+    theme: theme('#2c3a50', '#c8d8f4', '#dce8ff', 12, 160, 0.3, { rim: 0.8 }),
     creature: Object.assign(creature('frenzy', true, 110, 1, 0, skit(1, 2, 2)), { holdfast: holdfast(hf('hf-s7-spire', 'c-s7-spire-s', -11.4, -346.8)) }),
     hints: [
       {
@@ -1354,7 +1360,7 @@ const sections = [
     shaft: { minX: -22, maxX: 18, minZ: -20, maxZ: 20 },
     reach: { normal: 26, nightmare: 25, abyss: 24 },
     checkpoint: { x: 8, y: -427.6, z: -15, yaw: PI * 0.75 },
-    theme: theme('#46301a', '#e0b878', '#f0a850', 6, 90, 0.27, { rim: 0.7 }),
+    theme: theme('#543c18', '#f4c478', '#ffb844', 7, 110, 0.32, { rim: 0.6 }),
     creature: Object.assign(creature('escape', true, 100, 1, 0, skit(1, 1, 2)), { holdfast: holdfast(hf('hf-s8-wake', 'c-s8-w1', 2.6, -464.6)) }), // before the walls wake
     hints: [
       {

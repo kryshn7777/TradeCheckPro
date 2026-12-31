@@ -91,7 +91,7 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
     ok(hi[0] >= hi[1] && hi[1] >= hi[2] && Math.max(...hi) - Math.min(...hi) <= 0.15, `${L.name}: the lit parts are a restrained warm (${hi.join(', ')})`);
     ok(L.floor.length === 8 && L.floor.every((v, i) => v > 0 && (i === 0 || v <= L.floor[i - 1])), `${L.name}: the ambient floor is non-zero in every section and never rises with depth (${L.floor.join(' / ')})`);
     ok(L.lanternDecay >= 1.6 && L.lanternDecay <= 2 && L.lantern >= 1 && L.lantern <= 2, `${L.name}: the lantern x${L.lantern}, decay ${L.lanternDecay}`);
-    ok(L.sat < 0 && L.hazeDesat > 0, `${L.name}: drained colour (sat ${L.sat}), the haze drained (${L.hazeDesat})`);
+    ok(L.sat < 0 && L.sat > -0.3 && L.hazeDesat <= 0.5, `${L.name}: a little drained (sat ${L.sat}), every area keeps the colour of its air (${L.hazeDesat})`);
   }
   ok(D.floor[0] / D.floor[7] >= 2, `dark: the descent darkens (with the depth darkness of sim/nightVision3d.js on top) (floor S1 / S8 = ${(D.floor[0] / D.floor[7]).toFixed(1)}x)`);
   ok(D.lanternDecay === 2, 'dark: the lantern falls off with the inverse square (a bright pool, a fast dark)');

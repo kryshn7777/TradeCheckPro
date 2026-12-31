@@ -21,6 +21,8 @@
  * with ((world − min) / size).xzy.
  */
 
+import { setPieceHash } from '../sim/setPiecePlan.js';
+
 export const GI_MAGIC = 'AT3DGI01';
 export const GI_VERSION = 1;
 export const GI_HEADER_BYTES = 64;
@@ -57,7 +59,9 @@ export function levelGiHash(level) {
     mix(l.y);
     mix(l.z || 0);
     mix(l.range || 0);
+    mix(parseInt(String(l.color || '0').replace('#', ''), 16) / 100);
   }
+  mix((setPieceHash(level && level.setPieces) % 1e6) / 100); // the furniture stands in the baked light
   return h >>> 0;
 }
 

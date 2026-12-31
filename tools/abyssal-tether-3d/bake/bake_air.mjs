@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { candles, casters } from './areaScene.mjs';
 import { fileURLToPath } from 'node:url';
 import { Level3D } from '../../../public/abyssal-tether-3d/src/sim/level3d.js';
 import { LEVEL_DATA_3D } from '../../../public/abyssal-tether-3d/src/data/level-data-3d.js';
@@ -67,6 +68,7 @@ export function bakeAir(level, opts = {}) {
   const [NX, NY, NZ] = dims;
   const N = NX * NY * NZ;
   const at = (x, y, z) => (y * NZ + z) * NX + x;
+  for (const [minX, minY, minZ, maxX, maxY, maxZ] of casters(level)) solids.push({ minX, minY, minZ, maxX, maxY, maxZ });
   const boxes = new Float64Array(solids.length * 6);
   solids.forEach((s, i) => boxes.set([s.minX, s.minY, s.minZ, s.maxX, s.maxY, s.maxZ], i * 6));
   const pad = 2;
@@ -115,6 +117,7 @@ export function bakeAir(level, opts = {}) {
     const n = a.normal || { x: 0, y: -1, z: 0 };
     src.push({ x: a.x + n.x * 0.6, y: a.y + n.y * 0.6, z: (a.z || 0) + n.z * 0.6, c: hexToLinear(a.kind === 'fragile' ? '#b05040' : a.kind === 'hook' ? '#e0a050' : '#e8dcc0'), k: 4 * Q.anchorGain, r: 10 });
   }
+  for (const l of candles(level)) src.push({ x: l.x, y: l.y, z: l.z, c: hexToLinear(l.color), k: l.candela, r: l.range * 1.6 });
   const lamp = hexToLinear('#ffb861');
   const c2 = (level.data && level.data.c2 && level.data.c2.snuffing) || null;
   if (c2) for (const s of [...(c2.stalls || []), ...(c2.clusters || [])]) src.push({ x: s.x, y: s.y + 0.5, z: s.z, c: lamp, k: 3.5, r: 16 });

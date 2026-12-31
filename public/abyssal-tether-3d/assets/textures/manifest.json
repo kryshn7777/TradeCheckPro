@@ -1,40 +1,4 @@
 {
-  "rock": {
-    "albedo": "rock_albedo.jpg",
-    "normal": "rock_normal.jpg",
-    "orm": "rock_orm.jpg",
-    "tileMeters": 4,
-    "size": 2048,
-    "hero": true,
-    "heightM": 0.05719,
-    "meanLuma": 0.05676,
-    "source": "baked:build_textures_hq.py",
-    "description": "Lanternwright wall ashlar (PBR v2): staggered blocks, per-block finish (smooth / tooled / pecked / rock-faced), chisel marks, pits, spalls, erosion, hairline cracks, damp stains, lichen",
-    "ktx2": {
-      "albedo": "rock_albedo.ktx2",
-      "normal": "rock_normal.ktx2",
-      "orm": "rock_orm.ktx2",
-      "normalHeightInB": true
-    }
-  },
-  "masonry": {
-    "albedo": "masonry_albedo.jpg",
-    "normal": "masonry_normal.jpg",
-    "orm": "masonry_orm.jpg",
-    "tileMeters": 4,
-    "size": 2048,
-    "hero": true,
-    "heightM": 0.02274,
-    "meanLuma": 0.07247,
-    "source": "baked:build_textures_hq.py",
-    "description": "worn flagstone floor (PBR v2): slabs with tooling, foot-worn dishing, spalls, pits, scuffs, damp patches, gritty joints",
-    "ktx2": {
-      "albedo": "masonry_albedo.ktx2",
-      "normal": "masonry_normal.ktx2",
-      "orm": "masonry_orm.ktx2",
-      "normalHeightInB": true
-    }
-  },
   "metal": {
     "albedo": "metal_albedo.jpg",
     "normal": "metal_normal.jpg",
@@ -226,5 +190,17 @@
       "albedo": "decals_albedo.ktx2",
       "normal": "decals_normal.ktx2"
     }
+  },
+  "areas": {
+    "smallAlbedo": "areas_small_a.webp",
+    "smallNormal": "areas_small_n.webp",
+    "tileMeters": 4,
+    "size": 1024,
+    "ktx2": {
+      "albedo": "areas_a.ktx2",
+      "normal": "areas_n.ktx2"
+    },
+    "source": "baked:areas/build_areas.py (Poly Haven, CC0)",
+    "description": "photo-scanned stone, one array layer per material (src/data/areas.js)"
   }
 }
