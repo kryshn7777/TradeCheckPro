@@ -67,6 +67,7 @@ import { HitFeedbackGlue } from './hitFeedbackGlue.js'; // HIT FEEDBACK: the red
 import { TrialGlue } from './trialGlue.js'; // SECTION TRIALS: practise one section (plans/SECTION_TRIALS.md)
 import { newTrial, trialSeed } from './meta/trials.js';
 import { TetherGlue } from './tetherGlue.js'; // TETHERS.md: tie one thing to another (the Mason to a wall)
+import { LooseGlue } from './looseGlue.js'; // LOOSE_OBJECTS.md: crates, barrels, urns with a weight
 import { WeaponGlue, weaponDebug } from './weaponGlue.js'; // THE SOLDIERS' WEAPONS: the grenade + the service revolver (plans/SOLDIER_WEAPONS.md)
 import { HintWave, hintWaveEnabled, ladderScale } from './sim/hintWave.js'; // THE GOLDEN MARK's blip wave when stuck long (stage 2 / 3 above the 20 s mark)
 import { applyPing, originGlow } from './render/hintWaveView.js';
@@ -1180,6 +1181,7 @@ export class Game3D {
     this.pickups = null; // supplies lying in the level (sim/pickups3d.js)
     this.jet = null; // the jetpack + its fuel cans (sim/jetpack3d.js)
     this.ties = null; // tetherGlue.js
+    this.loose = null; // looseGlue.js
     this.knocker = null; // THE KNOCKER (sim/knocker3d.js): the thrown decoy; its slots are read by the creature tests (live decoys)
     this.knockerView = null; // render/knockerView.js
     this._kn = { aiming: false, held: 0, arc: new Float32Array(48 * 3), n: 0, v: { vx: 0, vy: 0, vz: 0, speed: 0, charge: 0 }, o: { x: 0, y: 0, z: 0 }, hv: { x: 0, y: 0, z: 0 }, ctx: { dead: false, busy: false }, firstPick: true, emptyT: -1e9 };
@@ -4129,6 +4131,13 @@ export class Game3D {
       }
     }
     this._updateCreature(dt);
+    if (this.loose) {
+      try {
+        this.loose.step(dt); // LOOSE_OBJECTS.md: after the Mason moved: what it knocks over, lifts and throws
+      } catch (err) {
+        this._fault('loose', err);
+      }
+    }
     this._updateThreat(dt);
     this._updateComms(dt, intent);
 
@@ -5445,6 +5454,12 @@ export class Game3D {
   /** THE SOLDIERS' WEAPONS (weaponGlue.js, plans/SOLDIER_WEAPONS.md): `game.weapons` (its `sim`); a failure leaves the game without them. */
   _setupWeapons() {
     try {
+      this.loose = new LooseGlue(this); // LOOSE_OBJECTS.md
+    } catch (err) {
+      this._fault('loose', err);
+      this.loose = null;
+    }
+    try {
       this.ties = new TetherGlue(this); // TETHERS.md
     } catch (err) {
       this._fault('ties', err);
@@ -5742,6 +5757,13 @@ export class Game3D {
       } catch (err) {
         this._fault('knockerView', err);
         this.knockerView = null;
+      }
+    }
+    if (this.loose) {
+      try {
+        this.loose.update(dt);
+      } catch (err) {
+        this._fault('looseView', err);
       }
     }
     if (this.ties) {
@@ -6461,6 +6483,7 @@ export class Game3D {
       },
       // THE SOLDIERS' WEAPONS (weaponGlue.js debugApi): state(), give(grenades, rounds), select(kind), throw({...}), fire({...}), blast(x, y, z)
       weapons: weaponDebug(() => this.weapons),
+      loose: { state: () => (this.loose ? this.loose.debugApi().state() : null), list: () => (this.loose ? this.loose.debugApi().list() : []), throwNow: () => (this.loose ? this.loose.debugApi().throwNow() : null) },
       ties: { state: () => (this.ties ? this.ties.debugApi().state() : null), tie: (...a) => (this.ties ? this.ties.debugApi().tie(...a) : null), reel: (on) => (this.ties ? this.ties.debugApi().reel(on) : null), cut: () => (this.ties ? this.ties.debugApi().cut() : 0) },
       // THE KNOCKER (tests, QA, screenshots): state() reads it; throw({charge, yaw, pitch, dx, dy, dz, x, y, z, vx, vy, vz, free}) throws one
       // from the eye along the view (or the given direction / velocity; free = without taking one from the bag); give(n) sets the bag's

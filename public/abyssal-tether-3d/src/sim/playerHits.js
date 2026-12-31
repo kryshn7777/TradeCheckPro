@@ -31,7 +31,7 @@ export class PlayerHits {
     this.bus = bus || null;
     this.knock = new Knockdown(bus);
     this.immuneT = 0;
-    this.stats = { mason: 0, skitter: 0, knockdowns: 0, staggers: 0, ignored: 0, deaths: 0 };
+    this.stats = { mason: 0, skitter: 0, thrown: 0, knockdowns: 0, staggers: 0, ignored: 0, deaths: 0 };
     this._kbLeft = 0; // m of knockback still to apply
     this._kbRate = 0; // m/s
     this._kbx = 0;
@@ -109,6 +109,11 @@ export class PlayerHits {
     return this._hit('skitter', amount, src, player, ctx, 0.3, 'skitter', 'creature');
   }
 
+  /** Something the Mason threw (sim/loose3d.js): a stagger, or, heavy, off your feet. */
+  thrown(amount, heavy, src, player, ctx) {
+    return this._hit('thrown', amount, src, player, ctx, heavy ? 1 : 0.3, 'creature', 'creature');
+  }
+
   _hit(source, amount, src, player, ctx, strength, cause, deathCause) {
     const h = ctx && ctx.health;
     if (!player || player.alive === false || !h || !(amount > 0)) return '';
@@ -142,7 +147,7 @@ export class PlayerHits {
         this.immuneT = KNOCK_TOTAL + HITS.immunity;
       } else {
         this.stats.staggers++;
-        if (source === 'mason') this.immuneT = this.knock.stagger + HITS.immunity;
+        if (source !== 'skitter') this.immuneT = this.knock.stagger + HITS.immunity;
       }
     }
     if (this.bus) {

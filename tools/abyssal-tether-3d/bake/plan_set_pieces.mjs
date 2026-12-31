@@ -10,6 +10,9 @@
  *   - stand before writing on a wall, on a skeleton, in the way of a mover or of an objective,
  *   - stand in a way the route bots take (route_cells.json) or, in Chapter II, on the straight line from ledge to ledge,
  *   - fill the middle of a small floor (where you land), or cut a floor in two (a 0.25 m walk grid: what could be reached still can).
+ *
+ * Then the loose things (LOOSE_OBJECTS.md: crates, barrels, urns ... with a weight, sim/loose3d.js): on every floor a few that belong to what stands
+ * there, by the same rules except that you may have to push one aside. Written to src/data/loose-objects.js: [kind, x, y, z, yaw, laid over].
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,10 +22,12 @@ import { LEVEL_DATA_3D } from '../../../public/abyssal-tether-3d/src/data/level-
 import { LEVEL_DATA_CH2 } from '../../../public/abyssal-tether-3d/src/data/chapter2-data.js';
 import { SET_KINDS } from '../../../public/abyssal-tether-3d/src/sim/setPieceKinds.js';
 import { pieceBounds, pieceBox } from '../../../public/abyssal-tether-3d/src/sim/setPiecePlan.js';
+import { LOOSE_KINDS } from '../../../public/abyssal-tether-3d/src/sim/looseKinds.js';
 import { SCENES } from './set_piece_scenes.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const OUT = path.resolve(HERE, '../../../public/abyssal-tether-3d/src/data/set-pieces.js');
+export const OUT_LOOSE = path.resolve(HERE, '../../../public/abyssal-tether-3d/src/data/loose-objects.js');
 /** Kinds that come in more than one arrangement: every second wish gets the other one. */
 const TWIN = { crates: 'crates2', barrels: 'barrels2', shelf: 'shelf2', trunks: 'trunks2', rubble: 'rubble2', candles: 'candles2', brazier: 'brazier2', tomb: 'tomb2', shrouds: 'shrouds2', cot: 'cot2', cabinet: 'cabinet2', dinner: 'dinner2', growth: 'growth2', chains: 'chains2' };
 const SIDE_Q = { N: 0, W: 1, S: 2, E: 3 };
@@ -126,6 +131,11 @@ export function planChapter(ch, { log = () => {} } = {}) {
       const m = o.wall ? -0.08 : e; // the wall may stand a hand's breadth behind the floor's edge
       if (b[0] < floor.minX + m || b[3] > floor.maxX - m || b[2] < floor.minZ + m || b[5] > floor.maxZ - m) return 'off the floor';
     }
+    return refuse(b, solid, k, floor, o);
+  };
+
+  const refuse = (b, solid, k, floor, o) => {
+    const e = 0.04;
     const inner = [b[0] + e, b[1] + e, b[2] + e, b[3] - e, b[4] - e, b[5] - e];
     if (solids(inner).length) return 'in a solid';
     for (const q of kit) if (over(inner, q, -0.05)) return 'in a kit part';
@@ -133,7 +143,7 @@ export function planChapter(ch, { log = () => {} } = {}) {
     if (goal && floor.id !== 's8-chamber-floor' && over(b, goal, 0.5)) return 'in the goal';
     for (const h of level.hazards) if (over(b, boxOf(h), 0.6)) return 'at a hazard';
     for (const c of level.climb) if (over(b, boxOf(c), 0.45)) return 'at a climb wall';
-    for (const q of placed) if (over(b, q.b, k.at === 'face' || SET_KINDS[q.p[0]].at === 'face' ? 0.15 : 0.22)) return 'in another piece';
+    for (const q of placed) if (over(b, q.b, o.loose ? 0.06 : k.at === 'face' || SET_KINDS[q.p[0]].at === 'face' ? 0.15 : 0.22)) return 'in another piece';
     for (const a of level.anchors) if (dist(b, a.x, a.y, a.z) < (a.dynamic ? 2.4 : 1.5)) return 'at a ring';
     for (const c of keep) if (Math.abs(b[1] - c.y) < 3 && Math.hypot(Math.max(b[0] - c.x, 0, c.x - b[3]), Math.max(b[2] - c.z, 0, c.z - b[5])) < 2.2) return 'at a checkpoint';
     for (const q of pts) if (dist(b, q[0], q[1], q[2]) < (q[3] === 'supplies' ? 0.75 : 1.4)) return 'at ' + q[3];
@@ -147,7 +157,7 @@ export function planChapter(ch, { log = () => {} } = {}) {
     for (const s of bones) if (Math.abs(s[2] - b[1]) < 1.5 && dist(b, s[1], s[2], s[3]) < 0.55) return 'on the dead';
     for (const l of level.lights) if (dist(b, l.x, l.y, l.z) < 0.4) return 'in a lamp';
     for (const c of ways(floor)) for (const q of solid) if (c[0] > q[0] - WAY && c[0] < q[3] + WAY && c[2] > q[2] - WAY && c[2] < q[5] + WAY && dist(q, c[0], c[1], c[2]) < WAY) return 'on the way';
-    if (k.at === 'face' || k.at === 'under' || o.far) return '';
+    if (k.at === 'face' || k.at === 'under' || o.far || o.loose) return '';
     // the middle of a small floor is where you land
     const W = floor.maxX - floor.minX;
     const D = floor.maxZ - floor.minZ;
@@ -245,6 +255,64 @@ export function planChapter(ch, { log = () => {} } = {}) {
     let h = 7 + i * 131;
     for (const c of floor.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return h % 997;
+  };
+
+  // ---- what is loose
+  const THEME = [
+    [/^(crates|barrels|tarp|shelf|trunks|sled|cart|bench|scaffold|shoring|rack|winch|pipes|ladder|barricade)/, ['crate', 'barrel', 'keg', 'case', 'drum', 'long', 'bucket', 'barrel', 'crate']],
+    [/^(cot|cabinet|wheel|bier|shrouds|gbed|ward)/, ['wheelchair', 'chest', 'stool', 'case', 'bucket', 'urn']],
+    [/^(altar|pew|lectern|candles|statue|bell|idol|brazier|chandelier|banner|dinner)/, ['urn', 'stool', 'bust', 'urn', 'chest', 'block']],
+    [/^(tomb|opened|graves|ossuary|bones|column|stump|rubble|gibbet|chains)/, ['block', 'urn', 'bigblock', 'bust', 'barrel', 'block']],
+  ];
+  const planLoose = () => {
+    const out = [];
+    const boxes = [];
+    const ids = new Set([...Object.keys(SCENES[ch]), ...(data.ledges || []).map((l) => l.id)]);
+    for (const id of ids) {
+      const floor = byId.get(id);
+      if (!floor || floor.active === false) continue;
+      const W = floor.maxX - floor.minX;
+      const D = floor.maxZ - floor.minZ;
+      if (W < 2.4 || D < 2.4 || W * D < 9) continue;
+      let h = seedOf(floor, 3) + 1;
+      const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822519) + 1013904223) >>> 0) / 4294967296;
+      for (let i = 0; i < 4; i++) rnd();
+      const here = placed.filter((q) => q.floor === floor);
+      const bag = here.flatMap((q) => (THEME.find((t) => t[0].test(q.p[0])) || [0, []])[1]);
+      const kinds = bag.length ? bag : THEME[3][1].concat(THEME[0][1]);
+      const want = Math.max(1, Math.min(5, Math.round((W * D) / 18)));
+      for (let n = 0; n < want; n++) {
+        const kind = kinds[Math.floor(rnd() * kinds.length)];
+        const K = LOOSE_KINDS[kind];
+        const over90 = K.shape === 'drum' && rnd() < 0.3 && kind !== 'urn' && kind !== 'bust';
+        const yaw = r2(rnd() * Math.PI * 2);
+        const R = over90 ? Math.max(K.hy, K.hx) + 0.02 : Math.hypot(K.hx, K.hz) * (K.shape === 'drum' ? 0.75 : 1);
+        const y = r2(floor.maxY + (over90 ? (K.hx + K.hz) / 2 : K.hy) + 0.005);
+        let best = null;
+        for (let t = 0; t < 90; t++) {
+          const x = r2(floor.minX + R + 0.1 + rnd() * (W - 2 * R - 0.2));
+          const z = r2(floor.minZ + R + 0.1 + rnd() * (D - 2 * R - 0.2));
+          const b = [x - R, floor.maxY, z - R, x + R, floor.maxY + 2 * K.hy, z + R];
+          if (boxes.some((q) => over(b, q, 0.05)) || refuse(b, [b], { at: 'free' }, floor, { loose: true })) continue;
+          // beside what already stands there, or at a wall: nobody leaves a barrel in the open
+          let d = 3;
+          for (const q of here) d = Math.min(d, dist(q.b, x, y, z));
+          for (const [ux, uz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let m = R; m < d; m += 0.25) if (hit(x + ux * m, y + 0.3, z + uz * m)) d = m;
+          d += rnd() * 1.1;
+          if (!best || d < best[0]) best = [d, x, z, b];
+        }
+        if (!best) continue;
+        out.push([kind, best[1], y, best[2], yaw, over90 ? 1.57 : 0]);
+        boxes.push(best[3]);
+        // a small one on top of a crate
+        if ((kind === 'crate' || kind === 'long' || kind === 'chest') && rnd() < 0.45) {
+          const up = ['case', 'keg', 'bucket', 'urn'][Math.floor(rnd() * 4)];
+          out.push([up, best[1], r2(floor.maxY + 2 * K.hy + LOOSE_KINDS[up].hy + 0.01), best[2], r2(yaw + (rnd() - 0.5) * 0.7), 0]);
+        }
+      }
+    }
+    out.sort((a, b) => b[2] - a[2]);
+    return out;
   };
 
   const count = {};
@@ -356,22 +424,40 @@ export function planChapter(ch, { log = () => {} } = {}) {
       missed.push([id, wish, Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 3).map((e) => e.join(' x')).join(', ') || 'no candidate']);
     });
   }
+  const loose = planLoose();
+  log(`chapter ${ch}: ${loose.length} loose things`);
   placed.sort((a, b) => b.p[2] - a.p[2]);
   log(`chapter ${ch}: ${placed.length} pieces on ${new Set(placed.map((q) => q.floor.id)).size} floors, ${missed.length} wishes without a place`);
-  return { list: placed.map((q) => q.p), missed, floors: placed.map((q) => q.floor.id) };
+  return { list: placed.map((q) => q.p), missed, loose, floors: placed.map((q) => q.floor.id) };
 }
 
+const rowsOf = (l) => l.map((p) => `  ${JSON.stringify(p).replace(/,/g, ', ').replace(/"/g, "'")},`).join('\n');
+
 export function source() {
+  const loose = {};
   const out = {};
   const missed = {};
   for (const ch of [1, 2]) {
     const r = planChapter(ch, { log: (s) => console.log(s) });
     out[ch] = r.list;
     missed[ch] = r.missed;
+    loose[ch] = r.loose;
   }
-  const rows = (l) => l.map((p) => `  ${JSON.stringify(p).replace(/,/g, ', ').replace(/"/g, "'")},`).join('\n');
+  const looseText = `/* THE LANTERN — data/loose-objects.js: what lies loose in both chapters (sim/loose3d.js moves it). GENERATED by
+ * tools/abyssal-tether-3d/bake/plan_set_pieces.mjs. One thing = [kind (sim/looseKinds.js), x, y, z (its middle), yaw, laid over (radians)].
+ */
+export const LOOSE_CH1 = [
+${rowsOf(loose[1])}
+];
+
+export const LOOSE_CH2 = [
+${rowsOf(loose[2])}
+];
+`;
+  const rows = rowsOf;
   return {
     missed,
+    looseText,
     text: `/* THE LANTERN — data/set-pieces.js: the furniture, tombs, machines and wreckage of both chapters. GENERATED by
  * tools/abyssal-tether-3d/bake/plan_set_pieces.mjs from the scenes of bake/set_piece_scenes.mjs: change those, not this, then bake the light again.
  * One piece = [kind (sim/setPieceKinds.js), x, y, z, quarter turns, seed, scale?] (sim/setPiecePlan.js).
@@ -388,11 +474,13 @@ ${rows(out[2])}
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { text, missed } = source();
+  const { text, looseText, missed } = source();
   if (!process.argv.includes('--quiet')) for (const ch of [1, 2]) for (const m of missed[ch]) console.log(`  ch${ch} ${m[0]}: ${m[1]} -> ${m[2]}`);
-  const old = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
-  if (process.argv.includes('--check')) {
-    console.log(old === text ? 'set-pieces.js is up to date' : 'set-pieces.js is STALE');
-    process.exitCode = old === text ? 0 : 1;
-  } else fs.writeFileSync(OUT, text);
+  for (const [file, now] of [[OUT, text], [OUT_LOOSE, looseText]]) {
+    const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (process.argv.includes('--check')) {
+      console.log(`${path.basename(file)} is ${old === now ? 'up to date' : 'STALE'}`);
+      if (old !== now) process.exitCode = 1;
+    } else fs.writeFileSync(file, now);
+  }
 }

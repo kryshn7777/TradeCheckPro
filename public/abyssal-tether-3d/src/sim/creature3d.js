@@ -716,6 +716,7 @@ export class Creature3D {
     this._rope = { thrash: 0, reach: 0, curl: 0, shake: 0, ph: 0, beat: 0 }; // eased
     this.furyT = 0; // s: it has torn itself loose
     this.stunT = 0; // s: slammed
+    this.throwing = null; // sim/masonThrow.js: {id, x, y, z, k 0..1 lifting, 1..2 taking aim}
     this.pace = 0; // m/s: how fast it has just been (falls off in a second or so)
     this.hitLink = 0; // the block the last rayHit met
     this._neck = 0; // > 0: the strike's anchor (the first spine point that stays on the stone); 0: the body follows the trail
@@ -879,6 +880,7 @@ export class Creature3D {
     this._bondW = 0;
     this._bondNode = -1;
     this.furyT = this.stunT = this.pace = 0;
+    this.throwing = null;
     this.state = S.DORMANT;
     this.stateTime = 0;
     this.stateDur = 0;
@@ -3297,6 +3299,7 @@ export class Creature3D {
     let ph = '';
     let dur = 0;
     if (this.inPlay && this._bonds.length) ph = this.ropeBeat; // TETHERS.md
+    else if (this.inPlay && this.throwing) ph = this.throwing.k < 1 ? 'heave' : 'lock'; // LOOSE_OBJECTS.md
     else if (this.inPlay && this.lethal && !this.victory && !this._withdraw) {
       if (this.state === S.BURST && (this.burstReason === 'dash' || this.pattern.mode)) {
         ph = 'dash';
@@ -4249,6 +4252,7 @@ export class Creature3D {
       speed *= am;
       rate *= Math.min(3, 1 + 0.5 * (am - 1)); // the surge is felt: it also accelerates harder
     }
+    if (this.throwing) speed *= 0.1; // its hands are full
     const dx = tx - this.x;
     const dy = ty - this.y;
     const dz = tz - this.z;

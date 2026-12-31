@@ -78,6 +78,7 @@
 import { BLOOD_TEXTS } from './blood-writing-3d.js';
 import { BOARD_TEXTS } from './board-writing-3d.js';
 import { SET_PIECES_CH1 } from './set-pieces.js';
+import { LOOSE_CH1 } from './loose-objects.js';
 
 const solids = [];
 const hazards = [];
@@ -1379,6 +1380,7 @@ export const LEVEL_DATA_3D = {
   gate: { minX: -6, maxX: 2, minY: -556, maxY: -548, minZ: 10, maxZ: 10.5 },
   stillLamp: { x: -3, y: -551.5, z: 26.5 },
   setPieces: SET_PIECES_CH1, // furniture, tombs, machines (sim/setPiecePlan.js): solid, drawn by render/setPieces.js
+  loose: LOOSE_CH1, // crates, barrels, urns that move (sim/loose3d.js)
   sections,
   solids,
   hazards,

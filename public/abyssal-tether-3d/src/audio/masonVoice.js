@@ -147,7 +147,9 @@ export class MasonVoice {
         if (p.mood === 0) this.play('wail0', x, y, z, d, 0.8, false, 'mscream', 1);
         else this.scream(x, y, z, d, 1.1, 1);
       }
-    } else if (type === 'creature:slam') this.scream(x, y, z, d, 1, 1);
+    } else if (type === 'creature:slam' || type === 'loose:mason') this.scream(x, y, z, d, 1, 1);
+    else if (type === 'mason:lift') this.play('breath', x, y, z, d, 1.1, false, 'mbreath', 2);
+    else if (type === 'mason:throw') this.scream(x, y, z, d, 0.85, 1.5);
     else if (type === 'mason:attack') {
       if (p.phase === 'leap' || p.phase === 'ambush') this.scream(x, y, z, d, 1, 2.6);
       else if (p.phase === 'strike') this.scream(x, y, z, d, 0.7 + 0.3 * this.deep, 5);
@@ -155,4 +157,4 @@ export class MasonVoice {
   }
 }
 
-export const MASON_VOICE_EVENTS = Object.freeze(['creature:rope', 'creature:heave', 'creature:loose', 'creature:slam', 'mason:attack']);
+export const MASON_VOICE_EVENTS = Object.freeze(['creature:rope', 'creature:heave', 'creature:loose', 'creature:slam', 'mason:attack', 'mason:lift', 'mason:throw', 'loose:mason']);
