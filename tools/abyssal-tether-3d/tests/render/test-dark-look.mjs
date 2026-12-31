@@ -149,7 +149,7 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
     min = Math.min(min, depth);
   }
   ok(depth === 0 && min === 0, 'the patched fragment program has balanced braces');
-  ok(!/atToon|uToon|uInk|uHorror/.test(fs_), 'no toon, ink or old horror term in the program');
+  ok(!/atToon|uToon|uInkK|uHorror/.test(fs_), 'no toon, ink or old horror term in the program'); // (uInkVR is the stylized look's one switch: test-ink-style.mjs)
   ok(/varying vec3 vAtW|vAtW/.test(fs_) && /vViewPosition/.test(fs_), 'the grade reads only varyings the lit program has (vAtW for depth, vViewPosition for the vignette)');
 }
 

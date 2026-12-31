@@ -70,7 +70,12 @@ import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noi
 import { driveRelief } from './reliefMaps.js';
 import { driveSubsurface } from './subsurface.js';
 import { DepthOfField } from './depthOfField.js'; // the lens on the flat screen (DEPTH_OF_FIELD.md)
+import { InkStyle } from './inkStyle.js'; // the stylized look: outlines, paint, light in steps (INK_STYLE.md)
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
+
+/** What Chapter II gets on top of the look: the player found it "very dark". Shares added to the exposure and to the least fill light;
+ * `deep` is what is left of the dark that grows with depth. */
+const CH2_LIGHT = Object.freeze({ exposure: 0.7, floor: 1.8, deep: 0.4 });
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
 function hyp(x, y, z = 0) {
@@ -357,6 +362,7 @@ export class Renderer3D {
     // WP-SHADOWS: the lantern's real-time shadow (cached static depth + small dynamic depth; quest 1024 / high 2048 / low off)
     this.lanternShadow = new LanternShadow(this);
     this.dof = new DepthOfField(r);
+    this.ink = new InkStyle(r);
     this.planar = new PlanarReflection(this, surfaceSwitch('planar')); // the mirror in the wet floor under the player (Chapter I)
 
     this.level = null;
@@ -873,7 +879,7 @@ export class Renderer3D {
     this.depthF = tgt.ia + (tgt.ib - tgt.ia) * tgt.w;
     const nvK = THREE.MathUtils.clamp(num(game && game.nv && game.nv.k, 0), 0, 1);
     const inRun = !!game && !game.hidePlayer;
-    const wantDark = foldDarkness(num(game && game.diff && game.diff.darkness, 0), inRun ? depthDarknessAt(this.depthF) * this.deepDark : 0);
+    const wantDark = foldDarkness(num(game && game.diff && game.diff.darkness, 0), inRun ? depthDarknessAt(this.depthF) * this.deepDark * (game.chapter === 2 ? CH2_LIGHT.deep : 1) : 0);
     this._dark += (wantDark - this._dark) * (this._themeInit ? 1 - Math.exp(-1.5 * d) : 1);
     if (game && typeof game.cineDark === 'number') this._dark = Math.max(wantDark, game.cineDark); // THE LANTERN's opening film holds the world dark itself (already eased)
     const dark = this._dark * (1 - 0.92 * nvK);
@@ -883,7 +889,9 @@ export class Renderer3D {
     this.lighting.setDarkness(dark * (this.look.bakedDark + (1 - this.look.bakedDark) * cine)); // the look decides how much of the depth darkness the baked light takes (lookPresets.js)
     this.lighting.setNightVision(nvK);
     // the tubes amplify the whole picture (a factor on the exposure: ui/comfort.js multiplies the brightness setting onto the same number)
-    const gain = nvGain(nvK, this._dark);
+    // (Chapter II's steam works are lit by few lamps: it gets a longer exposure, not through the goggles and not in the film)
+    const ch2 = game && game.chapter === 2 ? (1 - nvK) * (1 - cine) : 0;
+    const gain = nvGain(nvK, this._dark) * (1 + CH2_LIGHT.exposure * ch2);
     if (Math.abs(gain - this.nvGain) > 1e-3 || (gain === 1 && this.nvGain !== 1)) {
       this.renderer.toneMappingExposure *= gain / this.nvGain;
       this.nvGain = gain;
@@ -948,7 +956,7 @@ export class Renderer3D {
     this.hemi.groundColor.copy(th.fog).multiplyScalar(0.9).lerp(th.accent, 0.06);
     this.lighting.air.tint(this.hemi);
     // the look scales the fill, but never below its per-section floor (the dark is a design element, never a void: lookPresets.js floor)
-    const floorK = perSection(this.look.floor, this.depthF) * (LOOK_TIERS[this.lighting.tier] || LOOK_TIERS.quest).floor * (1 - 0.9 * cine);
+    const floorK = perSection(this.look.floor, this.depthF) * (LOOK_TIERS[this.lighting.tier] || LOOK_TIERS.quest).floor * (1 - 0.9 * cine) * (1 + CH2_LIGHT.floor * ch2);
     this.hemi.intensity = Math.max(floorK, Math.max(0, th.ambient) * AMBIENT_SCALE * this.look.ambient) * this.tune.ambient * (1 - tk * 0.25);
     if (nvK > 0.001) {
       // through the goggles the things without baked light (creatures, hands, props) are lit from all sides, in no colour of their own
@@ -1005,6 +1013,8 @@ export class Renderer3D {
     this.contactShadows.update(d, game, head, this);
     this.lanternShadow.update(d, game);
     this.planar.update(d, game, head, LOOK.uWet.value);
+    this.ink.update(this.settings, this.lighting.tier, this.governor.level >= 2);
+    this.dof.held = this.ink.active;
     this.dof.update(d, game, this.lighting.tier, this.governor.level >= 2);
 
     // Pulse the glyph of an anchor the moment a tether bites.
@@ -1092,6 +1102,7 @@ export class Renderer3D {
     // the dark realism grade (lookPresets.js): the film terms follow the tier, VR (no grain, no vignette) and reduced effects (no grain)
     const film = filmTerms(lk, this.lighting.tier, !!this.renderer.xr.isPresenting, !!(this.settings && this.settings.reducedEffects), this._film);
     LOOK.uGradeK.value.set(1.1 + 0.06 * tk + lk.contrast, 0.94 - 0.1 * tk + lk.sat, lk.depthDesat, film.toe);
+    if (this.ink.on) film.grain = 0; // (no film in a drawing)
     LOOK.uFilmK.value.set(film.grain, film.vignette, lk.split, (this.time || 0) % 100);
     const nvK = this.lighting.nv;
     if (nvK > 0.001) {
@@ -1203,7 +1214,16 @@ export class Renderer3D {
         if (typeof console !== 'undefined') console.warn('[AT3D] planar reflection disabled', err);
       }
     }
-    if (this.dof.active) {
+    if (this.ink.active) {
+      try {
+        this.ink.render(this.scene, this.camera);
+      } catch (err) {
+        this.ink.gain = 0; // nor may a failing drawing: the realistic picture from here on
+        this.ink.active = false;
+        if (typeof console !== 'undefined') console.warn('[AT3D] stylized look disabled', err);
+        r.render(this.scene, this.camera);
+      }
+    } else if (this.dof.active) {
       try {
         this.dof.render(this.scene, this.camera);
       } catch (err) {
@@ -1251,6 +1271,7 @@ export class Renderer3D {
     this.lanternShadow.dispose();
     this.planar.dispose();
     this.dof.dispose();
+    this.ink.dispose();
     this.droppedProps.dispose();
     this.fx.dispose();
     this.ropeView.dispose();

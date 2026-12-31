@@ -26,6 +26,7 @@ import { NOISE, NOISE_ASH, NOISE_COLOR, NOISE_DECL, NOISE_FOG, NOISE_HEAD, NOISE
 import { REL, attachRelief } from './reliefMaps.js';
 import { PLANAR, PLANAR_FN, PLANAR_FRAG } from './planarReflection.js';
 import { AIR_GLSL, installAirUniforms } from './airLight.js';
+import { installInk } from './inkShade.js';
 import { SSS_LOOP_PRE, sssLoopPost } from './subsurface.js';
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
@@ -1538,6 +1539,12 @@ const BEVEL_FRAG = `
     vec3 atBe = max( vAtBh - abs( vAtBp ), vec3( 0.0 ) ) + vAtFN * 1.0e3;
     vec3 atBw = min( vec3( uBevelK.y ), vAtBh * 0.9 );
     vec3 atBfw = fwidth( atBe );
+#ifdef TONE_MAPPING
+    if ( uInkVR.x > 0.0 ) { // the stylized look in a headset (inkShade.js): a pen line along the box's edges
+      vec3 atBpx = atBe / max( atBfw, vec3( 1e-6 ) );
+      atPenLine = 1.0 - smoothstep( 0.35, 0.8, min( atBpx.x, min( atBpx.y, atBpx.z ) ) / uInkVR.z );
+    }
+#endif
     if ( uBevelK.x > 0.001 && dot( vViewPosition, vViewPosition ) < uBevelK.z * uBevelK.z ) {
       vec3 atBs = 1.0 - smoothstep( 0.45 * atBw, 1.1 * atBw, atBfw );
       vec3 atBk = ( 1.0 - clamp( atBe / atBw, 0.0, 1.0 ) ) * atBs;
@@ -1665,7 +1672,7 @@ export function patchMaterial(mat, opts = {}) {
       if (bevel) {
         // unit-box solids: the fragment's box-local position in metres, the box half extents and the face axis (see BEVEL_FRAG)
         vDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\n';
-        fDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\nuniform vec4 uBevelK;\n';
+        fDecl += 'varying vec3 vAtBp;\nflat varying vec3 vAtBh;\nflat varying vec3 vAtFN;\nuniform vec4 uBevelK;\n#define AT_PEN_LINE\nfloat atPenLine = 0.0;\n';
       }
       const uvSrc =
         uvMode === 'box'
@@ -1964,6 +1971,7 @@ export const FOG_GRADIENT = { up: 0.55, down: 0.6 };
 
 export function installRadialFog() {
   installAirUniforms(THREE);
+  installInk(THREE);
   const vpars = '#ifdef USE_FOG\n\tvarying float vFogDepth;\n\tvarying vec3 vFogView;\n#endif\n';
   const vtx = '#ifdef USE_FOG\n\tvFogDepth = length( mvPosition.xyz );\n\tvFogView = mvPosition.xyz;\n#endif\n';
   const pars = `#ifdef USE_FOG

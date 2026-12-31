@@ -176,13 +176,14 @@ const SETTINGS_SCHEMA = [
   { key: 'speedFov', tab: 'comfort', type: 'toggle', label: 'Speed field of view', desc: 'The view widens a little at high speed on a rope or in a fall. Never in VR; Reduced effects turns it off.', desktop: true },
   { key: 'lanternHood', tab: 'comfort', type: 'choice', label: 'Lantern hood', desc: 'Cover your lantern so the Mason cannot see you (it still hears you). Hold: covered while held. Toggle: each press.', options: [['hold', 'Hold'], ['toggle', 'Toggle']] },
 
+  { key: 'artStyle', tab: 'display', type: 'choice', label: 'Look', desc: 'Stylized: drawn with ink outlines, painted surfaces and light in clear steps. Realistic: the photographic picture. Switch any time (O on a keyboard).', options: [['ink', 'Stylized'], ['real', 'Realistic']] },
   { key: 'qualityTier', tab: 'display', type: 'choice', label: 'Graphics quality', desc: 'Auto lets the headset keep 72 frames a second. Pick Low for the lightest picture.', options: [['auto', 'Auto'], ['low', 'Low'], ['quest', 'Quest'], ['high', 'High']] },
   { key: 'renderScale', tab: 'display', type: 'range', label: 'Render scale', desc: 'Sharper or lighter. Applies when you next enter VR.', min: 0.7, max: 1.3, step: 0.05, fmt: pct },
   { key: 'depthOfField', tab: 'display', type: 'choice', label: 'Depth of field', desc: 'A camera lens: what you look at is sharp, the rest goes soft and distant flames open into discs of light. Never in VR; Reduced effects turns it off.', options: [['strong', 'High'], ['low', 'Low'], ['off', 'Off']], desktop: true },
   { key: 'reducedEffects', tab: 'display', type: 'toggle', label: 'Reduced effects', desc: 'Thinner fog, dust and debris; a calmer picture.' },
   { key: 'textScale', tab: 'display', type: 'range', label: 'Text size', desc: 'Makes menus, hints and captions larger.', min: 0.9, max: 1.5, step: 0.05, fmt: pct },
   { key: 'showBody', tab: 'display', type: 'toggle', label: 'Show body', desc: 'Your own body and backpack when you look down.' },
-  { key: 'livingFlame', tab: 'display', type: 'toggle', label: 'Living flame', desc: 'The lantern flame reacts to danger: it gutters in a fall, shrinks and pales as the threat rises, and steadies when you are safe.' },
+  { key: 'livingFlame', tab: 'display', type: 'toggle', label: 'Living flame', desc: 'The lantern flame reacts to danger: it gutters in a fall, shrinks and pales as the threat rises, and steadies when you are safe.', desktop: true },
   { key: 'openingCinematic', tab: 'display', type: 'toggle', label: 'Opening cinematic', desc: 'The opening film when a new descent begins. Esc skips it; or hold a button for a second.', desktop: true },
   { key: 'bloodWriting', tab: 'display', type: 'toggle', label: 'Blood writing', desc: 'Darker, personal messages written in blood on the walls. Disturbing.' },
   // (the VR Display page is full: in a headset the same switch sits on the Access page, below)
@@ -230,6 +231,8 @@ const SETTINGS_SCHEMA = [
   // ASSIST PACK (plans/TUTORIAL_ASSIST.md; vrNote: the one line the VR Assist page shows under its rows)
   { key: 'gripMode', tab: 'assist', type: 'choice', label: 'Grip', desc: 'Hold: keep squeezing to hold on. Toggle: one squeeze grabs, the next lets go (and pulls your hand free of a hand in the wall).', options: [['hold', 'Hold'], ['toggle', 'Toggle']], vrNote: 'Grip toggle: one squeeze grabs, the next lets go.' },
   { key: 'ropeLatch', tab: 'assist', type: 'toggle', label: 'Rope latch', desc: 'Tap to fire a tether and stay attached, tap again to let go: the triggers and the mouse. Touch has its own Rope behaviour.', vrNote: 'Rope latch: tap to fire and stay on, tap again to let go.' },
+  // (the VR Display page holds seven rows: the Look took this one's place there)
+  { key: 'livingFlame', tab: 'assist', type: 'toggle', label: 'Living flame', desc: 'The lantern flame reacts to danger: it gutters in a fall, shrinks and pales as the threat rises, and steadies when you are safe.', vr: true },
   { key: 'weapons', tab: 'rope', type: 'toggle', label: "Soldiers' weapons", desc: 'Grenades and an old revolver lie by the dead soldiers. They hurt the Mason and drive it off for a while. Off: none are found.' },
   // ITEM CARDS (itemCardGlue.js): on the Rope page in VR (eight rows at 64 px; the other VR pages are full)
   { key: 'itemCards', tab: 'rope', type: 'toggle', label: 'Item cards', desc: 'Look at something lying on the ground: a small card names it and says what it does.' },
@@ -270,6 +273,7 @@ const CONTROLS_DESKTOP = [
   [['F'], 'Hold near a chalk-studded surface or any ledge edge / corner to cling to it (W A S D climb, W or Space at a ledge lip climbs over, otherwise Space hops off; grip strength runs out, standing on the ground refills it). Elsewhere: yank both ropes.'],
   [['Z'], 'TIE ONE THING TO ANOTHER (also the middle mouse button): hold it and a hook flies to the crosshair; look somewhere else and let go: the two are roped together. Tie the Mason to a wall: it holds for 3 to 10 seconds, the slower it was the longer. Three ropes at once, 3 s between shots.'],
   [['U', 'X'], 'U, held: haul every tied rope in (the Mason, hauled hard into the wall, is hurt). X: cut them all.'],
+  [['O'], 'The look: stylized (ink outlines, painted surfaces) or realistic. Also in Settings, Display.'],
   [['Esc'], 'Pause.'],
   [['R'], 'Restart the run.'],
   [['Enter'], 'Confirm · continue after a fall.'],
