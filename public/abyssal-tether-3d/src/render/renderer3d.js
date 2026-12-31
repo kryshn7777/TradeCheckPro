@@ -1144,7 +1144,7 @@ export class Renderer3D {
     }
     if (this.level) {
       try {
-        this.planar.render(LOOK, LSHADOW);
+        this.planar.render(LOOK, LSHADOW, !!(ls && shCalls && ls.stats.staticCalls));
       } catch (err) {
         this.planar.gain = 0; // nor may a failing mirror
         if (typeof console !== 'undefined') console.warn('[AT3D] planar reflection disabled', err);

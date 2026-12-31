@@ -329,6 +329,17 @@ export class MasonRigView {
   // ---------------------------------------------------------------------------------------------------------------
   // LOD
   // ---------------------------------------------------------------------------------------------------------------
+  /** The floor's mirror (planarReflection.js) draws the far model whatever the eye sees: on = before its pass, off = after. */
+  mirrorLod(on) {
+    if (this.meshes[1] === this.meshes[0] || (on ? this._lod !== 0 : !this._mir)) return;
+    this._mir = on;
+    if (on) {
+      const s = this.meshes[0][0] && this.meshes[0][0].boundingSphere;
+      if (s) for (const m of this.meshes[1]) m.boundingSphere.copy(s);
+      this._setLod(1, true);
+    } else this._setLod(0, true);
+  }
+
   _setLod(lod, force) {
     if (!force && lod === this._lod) return;
     this._lod = lod;

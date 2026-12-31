@@ -422,6 +422,18 @@ export class HeroView {
     this.mesh.visible = shown > 0;
   }
 
+  /** The floor's mirror (planarReflection.js): on a `lite` tier everything in it is the far model. on = before its pass, off = after. */
+  mirrorLod(on, lite) {
+    if (!this.mesh || !lite) return;
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i];
+      if (it.lod < 0 || it.lod === 2) continue;
+      this.mesh.setGeometryIdAt(i, this.lods[it.kind][on ? 2 : it.lod].id);
+      this.mesh.setVisibleAt(i, false); // off and on: flags the draw list as changed
+      this.mesh.setVisibleAt(i, true);
+    }
+  }
+
   dispose() {
     if (!this.mesh) return;
     this.scene.remove(this.mesh);

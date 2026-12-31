@@ -73,6 +73,8 @@ const suites = [
   ['release: XR governor (steps, hysteresis, reduced effects, no allocation)', 'release/test-governor.mjs'],
   ['render: baked GI (deterministic bake, level hash, asset size, format) + render governor hook', 'render/test-lighting.mjs'],
   ['render: surface detail (hq shader patch, KTX2 manifest, decal atlas)', 'render/test-surface.mjs'],
+  ['render: surfaces of Chapter I (procedural noise, relief / roughness layers, the floor mirror: geometry, cost, nothing left behind)', 'render/test-surface-maps.mjs'],
+  ['render: statues, windows and wind (fit, levels of detail, heroes.glb, one-draw packs, wind particles)', 'render/test-heroes-wind.mjs'],
   ['render: scene detail (WP-SCENE-DETAIL: kit soundness, seeded placement determinism, section mixes, vignettes, anchor clearance, tier budgets <= 3 calls / 15 k stereo triangles, view re-pack + shader patches)', 'render/test-scene-detail.mjs'],
   ['render: kit levels of detail (ch1_env_kit.glb: rich / medium / far levels per part, bounds kept; LodSet: level per distance, hysteresis, missing levels, hidden beyond limits, index contents, append, throttle; cullBuried)', 'render/test-kit-lod.mjs'],
   ['render: loading (LOADING_OPTIMIZATION.md: cullBuried / kit placement fast paths bit-identical to the originals, the dressing job\'s precull steps and frame budget, the level cache key closure + slice round trip)', 'render/test-loading.mjs'],

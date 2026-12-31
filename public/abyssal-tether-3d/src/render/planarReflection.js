@@ -34,7 +34,7 @@ export const PLANAR = {
 
 export const PLANAR_TIERS = Object.freeze({
   low: null,
-  quest: Object.freeze({ size: 384, every: 2, maxGov: 1 }),
+  quest: Object.freeze({ size: 384, every: 2, maxGov: 1, lite: true }), // lite: what 384 blurred pixels cannot show is left out
   high: Object.freeze({ size: 1024, every: 1, maxGov: 3 }),
 });
 export const PLANAR_TUNE = Object.freeze({
@@ -87,7 +87,7 @@ export const PLANAR_FRAG = `#if defined( AT_PLANAR ) && defined( RE_IndirectSpec
 		float atPg = saturate( ( dot( nonPerturbedNormal, viewMatrix[ 1 ].xyz ) - 0.95 ) * 20.0 ) * ( 1.0 - smoothstep( 0.34, 0.66, material.roughness ) );
 		if ( atPg > 0.01 ) {
 			vec4 atPl = atPlanar( geometryViewDir, normalize( mix( normal, nonPerturbedNormal, 0.75 + 0.25 * atPud ) ), material.roughness, vAtW );
-			radiance = mix( radiance, atPl.rgb * ( 1.0 + 5.0 * atPud + 1.2 * atWet ) * mix( 1.0, atGv.a, 0.6 ), atPl.a * atPg * 0.88 );
+			radiance = mix( radiance, atPl.rgb * ( 1.0 + 5.0 * atPud + 1.2 * atWet ) * mix( 1.0, atGv.a, 0.6 ), atPl.a * atPg ); // all of it: the probe's painted windows must not shine through
 		}
 	}
 #endif
@@ -141,6 +141,24 @@ const _bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5,
  */
 const SKIP = /puddle|dust|mist|spark|aim|reticle|glyph|hint|card|caption|overlay|panel|hud|menu|ghost|guide|fallcue|wisp|contact|decal|water|jetflame|targethighlight|trickle|fog|burst|gust|ropefx|hands-fx/i;
 
+/** Left out as well on a `lite` tier: small or far things, each a draw call of its own. The Mason and the statues and windows draw their far models. */
+export const SKIP_LITE = /anchorMounts|anchorGlyph|solids_crumble|seal_bars|remains-blood|knockers|weapons|pickup|climb|colossal|chainLinks|decorpack|decor_glow|HoldfastDormant/i;
+
+/** The glow sprites (PointsMaterial sized in metres). */
+function r3Points(scene, out) {
+  scene.traverse((o) => {
+    if (o.isPoints && o.material && o.material.isPointsMaterial && o.material.sizeAttenuation) out.push({ m: o.material, size: 0 });
+  });
+}
+
+/**
+ * three sizes such a sprite from the canvas' height alone; in this smaller, wider picture that would be several times too big (a lamp's glow became a
+ * flat pale disc on the floor). The factor that gives it the angular size it has on screen.
+ */
+export function pointScale(canvasH, eyeTan, mirrorSize, mirrorTan) {
+  return canvasH > 0 && mirrorTan > 0 ? Math.min(1, (mirrorSize / canvasH) * (eyeTan / mirrorTan)) : 1;
+}
+
 export class PlanarReflection {
   /** @param {object} r3d Renderer3D  @param {number} [gain]  the ?planar= switch (0 = off) */
   constructor(r3d, gain = 1) {
@@ -160,6 +178,8 @@ export class PlanarReflection {
     this._hidden = [];
     this._save = {};
     this._levers = null;
+    this._cheap = [null, null];
+    this._points = [];
     this.stats = { on: false, size: 0, calls: 0, tris: 0, renders: 0, h: 0 };
   }
 
@@ -205,6 +225,8 @@ export class PlanarReflection {
   /** Collects the subtrees to leave out: maximal ones that hold no light (a missing light would change every program). */
   _collect() {
     this._hide.length = 0;
+    this._points.length = 0;
+    r3Points(this.r3d.scene, this._points);
     const hasLight = (o) => {
       let l = false;
       o.traverse((c) => (l = l || !!c.isLight));
@@ -217,10 +239,12 @@ export class PlanarReflection {
     const r3 = this.r3d;
     const g = r3._game;
     const roots = new Set([r3.rig, r3.camera, g && g.handsView && g.handsView.root, g && g.bodyView && g.bodyView.root, g && g.ui && g.ui.group]);
+    const T = this._tier();
+    const skip = (n) => SKIP.test(n) || (T && T.lite && SKIP_LITE.test(n));
     for (const o of r3.scene.children) {
       if (roots.has(o)) drop(o);
-      else if (!o.isLight && SKIP.test(o.name || '')) drop(o);
-      else for (const c of o.children) if (SKIP.test(c.name || '')) drop(c);
+      else if (!o.isLight && skip(o.name || '')) drop(o);
+      else for (const c of o.children) if (skip(c.name || '')) drop(c);
     }
   }
 
@@ -237,13 +261,14 @@ export class PlanarReflection {
     return rt;
   }
 
-  /** Renders the mirror picture when it is due. Before the main render, like the shadow passes. */
-  render(look, lshadow) {
+  /** Renders the mirror picture when it is due. Before the main render, like the shadow passes; not in a frame that redrew the shadow map (`busy`), if it can wait. */
+  render(look, lshadow, busy = false) {
     this.stats.calls = 0;
     const T = this._tier();
     if (!T || this.want == null || Math.abs(this.want - this.h) > 0.03) return false;
     this._frame++;
-    if (this._ok && this._frame % T.every !== 0) return false;
+    if (this._frame < (this._ok ? T.every : 0) + (busy && T.lite ? 2 : 0)) return false;
+    this._frame = 0;
     const r3 = this.r3d;
     const r = r3.renderer;
     const scene = r3.scene;
@@ -296,7 +321,17 @@ export class PlanarReflection {
         hidden.push(o);
       }
     }
+    const g = r3._game; // views with a cheaper self for the mirror: mirrorLod(true) before, (false) after
+    const cheap = this._cheap;
+    cheap[0] = g && g.creatureView;
+    cheap[1] = r3.heroes;
+    const pk = pointScale(r.domElement.height, xr ? 1 : Math.tan((src.fov * Math.PI) / 360), T.size, Math.tan((cam.fov * Math.PI) / 360));
     try {
+      for (const p of this._points) {
+        p.size = p.m.size;
+        p.m.size *= pk;
+      }
+      for (const v of cheap) if (v && v.mirrorLod) v.mirrorLod(true, !!T.lite);
       r.xr.enabled = false;
       r.autoClear = true;
       r.setRenderTarget(rt);
@@ -304,6 +339,8 @@ export class PlanarReflection {
       this._ok = true;
       this.stats.renders++;
     } finally {
+      for (const p of this._points) p.m.size = p.size;
+      for (const v of cheap) if (v && v.mirrorLod) v.mirrorLod(false, !!T.lite);
       for (const o of hidden) o.visible = true;
       hidden.length = 0;
       for (const l of this._levers) l.u.value[l.c] = l.v;

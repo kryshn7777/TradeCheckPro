@@ -1199,7 +1199,11 @@ const LIGHTS_MAPS_LIT = `
 		#ifdef ENVMAP_TYPE_CUBE_UV
 		float atSO = mix( 1.0, atSpecOcc( saturate( dot( atEn, geometryViewDir ) ), atGv.a, material.roughness ), uGIK.y );
 		float atFlr = saturate( ( dot( nonPerturbedNormal, viewMatrix[ 1 ].xyz ) - 0.7 ) * 3.3 );
-		radiance += atIBLRadianceW( geometryViewDir, atEn, material.roughness, vAtW, uEnvK.w * saturate( atWet * 1.6 + atPud ) * atFlr ) * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y + atPud * uPudK.w ) * atSO );
+		// on a floor the probe (a painted room: windows as bright panels, lamps as discs) is read blurred and its highlights rolled off: read sharp, a
+		// puddle showed a white box with corners
+		vec3 atEp = atIBLRadianceW( geometryViewDir, atEn, mix( material.roughness, max( material.roughness, 0.34 ), atFlr ), vAtW, uEnvK.w * saturate( atWet * 1.6 + atPud ) * atFlr );
+		atEp /= 1.0 + 0.9 * atFlr * max( atEp.r, max( atEp.g, atEp.b ) );
+		radiance += atEp * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y + atPud * uPudK.w ) * atSO );
 		#else
 		radiance += getIBLRadiance( geometryViewDir, atEn, material.roughness ) * ( uEnvK.x * ( 1.0 + atWet * uEnvK.y ) * mix( 1.0, atGv.a, uGIK.y ) );
 		#endif

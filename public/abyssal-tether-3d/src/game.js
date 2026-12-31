@@ -138,7 +138,7 @@ const RIG_URL = new URL('../assets/models/mason_rig.glb', import.meta.url).href;
 // 383 k -> 293 k stereo triangles; past the fog only its glow mesh draws, MasonRigView fogHide). Desktop (high) keeps LOD0 at every
 // distance. Quest 12 (was 25): the Mason up close cost 381 k stereo triangles in S6 (budget 350 k); 12-25 m away it now draws LOD1 (-80 k).
 // The hunter skitterlings are red cockroaches now (render/skitterlingView.js: 156 / 27 triangles, <= 2 calls for all of them, its own LOD table).
-const CREATURE_LOD = { low: 10, quest: 12, high: Infinity };
+const CREATURE_LOD = { low: 4, quest: 0, high: Infinity }; // Quest: LOD1 at every range (two eyes x 64 k is a third of the frame; side by side they differ only within 3 m)
 const TEXTURE_MANIFEST_URL = new URL('../assets/textures/manifest.json', import.meta.url).href;
 
 /** Optional subsystem modules (dynamic imports; a missing/broken file → stand-in). */
@@ -5730,8 +5730,8 @@ export class Game3D {
     const cv = this.creatureView;
     if (cv) {
       try {
-        // LOD0 (63 k triangles, x2 eyes) only within CREATURE_LOD on Quest / low: LOD1 (~23 k) beyond; high keeps LOD0 at every range
-        if (cv.opts && !cv.opts.variant) cv.opts.lodDistance = CREATURE_LOD[this.renderer && this.renderer.qualityTier] || CREATURE_LOD.high;
+        // LOD0 (64 k triangles) only within CREATURE_LOD, LOD1 (~22 k) beyond; high keeps LOD0 at every range
+        if (cv.opts && !cv.opts.variant) cv.opts.lodDistance = CREATURE_LOD[this.renderer && this.renderer.qualityTier] ?? CREATURE_LOD.high;
         if (cv.opts) cv.opts.reducedEffects = !!this.settings.reducedEffects; // the Mason's seam ember and wet film
         cv.update(this.creature, dt, this.renderer && this.renderer.camera); // camera drives LOD / far hiding
       } catch (err) {
