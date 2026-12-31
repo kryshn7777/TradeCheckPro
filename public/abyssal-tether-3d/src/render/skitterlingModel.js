@@ -238,8 +238,8 @@ void main() {
     // thin shell with the lantern behind it: legs, feelers and the ends of the wing cases light up amber (subsurface.js)
     if (uSssK.x > 0.0 && smear <= 0.0) {
       float thin = part > 1.5 ? 1.0 : part > 0.5 ? 0.25 : part > 0.05 && part < 0.15 ? mix(0.35, 0.9, smoothstep(0.1, -0.45, vObj.z)) : 0.22;
-      float eye = saturate(dot(V, -normalize(l + N * 0.3)));
-      col += Lc * vec3(0.5, 0.075, 0.016) * (thin * (0.35 * saturate(-nl) + 1.1 * eye * eye * eye) * uSssK.x * RECIPROCAL_PI);
+      float thru = saturate(dot(V, -normalize(l + N * 0.3)));
+      col += Lc * vec3(0.5, 0.075, 0.016) * (thin * (0.35 * saturate(-nl) + 1.1 * thru * thru * thru) * uSssK.x * RECIPROCAL_PI);
     }
     col += Lc * (spec * gloss * saturate(nl * 4.0) + rim * gloss * 0.25) * vec3(1.0, 0.86, 0.72) * SPEC_K;
   }

@@ -293,9 +293,25 @@ export class MasonSense {
     c.listening = false;
     c.creeping = false;
     c.staring = false;
+    if (c.stamina < 0.45) c.stamina = 0.45; // (it used to see you, come one step, and turn away out of breath)
     const st = c.state;
     if (st === 'APPROACHING' || st === 'OBSERVING') c._setState('PURSUING');
     c._emit('creature:sight', { on: true, x: c.x, y: c.y, z: c.z, distance: pd });
+  }
+
+  /** MASON_PATTERN.md: it was over you all along. No warning, no notice beat: the chase is on (when it can see at all). */
+  spring(pd) {
+    if (!this.enabled || !this.on || this.sight.forced === 'blind') return false;
+    if (this.sight.chasing) return true;
+    if (this.sight.forced !== 'see' && !(this.lit && pd <= this.tune.sightRange) && pd > this.tune.bodyRange) return false; // it cannot see you: a covered light
+    this._first = false;
+    this._firstT = 0;
+    this._coolT = 0;
+    this.flare = 1;
+    this._vis = true;
+    this.sight.sees = true;
+    this._commit(pd);
+    return true;
   }
 
   _drop(memoryOut, cool = true, reason = '') {

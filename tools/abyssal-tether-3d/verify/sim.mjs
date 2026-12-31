@@ -10,6 +10,9 @@
 //   record:   keep the per-frame intent log for a replay (V13 determinism)
 //
 // The game is imported from the folder root.mjs resolves (this checkout, or --root).
+import fs from 'node:fs';
+import path from 'node:path';
+import { threadId } from 'node:worker_threads';
 import { srcUrl, GAME_ROOT } from './root.mjs';
 
 const { CONFIG, DIFFICULTY, EventBus, SETTINGS_DEFAULTS } = await import(srcUrl('sim/config3d.js'));
@@ -46,6 +49,19 @@ export async function loadCreatureModules() {
 function makeHandIntent() {
   return { aim: null, pressed: false, held: false, released: false, yank: 0 };
 }
+/**
+ * AT3D_CELLS=<dir>: every run notes the 0.5 m cells its body passed through (`x,y,z` counts of half metres), one JSON file per process: the ways through
+ * the level that plan_set_pieces.mjs keeps free (bake/route_cells.json, made by bake/route_cells.mjs).
+ */
+const CELLS_DIR = typeof process !== 'undefined' && process.env && process.env.AT3D_CELLS;
+const CELLS = CELLS_DIR ? new Set() : null;
+if (CELLS) {
+  process.on('exit', () => {
+    fs.mkdirSync(CELLS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(CELLS_DIR, `${process.pid}-${threadId}.json`), JSON.stringify([...CELLS]));
+  });
+}
+
 export function makeIntent() {
   return {
     move: { x: 0, z: 0 },
@@ -487,6 +503,7 @@ export class Sim {
     for (let i = 0; i < SUB; i++) {
       intent.jumpPressed = jump && i === 0;
       this.physics.step(p, T, intent, DT);
+      if (CELLS && real) CELLS.add(`${Math.round(p.x * 2)},${Math.round(p.y * 2)},${Math.round(p.z * 2)}`);
       if (O) O.step(DT, p, T, intent, this.t);
       if (!p.alive) break;
     }

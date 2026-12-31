@@ -38,6 +38,7 @@ function mk(key, seed, opts = {}) {
   w.c.reset(w.p);
   w.c.sense._first = false; // the section's first notice (a warning) already happened
   w.c.sense._sec = w.c.sectionIndex;
+  w.c.pattern.enabled = false; // the single blow on its own; the pattern round it (feints, flanks, the leap): pattern.mjs
   if (opts.health) {
     w.H = new PlayerHits(bus);
     w.health = new Health3D(DIFFICULTY[key], bus);

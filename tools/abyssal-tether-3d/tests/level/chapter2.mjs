@@ -212,7 +212,7 @@ const D = LEVEL_DATA_CH2;
   for (const k of ['lanes', 'nooks', 'fixtures', 'movers', 'objectives', 'seals']) for (const o of D[k] || []) if (o.section && !secIds.has(o.section)) bad.push(`${k} ${o.id} -> section ${o.section}`);
   ok(bad.length === 0, `every reference resolves (${bad.slice(0, 4).join('; ')})`);
   const L = new Level3D(D, 'normal', { freeAttach: true });
-  ok(L.sections.every((q, i) => q.checkpoint && Math.abs(q.checkpoint.x) <= 26 && Math.abs(q.checkpoint.z) <= 26), 'every beat has a checkpoint inside the pit');
+  ok(L.sections.every((q) => q.checkpoint && Math.abs(q.checkpoint.x) <= 26 && Math.abs(q.checkpoint.z) <= 26), 'every beat has a checkpoint inside the pit');
   const inPit = D.anchors.filter((a) => Math.abs(a.x) > 26.5 || Math.abs(a.z) > 26.5);
   ok(inPit.length === 0, `no anchor outside the pit (${inPit.map((a) => a.id).slice(0, 3).join(', ')})`);
 }

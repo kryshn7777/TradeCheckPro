@@ -192,6 +192,8 @@ export const LAYOUT = [
   { id: 'bag', side: 'r', x: 1.7, y: 3.0, s: 1.0 },
   { id: 'nv', side: 'r', x: 3.15, y: 0.5, s: 0.9 }, // the night vision goggles (sim/nightVision3d.js), left of the rope buttons
   { id: 'hood', side: 'r', x: 3.15, y: 1.75, s: 0.9 }, // THE HOOD (sim/lanternHood.js): hold to cover the lantern, above the goggles
+  { id: 'tether', side: 'r', x: 3.15, y: 3.0, s: 0.9, look: true }, // TETHERS.md: hold = the first end, drag to point, let go = the second
+  { id: 'cut', side: 'l', x: 1.55, y: 2.65, s: 0.9 }, // ... all of them off (shown while one is out)
   { id: 'reel', side: 'l', x: 0.3, y: 2.6, s: 1.0 },
   { id: 'out', side: 'l', x: 0.3, y: 1.4, s: 1.0 },
   { id: 'pause', side: 'r', x: 0.3, y: 0.3, s: 0.875, top: true },

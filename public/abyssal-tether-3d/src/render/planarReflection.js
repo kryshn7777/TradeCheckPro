@@ -142,7 +142,7 @@ const _bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5,
 const SKIP = /puddle|dust|mist|spark|aim|reticle|glyph|hint|card|caption|overlay|panel|hud|menu|ghost|guide|fallcue|wisp|contact|decal|water|jetflame|targethighlight|trickle|fog|burst|gust|ropefx|hands-fx/i;
 
 /** Left out as well on a `lite` tier: small or far things, each a draw call of its own. The Mason and the statues and windows draw their far models. */
-export const SKIP_LITE = /anchorMounts|anchorGlyph|solids_crumble|seal_bars|remains-blood|knockers|weapons|pickup|climb|colossal|chainLinks|decorpack|decor_glow|HoldfastDormant/i;
+export const SKIP_LITE = /anchorMounts|anchorGlyph|solids_crumble|seal_bars|remains-blood|knockers|weapons|pickup|climb|colossal|chainLinks|decorpack|decor_glow|HoldfastDormant|set-pieces/i;
 
 /** The glow sprites (PointsMaterial sized in metres). */
 function r3Points(scene, out) {

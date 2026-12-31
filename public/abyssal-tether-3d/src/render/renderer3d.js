@@ -717,6 +717,7 @@ export class Renderer3D {
     c.listen = b.listen || 0;
     const ma = game.masonAttack; // MASON SNAKE ATTACK (masonAttackGlue.js): the lock's pulse / the strike's flare; the coiled head
     c.flare = ma ? num(ma.lightFlare, 0) : 0;
+    c.deep = num(cr.deep, 0);
     const p = creatureLightPlan(c, aux.plan);
     if (!p.on) return false;
     const src = this._creatureSrc;

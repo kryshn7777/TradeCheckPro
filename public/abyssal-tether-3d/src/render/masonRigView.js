@@ -876,6 +876,9 @@ export class MasonRigView {
       const open = Math.max((door - 0.1) / 0.42, (a.gape - 0.15) * 0.75);
       this.uniforms.uThroat.value = open < 0 ? 0 : open > 1 ? 1 : open;
     }
+    const deep = clamp(C.deep || 0, 0, 1);
+    this.eyes.deep = deep;
+    this.uniforms.uDeep.value = deep;
     this.uniforms.uEye.value.set(this.eyes.glow, this._camD, hs, this._time % 1000);
     this.uniforms.uLife.value.set(this.app.breath, a.reduced ? 0.4 : 1, this.app.blink, this.app.rouse);
   }

@@ -303,6 +303,7 @@ function frontDist(c, p) {
 // ---- 8. the hunt gate: while it chases you health does not send it away ------------------------------------------------------------
 {
   const w = mk('normal', 2);
+  w.c.pattern.enabled = false; // (the pattern leaves the chase now and then to come back: pattern.mjs)
   w.c.setHuntGate(true);
   w.c.setHurt(true); // low health arms the hunt (the scent)
   w.c.reset(w.p);

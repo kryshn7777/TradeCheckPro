@@ -10,6 +10,7 @@
  * blocks with it), the red glow's flare (`lightFlare`, read by Renderer3D._syncCreatureLight) and the sounds on the bus:
  *   mason:attack {phase, x, y, z, k}   on each phase change (dash, rise, stare, lock, strike, recoil, halt = the dash ends) and
  *                                      'hit' when a strike lands (creature:strike hit) — audio/masonAttackSfx.js + the captions
+ *                                      feint, crouch, leap, land, gone, ambush: MASON_PATTERN.md (creature:move / creature:land)
  *   mason:rattle {k, x, y, z}          a grain of the stone rattle every 0.34 -> 0.13 s while it is coiled (k = the tension)
  * at the coiled head (the pose's head point, else the sim's). No allocation per frame (two reused payloads), deterministic.
  */
@@ -41,6 +42,11 @@ export class MasonAttackGlue {
       bus.on('creature:phase', (p) => this.phase.onPhaseEvent(p));
       bus.on('creature:strike', (p) => {
         if (p && p.hit && !p.skit) this._emit('hit', 1, p.x, p.y, p.z);
+      });
+      bus.on('creature:land', (p) => this._emit('land', 1, p.x, p.y, p.z));
+      bus.on('creature:move', (p) => {
+        if (p.move === 'hide') this._emit('gone', 0.7, p.x, p.y, p.z);
+        else if (p.move === 'ambush') this._emit('ambush', 1, p.x, p.y, p.z);
       });
     }
   }
@@ -126,14 +132,14 @@ export class MasonAttackGlue {
       if (now === 'stare') {
         if (!this._stareSaid && was !== 'recoil' && was !== 'rise') this._emit('stare', 0.6, NaN, NaN, NaN);
         this._stareSaid = true;
-      } else if (now === 'dash' || now === 'rise' || now === 'lock' || now === 'strike' || now === 'recoil') {
+      } else if (now === 'dash' || now === 'rise' || now === 'lock' || now === 'strike' || now === 'recoil' || now === 'feint' || now === 'crouch' || now === 'leap') {
         if (now === 'rise') this._stareSaid = true;
-        this._emit(now, now === 'strike' ? 1 : now === 'lock' ? 1 : 0.7, NaN, NaN, NaN);
+        this._emit(now, now === 'strike' || now === 'lock' || now === 'leap' ? 1 : 0.7, NaN, NaN, NaN);
         if (now === 'lock') this._rattleT = 0.6; // the rattle stops dead on the lock (the tick is the deadline)
       }
     }
     const P = this.pose;
-    const coiled = (ph.phase === 'rise' || ph.phase === 'stare' || ph.phase === 'recoil') && P.coil > RATTLE.minCoil;
+    const coiled = ph.phase === 'crouch' || ((ph.phase === 'rise' || ph.phase === 'stare' || ph.phase === 'recoil') && P.coil > RATTLE.minCoil);
     if (coiled) {
       this._rattleT -= step;
       if (this._rattleT <= 0) {

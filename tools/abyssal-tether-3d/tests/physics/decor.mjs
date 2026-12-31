@@ -120,17 +120,18 @@ function frame(x, y, z, a = 0, sx = 1, sy = 1, sz = 1) {
 }
 
 // 5. Level3D.
-const mkLevel = () => new Level3D(undefined, 'normal');
+const mkLevel = () => new Level3D(undefined, 'normal'); // (the level's own set pieces are decor boxes too: SET_PIECES.md)
 {
   const level = mkLevel();
   const nSolids = level.solids.length;
+  const own = level.decorSolids.length;
   const sp = level.spawn;
   const probe = (fn) => fn(sp.x - 5, sp.y + 4, sp.z - 5, sp.x + 5, sp.y + 8, sp.z + 5, []);
   const before = probe((...a) => level.querySolids(...a)).length;
   level.addDecorColliders([[sp.x - 0.5, sp.y + 5, sp.z - 0.5, sp.x + 0.5, sp.y + 6, sp.z + 0.5]]);
   const all = probe((...a) => level.querySolids(...a));
   const stat = probe((...a) => level.querySolidsStatic(...a));
-  ok(all.length === before + 1 && all.some((s) => s.decor === true && s.id === 'dcr0') && stat.length === before && !stat.some((s) => s.decor), 'querySolids includes the decor box, querySolidsStatic does not');
+  ok(all.length === before + 1 && all.some((s) => s.decor === true && s.id === 'dcr' + own) && !stat.some((s) => s.decor), 'querySolids includes the decor box, querySolidsStatic does not');
   ok(level.solids.length === nSolids && !level.byId.dcr0, 'level.solids and byId are untouched');
   ok(level.segmentBlocked(sp.x, sp.y + 8, sp.z, sp.x, sp.y + 4, sp.z, 0), 'line of sight / the rope is blocked by the box');
   const hit = level.raycast(sp.x, sp.y + 8, sp.z, 0, -1, 0, 10);
@@ -138,7 +139,7 @@ const mkLevel = () => new Level3D(undefined, 'normal');
   level.clearDecorColliders();
   ok(probe((...a) => level.querySolids(...a)).length === before && !level.segmentBlocked(sp.x, sp.y + 8, sp.z, sp.x, sp.y + 4, sp.z, 0), 'clear removes it again');
   level.addDecorColliders([[0, 0, 0, 1, 1, 1], [5, 0, 0, 6, 1, 1]]);
-  ok(level.decorSolids.length === 2 && level.decorSolids[1].id === 'dcr1' && level.decorSolids.every((s) => s.kind === 'stone' && s.active === true), 'ids and fields of added boxes');
+  ok(level.decorSolids.length === own + 2 && level.decorSolids[own + 1].id === 'dcr' + (own + 1) && level.decorSolids.every((s) => s.kind === 'stone' && s.active === true), 'ids and fields of added boxes');
 }
 
 // 6. Physics3D: land on it.

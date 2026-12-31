@@ -40,7 +40,6 @@ function world(key = 'normal') {
   };
   return { level, bus, th, ph, O, p, d, log, step, si };
 }
-const seconds = (n) => Math.round(n / DT);
 
 // ---- the Names
 {

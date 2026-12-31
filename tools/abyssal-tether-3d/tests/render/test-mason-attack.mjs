@@ -68,7 +68,7 @@ function frames(c) {
 
 // ---- 1. the adapter ---------------------------------------------------------------------------------------------------------------
 {
-  ok(PHASES.join(',') === 'idle,stalk,dash,rise,stare,lock,strike,recoil', `the phases: ${PHASES.join(' ')}`);
+  ok(PHASES.join(',') === 'idle,stalk,dash,rise,stare,lock,strike,recoil,feint,crouch,leap,panic,heave,still,bite,rage', `the phases: ${PHASES.join(' ')}`);
   ok(mapSimPhase('lunge') === 'strike' && mapSimPhase('strike') === 'strike' && mapSimPhase('dash') === 'dash' && mapSimPhase('bogus') === 'idle' && mapSimPhase(null) === 'idle', 'the sim names map (lunge = strike, unknown = idle)');
   const W = 0.6;
   const L = lockWindow(W);
@@ -268,14 +268,16 @@ const cycleRun = (reduced, seconds, fn) => {
     lenErr = Math.max(lenErr, Math.abs(d - 1.5));
   }
   const rise = F[1] - 1.45;
-  // an S: the neck goes UP (link 3-4 nearly vertical) and the head tips forward / down (the head's forward points at the eyes)
-  const midUp = F[4 * 12 + 1] - F[5 * 12 + 1];
+  // an S: the neck goes UP (the middle link climbs) and the head tips forward / down (the head's forward points at the eyes)
+  const mid = Math.floor(K / 2);
+  const midUp = F[mid * 12 + 1] - F[(mid + 1) * 12 + 1];
   const fy = F[4];
   const toEye = [PLAYER.x - F[0], PLAYER.y + ATTACK_TUNE.eye - F[1], PLAYER.z - F[2]];
   const tl = Math.hypot(...toEye);
   const look = (F[3] * toEye[0] + F[4] * toEye[1] + F[5] * toEye[2]) / tl;
-  ok(rise > 3.5 && rise < 7.5, `the head rears ${rise.toFixed(2)} m above the crawl`);
-  ok(midUp > 1.2 && fy < 0.2, `the S: the middle of the neck climbs ${midUp.toFixed(2)} m per link, the head tips forward/down (fwd.y ${fy.toFixed(2)})`);
+  ok(rise > 1.8 && rise < 4, // (only the neck leaves the stone: MASON_PATTERN.md)
+     `the head rears ${rise.toFixed(2)} m above the crawl`);
+  ok(midUp > 0.6 && fy < 0.2, `the S: the middle of the neck climbs ${midUp.toFixed(2)} m per link, the head tips forward/down (fwd.y ${fy.toFixed(2)})`);
   ok(lenErr < 0.15, `the sim's link lengths are kept (worst ${lenErr.toFixed(3)} m)`);
   ok(look > 0.85, `the head looks at the player's eyes (cos ${look.toFixed(3)})`);
   ok(S.every((v) => v === 1), 'the stare keeps the block sizes');
@@ -303,15 +305,16 @@ const cycleRun = (reduced, seconds, fn) => {
   const Fn = frames(c);
   Pn.apply(Fn, null, SEG, 1);
   const gap = Math.hypot(Fn[0] - near.x, Fn[1] - near.y, Fn[2] - near.z);
-  ok(gap > SNAKE.minGap * 0.8 && Pn.lastScale < 1, `a player right over it: the S flattens (scale ${Pn.lastScale.toFixed(2)}), the head stays ${gap.toFixed(2)} m away`);
+  ok(gap > 2 && // (the head is ~1 m deep: it never touches the lens)
+     Pn.lastScale < 1, `a player right over it: the S flattens (scale ${Pn.lastScale.toFixed(2)}), the head stays ${gap.toFixed(2)} m away`);
   // a sim that rears the head itself is not doubled
   const c2 = makeCreature();
   const Fr = frames(c2);
-  for (let i = 0; i < K; i++) Fr[i * 12 + 1] += (K - i) * 0.8; // the sim lifted the head 5.6 m
+  for (let i = 0; i < K; i++) Fr[i * 12 + 1] += (K - i) * 0.95; // the sim lifted the head 3.8 m
   const Pr = new SnakePose();
   Pr.update(DT, A, false);
   Pr.apply(Fr, null, SEG, 1);
-  ok(Pr.lastScale < 0.2, `the new sim already rears the head: the S shrinks (scale ${Pr.lastScale.toFixed(2)})`);
+  ok(Pr.lastScale < 0.4, `the new sim already rears the head: the S shrinks (scale ${Pr.lastScale.toFixed(2)})`);
   // coil 0: identity
   const Pz = new SnakePose();
   const Az = new AttackPhase();
@@ -413,7 +416,7 @@ const cycleRun = (reduced, seconds, fn) => {
 {
   const ids = Object.values(SFX.MASON_ATTACK_IDS);
   const R = SFX.MASON_ATTACK_RECIPES;
-  ok(ids.length === 8 && ids.every((id) => R[id]), `eight recipes: ${ids.join(' ')}`);
+  ok(ids.length === 14 && ids.every((id) => R[id]), `fourteen recipes: ${ids.join(' ')}`);
   const plan = new D.Plan();
   let probs = [];
   let maxLevel = 0;
@@ -466,7 +469,7 @@ const cycleRun = (reduced, seconds, fn) => {
       reg.routes.push(t);
     },
   };
-  ok(SFX.registerMasonAttackSfx(fake) && reg.ids.length === 8 && reg.routes.join(',') === 'mason:attack,mason:rattle', 'registerMasonAttackSfx adds 8 recipes and 2 routes');
+  ok(SFX.registerMasonAttackSfx(fake) && reg.ids.length === 14 && reg.routes.join(',') === 'mason:attack,mason:rattle', 'registerMasonAttackSfx adds 14 recipes and 2 routes');
   ok(SFX.registerMasonAttackSfx(null) === false && SFX.registerMasonAttackSfx({}) === false, 'no engine: nothing');
   // captions
   const cap = (p) => {

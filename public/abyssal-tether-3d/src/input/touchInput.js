@@ -10,6 +10,7 @@
  *   REEL / LET OUT           hold: reel every attached tether in / out        (Space / Shift)
  *   JUMP                     jump, hop off a hold                              (Space edge)
  *   GRIP                     hold: cling to marked surfaces and edges, stick climbs (F + WASD)
+ *   TETHER                   TETHERS.md: hold = the first end bites, drag from the button to point, let go = the second end; REEL hauls, CUT ends them
  *   HOOD                     hold: cover the lantern (THE HOOD, sim/lanternHood.js; Settings: Hold / Toggle)   (V)
  *   BAG                      row of the four items with counts; tap one to apply it, X stops applying (1-4 / X)
  *   II                       pause (Esc)
@@ -33,6 +34,9 @@ const ICON = {
   bag: '<path d="M6 9h12l1.5 11h-15zM9 9V7a3 3 0 016 0v2M9 14h6"/>',
   nv: '<circle cx="7.5" cy="12" r="4.2"/><circle cx="16.5" cy="12" r="4.2"/><path d="M11.7 12h.6M3.3 12H2M22 12h-1.3M7.5 10v4M16.5 10v4" stroke-width="1.4"/>',
   pause: '<path d="M8 5v14M16 5v14" stroke-width="3.2"/>',
+  // TETHERS.md: two rings and the line between them; the line cut
+  tether: '<circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="7" r="3"/><path d="M8 15.5C11 15 12 9 15.6 8.2"/>',
+  cut: '<path d="M4 17l5-4M15 9l5-4M9 7l6 10M15 7L9 17"/>',
   // THE HOOD: a lantern under a cupped hand
   hood: '<path d="M9 10h6l1 8H8zM10 10V8h4v2M12 13v2" fill="currentColor" fill-opacity=".2"/><path d="M4 9c2-5 14-5 16 0" stroke-width="2.2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18" stroke-width="2.6"/>',
@@ -48,8 +52,8 @@ const ICON = {
   i5: '<circle cx="11" cy="14" r="6"/><path d="M10 8V6h3v2M11.5 6c0-2 2-3 4-2M5.5 14h11" stroke-width="1.4"/>',
   i6: '<path d="M3 8h13v4H9l-1 7H4l1-7H3zM16 9h5M10 12l1 3h2" stroke-width="1.6"/><circle cx="11" cy="10" r="1.6"/>',
 };
-const LABEL = { fireR: 'ROPE R', fireL: 'ROPE L', fire: 'ROPE', jump: 'JUMP', grip: 'GRIP', reel: 'REEL', out: 'LET OUT', bag: 'BAG', nv: 'NV', hood: 'HOOD', pause: '', fs: '' };
-const NAME = { fireR: 'Right rope', fireL: 'Left rope', fire: 'Rope', jump: 'Jump', grip: 'Grip and cling', reel: 'Reel in', out: 'Let rope out', bag: 'Bag', nv: 'Night vision goggles', hood: 'Cover the lantern', pause: 'Pause' };
+const LABEL = { fireR: 'ROPE R', fireL: 'ROPE L', fire: 'ROPE', jump: 'JUMP', grip: 'GRIP', reel: 'REEL', out: 'LET OUT', bag: 'BAG', nv: 'NV', hood: 'HOOD', tether: 'TETHER', cut: 'CUT', pause: '', fs: '' };
+const NAME = { fireR: 'Right rope', fireL: 'Left rope', fire: 'Rope', jump: 'Jump', grip: 'Grip and cling', reel: 'Reel in', out: 'Let rope out', bag: 'Bag', nv: 'Night vision goggles', hood: 'Cover the lantern', tether: 'Tether: hold, point, let go', cut: 'Cut every tether', pause: 'Pause' };
 const ITEM_SHORT = ['AID', 'BAND', 'ADREN', 'BATT', 'KNOCK', 'GREN', 'GUN'];
 const ITEM_NAME = ['First aid kit', 'Bandage', 'Adrenaline shot', 'Lantern battery', 'Knocker (throw it)', 'Grenade (throw it)', 'Service revolver (fire, rounds)'];
 
@@ -175,6 +179,7 @@ export class TouchInput {
       grip: new ButtonMachine('hold'),
       reel: new ButtonMachine('hold'),
       out: new ButtonMachine('hold'),
+      tether: new ButtonMachine('hold'), // TETHERS.md
       hood: new ButtonMachine('hold'), // THE HOOD: held = covered (the game's LanternHood applies the Hold / Toggle setting)
     };
     this.sel = 'right'; // hand of the single ROPE button
@@ -493,11 +498,17 @@ export class TouchInput {
           this._lastKey = '';
         }
         break;
+      case 'cut':
+        im._teth.cut = true;
+        this._tick(12);
+        break;
       case 'grip':
       case 'reel':
       case 'out':
+      case 'tether':
       case 'hood':
         this._btn[id].down(pid);
+        if (id === 'tether') im._tetherEdge(true);
         this._tick(10);
         im._edge('any');
         break;
@@ -563,6 +574,7 @@ export class TouchInput {
     if (m) {
       m.up(pid);
       if (id === 'fireL' || id === 'fireR' || id === 'fire') this._syncHands();
+      if (id === 'tether' && !m.held) this.im._tetherEdge(false);
     }
     this._paintPressed();
   }
@@ -624,6 +636,7 @@ export class TouchInput {
     }
     if (!this.visible) return;
     this._layoutIfChanged();
+    if (this.els.cut) this.els.cut.hidden = !(im.tethersOut > 0);
     this._idle += dt;
     if (this.root) this.root.classList.toggle('is-idle', this._idle > TOUCH_TUNING.idleFadeS && this._stickId < 0 && this._drags.size === 0 && this._ptrBtn.size === 0 && !this._bagOpen);
     if (this._bagOpen) {
@@ -722,6 +735,8 @@ export class TouchInput {
     mk('reel', play, 'reel', LABEL.reel);
     mk('out', play, 'out', LABEL.out);
     mk('hood', play, 'hood', LABEL.hood);
+    mk('tether', play, 'tether', LABEL.tether);
+    mk('cut', play, 'cut', LABEL.cut).hidden = true;
     const badge = el('i', 'tc-badge', '0');
     badge.hidden = true;
     mk('bag', play, 'bag', LABEL.bag, badge);
@@ -805,7 +820,7 @@ export class TouchInput {
       if (p.top) s.top = `calc(${Math.round(p.y)}px + env(safe-area-inset-top, 0px))`;
       else s.bottom = `calc(${Math.round(p.y)}px + env(safe-area-inset-bottom, 0px))`;
     };
-    for (const id of ['fireR', 'fireL', 'fire', 'jump', 'grip', 'reel', 'out', 'bag', 'pause', 'hood']) place(id);
+    for (const id of ['fireR', 'fireL', 'fire', 'jump', 'grip', 'reel', 'out', 'bag', 'pause', 'hood', 'tether', 'cut']) place(id);
     E.fireR.hidden = !two;
     E.fireL.hidden = !two;
     E.fire.hidden = two;

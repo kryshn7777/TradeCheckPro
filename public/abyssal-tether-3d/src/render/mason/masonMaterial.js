@@ -31,6 +31,7 @@ export function makeMasonUniforms() {
     uStone: { value: new THREE.Vector4(0.95, 0.7, 0.86, 0.3) }, // stone (the re-baked atlas is already lit-stone value; was 1.8 / 0.35 on the black v2 bake): albedo lift, cavity floor (x AO), roughness floor, direct specular kept
     uEmber: { value: new THREE.Color(0, 0, 0) }, // seam ember radiance (masonRigView sets it per frame)
     uEye: { value: new THREE.Vector4(0.8, 10, 1, 0) }, // v3 eyes: glow, metres to the camera, head scale, time
+    uDeep: { value: 0 }, // 0..1 how deep the player has been (Creature3D.deep): the eyes burn redder and harder the further down
     uLife: { value: new THREE.Vector4(0, 1, 0, 0) }, // v3: breath (phase), how much of the living motion is wanted, blink 0..1, roused 0..1
     uThroat: { value: 0 }, // v3: how far the face stands open (0..1): the throat's own light
     uThroatPos: { value: new THREE.Vector3() }, // ... where it burns (world)
@@ -195,6 +196,7 @@ uniform vec3 uAmb;
 uniform vec3 uEmber;
 uniform float uAoLo;
 uniform vec4 uEye;
+uniform float uDeep;
 uniform vec4 uLife;
 uniform float uThroat;
 uniform vec3 uThroatPos;`;
@@ -330,6 +332,7 @@ float eV = clamp( ( eV1 * 0.7 + eV2 * 0.4 ) * smoothstep( eI * 0.9, eI + 0.2, eR
 float eC = eCloud( vEyeUv * 1.7 + eOwn );
 vec3 eWhite = mix( vec3( 0.74, 0.69, 0.58 ), vec3( 0.6, 0.47, 0.38 ), eC );
 eWhite = mix( eWhite, vec3( 0.42, 0.016, 0.01 ), max( eV * 0.85, smoothstep( 0.42, 0.68, eR ) * 0.9 ) );
+eWhite = mix( eWhite, vec3( 0.3, 0.004, 0.003 ), uDeep * ( 0.45 + 0.5 * eV ) ); // the deeper, the more the blood has it
 vec3 eIris = mix( vec3( 0.075, 0.006, 0.004 ), vec3( 0.3, 0.03, 0.012 ), eFib * eFib ) * ( 1.0 - 0.85 * smoothstep( 0.6, 1.0, eT ) );
 eIris = mix( eIris, vec3( 0.002 ), ePup );
 vec3 eMilk = mix( vec3( 0.62, 0.65, 0.62 ), vec3( 0.42, 0.44, 0.42 ), eC ); // blind: the iris is a shadow under the cloud
@@ -342,9 +345,11 @@ roughnessFactor = mix( 0.07, 0.3, eLid );`,
         '#include <emissivemap_fragment>',
         `{
   float eBody = ( 0.3 + 0.7 * eFib ) * ( 1.0 - 0.7 * smoothstep( 0.75, 1.0, eT ) );
-  vec3 eRed = vec3( 1.0, 0.012, 0.004 );
-  float eNear = eIn * ( 1.0 - ePup ) * eBody * ( 0.012 + 1.5 * eRage * uEye.x ) * mix( 1.0, 0.12, eBlind );
-  float eDark = 1.0 * uEye.x; // from afar: the whole ball
+  vec3 eRed = mix( vec3( 1.0, 0.03, 0.012 ), vec3( 1.0, 0.0, 0.0 ), uDeep );
+  float eHot = uDeep * uDeep * ( 0.85 + 0.15 * sin( uEye.w * 2.3 + eOwn ) );
+  float eNear = eIn * ( 1.0 - ePup ) * eBody * ( 0.012 + 0.35 * uDeep + 2.1 * eHot + 1.5 * eRage * uEye.x ) * mix( 1.0, 0.12 + 0.6 * uDeep, eBlind );
+  eNear += ( 1.0 - eIn ) * eHot * ( 0.1 + 0.55 * eV ) * ( 1.0 - smoothstep( 0.3, 0.7, eR ) ); // and it glows through the vessels of the white
+  float eDark = uEye.x * ( 1.0 + 1.1 * uDeep ); // from afar: the whole ball
   totalEmissiveRadiance = eRed * mix( eNear, eDark, eFar ) * ( 1.0 - eLid );
 }`,
       )

@@ -470,6 +470,7 @@ export class CreatureSync {
   /** Deep formant roar with a low-pass sweep (open at 22 %, peak 44 %, close at 84 % of the clip). */
   _roar(pos, dur) {
     const m = this.m;
+    if (m._mv && pos && m._mv.roar(pos.x, pos.y, pos.z, 1, false, NaN)) return;
     const v = this._voice('croar', 2, 0.8, dur + 1.2, 1.15, 0.12, pos, 0.55, 1500);
     if (!v) return;
     const t = this._t;

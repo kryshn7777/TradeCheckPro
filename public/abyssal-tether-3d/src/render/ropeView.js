@@ -186,7 +186,7 @@ function num(v, fb) {
   return typeof v === 'number' && isFinite(v) ? v : fb;
 }
 
-class RopeStrand {
+export class RopeStrand {
   constructor(scene, hand) {
     this.hand = hand;
     const ropeVerts = (SEG + 1) * RAD;

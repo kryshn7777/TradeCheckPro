@@ -675,7 +675,7 @@ const KTX2_BASIS_PATH = (() => {
     return null;
   }
 })();
-async function getKTX2Loader() {
+export async function getKTX2Loader() {
   if (_ktxLoader !== null) return _ktxLoader || null;
   _ktxLoader = false;
   try {
