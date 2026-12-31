@@ -8,6 +8,12 @@ while you are **whole**, because only whole bodies dress into good blocks ("DRES
 health the Dresser is after you, at low health the Mason, and in between neither: you live in a health corridor, and health regeneration
 is the Dresser's clock.
 
+
+**Surface (v3.1).** Same model, new skin, all of it in the shader (`dresserView.js`, nothing to download): the section's wet film no longer makes the wool shine like
+satin; wool, leather, rusted iron and the mask's glaze have their own relief up close (`reliefMaps.js`, Chapter I); and he is bloodied like the Mason and the
+Usher (`BLOOD_BODY`): it runs from the slits and the sewn mouth down the white mask, over the mantle, and the hem and the chisels have stood in it. Painted in the
+bind pose, so it stays where it dried. Still one draw; 11 of 16 texture units.
+
 ## Code
 
 | Piece | File |
