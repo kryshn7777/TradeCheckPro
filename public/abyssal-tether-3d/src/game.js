@@ -61,6 +61,7 @@ import { GhostView } from './render/ghostView.js';
 import { PuzzleFocusGlue } from './puzzleFocusGlue.js'; // PUZZLE FOCUS: a glance + a line at every puzzle (plans/PUZZLE_FOCUS.md)
 import { ItemCardGlue } from './itemCardGlue.js'; // ITEM CARDS: the name card over the collectible you look at (plans/ITEM_CARDS.md)
 import { ChaseGlue } from './chaseGlue.js'; // THE CHASE ARC: a Mason chase's heartbeat and release (plans/CHASE_ARC.md)
+import { FreshMarks } from './freshMarks.js'; // DECALS.md: craters, broken stone, claw marks the run leaves
 import { OozeGlue } from './oozeGlue.js'; // MASON_BLOOD.md: what runs from the Mason's mouth
 import { MasonAttackGlue } from './masonAttackGlue.js'; // MASON SNAKE ATTACK: the cobra pose, the light flare, the sounds (plans/MASON_SNAKE_ATTACK.md)
 import { LanternHoodGlue } from './lanternHoodGlue.js'; // THE HOOD: cover the lantern, the Mason stops seeing you (plans/LANTERN_HOOD.md)
@@ -5413,6 +5414,7 @@ export class Game3D {
     }
     try {
       this.ooze = new OozeGlue(this); // MASON_BLOOD.md
+      this.freshMarks = new FreshMarks(this); // DECALS.md
     } catch (err) {
       this._fault('ooze', err);
       this.ooze = null;

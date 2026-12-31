@@ -103,69 +103,125 @@
     "albedo": "decals_albedo.png",
     "normal": "decals_normal.png",
     "tileMeters": 1,
-    "size": 2048,
+    "size": 1536,
     "layout": {
-      "crackA": [
+      "crack": [
         0,
-        0.5,
+        0.75,
         0.25,
-        0.5
+        0.25
       ],
-      "crackB": [
+      "shatter": [
         0.25,
-        0.5,
+        0.75,
         0.25,
-        0.5
+        0.25
       ],
-      "grime": [
+      "leak": [
         0.5,
-        0.5,
+        0.75,
         0.25,
-        0.5
+        0.25
       ],
       "moss": [
         0.75,
-        0.5,
+        0.75,
         0.25,
-        0.5
+        0.25
       ],
       "blood": [
         0,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "soot": [
+        0.25,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "claws": [
+        0.5,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "crater": [
+        0.75,
+        0.5,
+        0.25,
+        0.25
+      ],
+      "spall": [
         0,
         0.25,
-        0.5
+        0.25,
+        0.25
       ],
-      "burn": [
+      "joints": [
+        0.25,
+        0.25,
+        0.25,
+        0.25
+      ],
+      "craze": [
+        0.5,
+        0.25,
+        0.25,
+        0.25
+      ],
+      "salt": [
+        0.75,
+        0.25,
+        0.25,
+        0.25
+      ],
+      "tally": [
+        0,
+        0,
+        0.25,
+        0.25
+      ],
+      "drag": [
         0.25,
         0,
         0.25,
-        0.5
+        0.25
       ],
-      "scratch": [
+      "damp": [
         0.5,
         0,
         0.25,
-        0.5
+        0.25
       ],
-      "impact": [
+      "slab": [
         0.75,
         0,
         0.25,
-        0.5
+        0.25
       ]
     },
     "names": [
-      "crackA",
-      "crackB",
-      "grime",
+      "crack",
+      "shatter",
+      "leak",
       "moss",
       "blood",
-      "burn",
-      "scratch",
-      "impact"
+      "soot",
+      "claws",
+      "crater",
+      "spall",
+      "joints",
+      "craze",
+      "salt",
+      "tally",
+      "drag",
+      "damp",
+      "slab"
     ],
-    "source": "baked:build_textures_hq.py",
-    "description": "decal atlas 4x2: cracks, grime, moss, blood smear, burn, claw scratches, impact (RGBA + normal)",
+    "source": "baked:build_decals.py",
+    "description": "decal atlas 4x4: cracks, spalls, runs, moss, soot, claw marks, tallies (RGBA + normal)",
     "ktx2": {
       "albedo": "decals_albedo.ktx2",
       "normal": "decals_normal.ktx2"

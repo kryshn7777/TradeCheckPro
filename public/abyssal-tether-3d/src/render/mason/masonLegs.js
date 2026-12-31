@@ -95,6 +95,7 @@ export class MasonLegs {
     this.size = size || 1;
     this.cycle = 0; // gait phase in cycles (advanced by the view: distance / stride)
     this.stride = this.gait.strideK * 7 * this.size; // metres per cycle
+    this.onSlip = null; // (x, y, z, nx, ny, nz) -> void: a claw has scraped down the stone and lost it there
     this.onLand = null; // (x, y, z, side, weight, lead) -> void: a foot has just planted (dust, audio hooks)
     this.loadL = 0;
     this.loadR = 0;
@@ -623,6 +624,7 @@ export class MasonLegs {
         go = urgent = true;
         quick = 0.55;
         if (this.onLand) this.onLand(L.fx, L.fy, L.fz, L.side, 1, 0);
+        if (this.onSlip) this.onSlip(L.fx, L.fy, L.fz, L.nx, L.ny, L.nz);
       }
     }
     const dx = L.fx - ix;

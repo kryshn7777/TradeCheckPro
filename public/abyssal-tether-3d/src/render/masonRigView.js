@@ -101,6 +101,8 @@ export class MasonRigView {
     const skit = !!this.opts.variant;
     this.legs = new MasonLegs(this.bones, meta, skit ? GAIT_SKITTER : GAIT_MASON, this.opts.size);
     this.legs.onLand = (x, y, z, side, w, lead) => this._landed(x, y, z, w, lead);
+    this._slipEv = { x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0 };
+    if (!skit) this.legs.onSlip = (x, y, z, nx, ny, nz) => this._camD < 40 && this.bus && this.bus.emit('mason:slip', Object.assign(this._slipEv, { x, y, z, nx, ny, nz }));
     this.motion = new BodyMotion(SEG, skit ? MOTION_SKITTER : MOTION_MASON);
     this.dust = null;
     this._trailAcc = 0;
