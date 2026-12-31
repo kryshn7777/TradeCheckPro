@@ -3,7 +3,7 @@
  * shared by both tiers so they are plainly the same animal:
  *
  *   swarm skitterlings   tiny (3.4 cm), ambient, harmless: sim/roaches.js + render/roachView.js, ONE InstancedMesh of the 27-triangle model
- *   hunter skitterlings  the big ones that bite (sim/skitter3d.js, unchanged): render/skitterlingView.js, the HUNTER model (LOD0, ~160
+ *   hunter skitterlings  the big ones that bite (sim/skitter3d.js, unchanged): render/skitterlingView.js, the HUNTER model (LOD0, ~1,900
  *                        triangles) near, the swarm's 27-triangle model (LOD1) far, the same shader with the HUNTER define (rear-up / lunge)
  *
  * MODEL (1 unit long, +z forward, +y off the surface, origin at the middle of the body on the surface). Per vertex aRig = (part, weight,
@@ -92,6 +92,15 @@ void main() {
       p.x += aRig.w * rear * 0.12 * w;
 #endif
     } else {
+#ifdef HUNTER
+      if (part > 0.15 && part < 0.5) { // the back breathes, a wave down its plates
+        float br = sin(uTime * (4.0 + 7.0 * aPose.w) + p.z * 9.0 + seed * 19.0) * 0.045;
+        p.x *= 1.0 + br;
+        p.y = 0.05 + (p.y - 0.05) * (1.0 + br * 1.6);
+      } else if (part > 1.1 && part < 1.25 && p.z > 0.0) { // the jaws work, hard before it leaps
+        p.x *= 1.0 + (0.16 + 0.5 * rear) * sin(uTime * (7.0 + 16.0 * rear) + seed * 11.0) * smoothstep(0.54, 0.64, p.z);
+      }
+#endif
       p.y *= 1.0 + sin(ph * 2.0) * 0.06 * spd; // the body bobs as it runs
 #ifdef HUNTER
       p.x += sin(uTime * 41.0 + p.z * 9.0 + seed * 17.0) * 0.008 * aPose.w; // the shiver
@@ -131,20 +140,49 @@ varying vec3 vRz;
 uniform highp sampler2DArray uRelief;
 uniform vec4 uRelK;
 #endif
+#ifdef HUNTER
+#define SPEC_K 0.42
+#else
+#define SPEC_K 0.16
+#endif
 void main() {
   float part = vInfo.x;
   float seed = vInfo.y;
   float smear = vInfo.z;
   vec3 N = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
   // albedo: a lacquered red, darker legs, a lighter pronotum behind the head, a dark seam down the wing cases
+#ifdef HUNTER
+  vec3 red = mix(vec3(0.17, 0.012, 0.008), vec3(0.27, 0.022, 0.011), seed); // the big ones: old blood under lacquer
+#else
   vec3 red = mix(vec3(0.40, 0.030, 0.018), vec3(0.62, 0.075, 0.030), seed);
+#endif
   vec3 alb = red;
   float gloss = 1.0;
   if (part > 1.5) {
     alb = red * vec3(0.45, 0.32, 0.30);
     gloss = 0.25;
+#ifdef HUNTER
+    if (part < 2.5) { // legs: dark at the joints, amber where the shell is thin
+      alb = mix(red * vec3(0.32, 0.22, 0.22), red * vec3(0.9, 1.3, 1.1) + vec3(0.012, 0.005, 0.0), smoothstep(0.05, 0.3, vInfo.w) * (1.0 - smoothstep(0.34, 0.42, vInfo.w)) + smoothstep(0.75, 1.0, vInfo.w) * 0.7);
+      gloss = 0.6;
+    }
+#endif
   } else if (part > 0.5) {
     alb = red * 0.55;
+#ifdef HUNTER
+    if (part > 1.25) { // the eyes: black glass
+      alb = vec3(0.006, 0.004, 0.004);
+      gloss = 1.7;
+    } else if (part > 1.1) alb = mix(red * 0.5, vec3(0.03, 0.012, 0.01), smoothstep(0.56, 0.64, vObj.z));
+  } else if (part > 0.15) { // the back under the wing cases: wet plates, pale skin between them
+    alb = mix(red * vec3(0.62, 0.5, 0.5), vec3(0.3, 0.13, 0.085), smoothstep(0.35, 0.9, vInfo.w));
+    gloss = 1.35;
+  } else if (part > 0.05) { // a wing case: thinner and browner to its ragged end, veined
+    float vv = abs(fract((abs(vObj.x) + vObj.z * 0.12) * 26.0) - 0.5);
+    alb = mix(red * 1.05, red * vec3(0.75, 1.15, 0.8) + vec3(0.018, 0.007, 0.0), smoothstep(0.1, -0.5, vObj.z));
+    alb *= 0.72 + 0.28 * smoothstep(0.06, 0.2, vv);
+    gloss = 0.95;
+#endif
   } else {
     float pron = smoothstep(0.16, 0.22, vObj.z);
     alb = mix(alb, red * vec3(1.15, 1.25, 1.1) + vec3(0.03, 0.006, 0.0), pron);
@@ -160,10 +198,12 @@ void main() {
 #ifdef HUNTER
   // the shell's own normal, wear and roughness map (reliefMaps.js, the chitin layer), laid over the back in the model's space
   if (uRelK.x > 0.0) {
-    vec2 ruv = vObj.xz * vec2(2.6, 2.1) + seed * 3.7;
+    // long veins down a wing case, fine pits on the shield and the plates, next to nothing on a leg
+    bool wing = part > 0.05 && part < 0.15;
+    vec2 ruv = vObj.xz * (wing ? vec2(11.0, 1.3) : vec2(7.5, 6.5)) + seed * 3.7;
     vec4 rh = texture(uRelief, vec3(ruv, ${REL.CHITIN}.0));
     vec3 rr = texture(uRelief, vec3(ruv, ${REL.CHITIN + REL_NAMES.length}.0)).rgb;
-    float rk = min(uRelK.x, 1.0) * (1.0 - smoothstep(5.0, 11.0, distance(cameraPosition, vW)));
+    float rk = min(uRelK.x, 1.0) * (1.0 - smoothstep(5.0, 11.0, distance(cameraPosition, vW))) * (part > 0.5 ? 0.25 : wing ? 0.75 : 0.6);
     vec2 rs = (rh.rg * 2.0 - 1.0) * 0.9 * rk;
     vec3 up = N - vRx * rs.x - vRz * rs.y;
     N = normalize(mix(N, normalize(up), smoothstep(0.05, 0.45, abs(dot(N, cross(vRz, vRx))))));
@@ -179,14 +219,21 @@ void main() {
     vec3 l = Lv / max(d, 1e-3);
     float at = pow2(saturate(1.0 - pow4(d / uLanternR.x))) / max(pow(d, uLanternR.y), 0.01);
     float nl = dot(N, l);
+#ifdef HUNTER
+    float wrap = saturate((nl + 0.12) / 1.12) * mix(0.4, 1.0, smoothstep(0.0, 0.09, vObj.y)); // modelled, not lit from inside; dark where it hugs the wall
+#else
     float wrap = saturate((nl + 0.35) / 1.35);
+#endif
     vec3 H = normalize(l + V);
     float nh = saturate(dot(N, H));
     float spec = pow(nh, 70.0) * 2.2 + pow(nh, 12.0) * 0.12; // a hard chitin glint over a soft sheen
     float rim = pow(1.0 - saturate(dot(N, V)), 4.0) * 0.35;
     vec3 Lc = uLanternC.rgb * at;
+#ifdef HUNTER
+    Lc /= 1.0 + 0.13 * max(Lc.r, max(Lc.g, Lc.b)); // arm's length from the lamp a red shell would burn out to orange
+#endif
     col += alb * Lc * wrap * RECIPROCAL_PI;
-    col += Lc * (spec * gloss * saturate(nl * 4.0) + rim * gloss * 0.25) * vec3(1.0, 0.86, 0.72) * 0.16;
+    col += Lc * (spec * gloss * saturate(nl * 4.0) + rim * gloss * 0.25) * vec3(1.0, 0.86, 0.72) * SPEC_K;
   }
 #ifdef HUNTER
   // a faint wet red sheen on the head and the front of the shield when it hunts: a glint, not eyes
@@ -323,141 +370,194 @@ export const HUNTER_LEGS = [
 ];
 
 /**
- * The hunter skitterling, LOD0 (~160 triangles, 1 unit long): a domed oval shield (12 around x 3 bands, a flat belly), the pronotum's rim
- * and the wing-case seam in the shader, a small head tucked under the shield with mouthparts, long fine three-segment antennae, six legs of
- * femur + tibia as crossed blades with two spines on each tibia, two cerci at the rear.
+ * The hunter skitterling, LOD0 (about 1,900 triangles, 1 unit long; three live at once at most): a starved cockroach. A flared shield over a head that hangs
+ * under it, black eyes, jaws and feelers; two wing cases laid one over the other, ragged, the left one half torn off a wet segmented back that breathes;
+ * six legs of thigh, shin and foot, the shins set with thorns; whips for antennae; two cerci.
+ * aRig.x inside a part tells the shader what it is: 0 shield, 0.1 wing case, 0.2 the back under it (weight 1 = the skin between two plates),
+ * 1 head, 1.2 jaws, feelers and cerci, 1.3 eyes, 2.x legs, 3 antennae.
  */
 export function buildHunterGeometry() {
   const { add, idx, geo } = builder();
-  const A = 0.5;
-  const Bw = 0.25; // narrower and flatter than a beetle: a cockroach (the captures read 0.28 / 0.19 as a ladybird)
-  const Hh = 0.16;
-  const N = 12;
-  const zc = -0.04;
-  // the dome: rings at radius 1, 0.72, 0.38, the apex; the height follows a flattened ellipsoid (roaches are flat)
-  const rings = [1, 0.72, 0.38];
-  const hAt = (r) => 0.03 + (Hh - 0.03) * Math.pow(1 - r * r, 0.55);
-  const ids = [];
-  for (const r of rings) {
-    const row = [];
-    for (let k = 0; k < N; k++) {
-      const t = (k / N) * Math.PI * 2; // 0 = front
-      const x = Math.sin(t) * Bw * r;
-      const z = Math.cos(t) * A * r + zc;
-      const y = hAt(r);
-      // the ellipsoid's normal, flattened
-      row.push(add(x, y, z, (x / (Bw * Bw)) * 0.3, (y - 0.02) / (Hh * Hh) * 0.3 + 0.2, ((z - zc) / (A * A)) * 0.3, 0, 0, 0, 0));
-    }
-    ids.push(row);
-  }
-  const apex = add(0, Hh, zc - 0.02, 0, 1, 0, 0, 0, 0, 0);
-  for (let b = 0; b < rings.length - 1; b++) {
-    const o = ids[b];
-    const i = ids[b + 1];
-    for (let k = 0; k < N; k++) {
-      const k1 = (k + 1) % N;
-      idx.push(o[k], o[k1], i[k1], o[k], i[k1], i[k]);
-    }
-  }
-  const last = ids[rings.length - 1];
-  for (let k = 0; k < N; k++) idx.push(apex, last[k], last[(k + 1) % N]);
-  // the belly: a flat fan under the rim
-  const belly = add(0, 0.025, zc, 0, -1, 0, 0, 0, 0, 0);
-  const rim = ids[0];
-  for (let k = 0; k < N; k++) idx.push(belly, rim[(k + 1) % N], rim[k]);
-  // the head: tucked under the front of the shield, a blunt wedge (6) and two palps (2)
-  const h0 = add(0, 0.085, 0.5, 0, 1, 0.5, 1, 0, 0, 0);
-  const h1 = add(-0.09, 0.03, 0.42, -1, 0.3, 0.3, 1, 0, 0, 0);
-  const h2 = add(0.09, 0.03, 0.42, 1, 0.3, 0.3, 1, 0, 0, 0);
-  const h3 = add(-0.05, 0.02, 0.58, -0.6, 0, 1, 1, 0, 0, 0);
-  const h4 = add(0.05, 0.02, 0.58, 0.6, 0, 1, 1, 0, 0, 0);
-  const h5 = add(0, 0.06, 0.6, 0, 0.5, 1, 1, 0, 0, 0);
-  idx.push(h0, h1, h2, h0, h3, h1, h0, h2, h4, h0, h5, h3, h0, h4, h5, h3, h5, h4);
-  for (const side of [-1, 1]) {
-    const a = add(side * 0.03, 0.02, 0.57, 0, -1, 0, 1, 0, 0, side);
-    const b = add(side * 0.05, 0.02, 0.56, 0, -1, 0, 1, 0, 0, side);
-    const c = add(side * 0.045, 0.0, 0.66, 0, -1, 0, 1, 0, 0, side);
-    if (side > 0) idx.push(a, b, c);
-    else idx.push(a, c, b);
-  }
-  // antennae: three tapering ribbons each, sweeping forward and out, half again the body's length
-  const ant = [
-    [0.035, 0.08, 0.58],
-    [0.11, 0.13, 0.86],
-    [0.22, 0.15, 1.18],
-    [0.36, 0.12, 1.52],
-  ];
-  for (const side of [-1, 1]) {
-    let prev = null;
-    for (let s = 0; s < ant.length; s++) {
-      const [ax, ay, az] = ant[s];
-      const wd = 0.012 * (1 - s / ant.length) + 0.003;
-      const w = s / (ant.length - 1);
-      const a = add(side * (ax - wd), ay, az + wd * 0.3, 0, 1, 0, 3, w, 0, side);
-      const b = add(side * (ax + wd), ay, az - wd * 0.3, 0, 1, 0, 3, w, 0, side);
-      if (prev) {
-        if (side > 0) idx.push(prev[0], prev[1], b, prev[0], b, a);
-        else idx.push(prev[0], b, prev[1], prev[0], a, b);
+  const ring = (n, f) => Array.from({ length: n }, (_, k) => f(k, (k / n) * Math.PI * 2));
+  /** Rows of vertex ids -> quads (closed round the row, or an open sheet). */
+  const skin = (rows, closed = true) => {
+    for (let i = 0; i + 1 < rows.length; i++) {
+      const p = rows[i];
+      const q = rows[i + 1];
+      const n = closed ? p.length : p.length - 1;
+      for (let k = 0; k < n; k++) {
+        const k1 = (k + 1) % p.length;
+        idx.push(p[k], p[k1], q[k1], p[k], q[k1], q[k]);
       }
-      prev = [a, b];
+    }
+  };
+  /** A tapering limb through `pts`, radii `rad`, weights `wt` (0 root .. 1 tip), closed at its end. */
+  const limb = (pts, rad, wt, sides, part, ph, side) => {
+    const rows = pts.map((c, i) => {
+      const a = pts[Math.max(0, i - 1)];
+      const b = pts[Math.min(pts.length - 1, i + 1)];
+      const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+      const u = new THREE.Vector3(0, 1, 0).addScaledVector(d, -d.y).normalize();
+      const v = new THREE.Vector3().crossVectors(d, u);
+      return ring(sides, (_, t) => {
+        const x = u.x * Math.cos(t) + v.x * Math.sin(t);
+        const y = u.y * Math.cos(t) + v.y * Math.sin(t);
+        const z = u.z * Math.cos(t) + v.z * Math.sin(t);
+        return add(c[0] + x * rad[i], c[1] + y * rad[i], c[2] + z * rad[i], x, y, z, part, wt[i], ph, side);
+      });
+    });
+    skin(rows);
+    const e = rows[rows.length - 1];
+    for (let k = 1; k + 1 < e.length; k++) idx.push(e[0], e[k], e[k + 1]);
+  };
+  const thorn = (c, d, l, w, part, ph, side) => {
+    const o = new THREE.Vector3(...d).normalize();
+    const x = new THREE.Vector3(o.z, 0, -o.x).normalize().multiplyScalar(w);
+    const b = [
+      [c[0] + x.x, c[1], c[2] + x.z],
+      [c[0] - x.x, c[1], c[2] - x.z],
+      [c[0], c[1] + w * 1.4, c[2]],
+    ].map((q) => add(q[0], q[1], q[2], q[0] - c[0], q[1] - c[1] + 0.001, q[2] - c[2], part[0], part[1], ph, side));
+    const t = add(c[0] + o.x * l, c[1] + o.y * l, c[2] + o.z * l, o.x, o.y, o.z, part[0], part[1], ph, side);
+    idx.push(b[0], b[1], t, b[1], b[2], t, b[2], b[0], t);
+  };
+
+  // the back: nine plates, each one's edge over the next, narrowing to the tail; flat below
+  const N = 18;
+  const wide = (u) => 0.225 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.2 + 0.8 * u)), 0.55) * (1 - 0.28 * u);
+  const rows = [];
+  const plates = 9;
+  for (let i = 0; i <= plates; i++) {
+    const u = i / plates;
+    const z = 0.26 - 0.82 * u;
+    const w = i === plates ? 0.035 : wide(u);
+    const h = i === plates ? 0.02 : 0.085 * (1 - 0.35 * u);
+    for (const lip of i === 0 ? [0] : i === plates ? [1] : [1, 0]) {
+      // (lip 1: the edge of the plate before; lip 0: the soft skin it covers)
+      const g = lip ? 1.07 : 0.93;
+      rows.push(
+        ring(N, (_, t) => {
+          const x = Math.sin(t);
+          const y = Math.cos(t);
+          return add(x * w * g, 0.062 + (y > 0 ? y * h * g : y * 0.034), z - (lip ? 0.016 : 0.008), x, y, lip ? -0.3 : 0.1, 0.2, lip ? 0 : 1, 0, 0);
+        }),
+      );
     }
   }
-  // legs: femur (hip -> knee) and tibia (knee -> foot), each two crossed blades; two spines on the tibia
-  const blade = (p, q, wp, wq, part, w0, w1, ph, side) => {
-    // across in the horizontal plane (the flat blade), and the vertical (the upright blade)
-    let ax = -(q[2] - p[2]);
-    let az = q[0] - p[0];
-    const al = Math.hypot(ax, az) || 1;
-    ax /= al;
-    az /= al;
-    // blade 1: flat
-    let a = add(p[0] - ax * wp, p[1], p[2] - az * wp, 0, 1, 0, part, w0, ph, side);
-    let b = add(p[0] + ax * wp, p[1], p[2] + az * wp, 0, 1, 0, part, w0, ph, side);
-    let c = add(q[0] + ax * wq, q[1], q[2] + az * wq, 0, 1, 0, part, w1, ph, side);
-    let d = add(q[0] - ax * wq, q[1], q[2] - az * wq, 0, 1, 0, part, w1, ph, side);
-    idx.push(a, b, c, a, c, d);
-    // blade 2: upright (its normal across the leg, tipped up so the lantern above still catches it)
-    a = add(p[0], p[1] - wp, p[2], ax, 0.6, az, part, w0, ph, side);
-    b = add(p[0], p[1] + wp, p[2], ax, 0.6, az, part, w0, ph, side);
-    c = add(q[0], q[1] + wq, q[2], ax, 0.6, az, part, w1, ph, side);
-    d = add(q[0], q[1] - wq, q[2], ax, 0.6, az, part, w1, ph, side);
-    idx.push(a, b, c, a, c, d);
+  skin(rows.map((q) => q.slice().reverse()));
+
+  // the wing cases: sheets that lie on it, the right over the left; the left has been torn off half way
+  const sheet = (side, len, lift, seed) => {
+    const S = [];
+    for (let i = 0; i <= 9; i++) {
+      const u = i / 9;
+      const row = [];
+      for (let k = 0; k <= 6; k++) {
+        const v = k / 6; // 0 past the middle .. 1 the outer edge
+        const rag = i === 9 ? 0.05 * Math.sin(k * 2.7 + seed) + 0.03 * Math.sin(k * 5.1 + seed * 2) : 0;
+        const z = 0.24 - len * (u + rag) * (1 - 0.16 * v * v);
+        const w = 0.262 * Math.pow(Math.sin(Math.PI * (0.22 + 0.6 * u * len)), 0.5);
+        const x = side * (-0.05 * (1 - u) + (w + 0.05 * (1 - u)) * v);
+        const e = Math.min(1, Math.abs(x) / (w + 0.02));
+        const y = 0.062 + (0.098 + lift) * Math.sqrt(Math.max(0, 1 - e * e * 0.93)) * (1 - 0.3 * u) + 0.0065 * Math.cos(k * Math.PI) * (0.3 + u) + 0.03 * u * u * (seed > 2 ? 1 : 0.25);
+        row.push(add(x, y, z, side * e, 1 - 0.5 * e, 0, 0.1, 0, 0, side));
+      }
+      S.push(side > 0 ? row : row.reverse());
+    }
+    skin(S, false);
   };
+  sheet(-1, 0.44, 0.0, 3);
+  sheet(1, 0.8, 0.012, 1);
+
+  // the shield: a dished disc with a rolled rim that overhangs the head
+  const D = [
+    [0.02, 0.168],
+    [0.45, 0.166],
+    [0.8, 0.14],
+    [0.98, 0.102],
+    [1.04, 0.088],
+    [0.94, 0.078],
+  ].map(([q, y]) => ring(20, (_, t) => add(Math.sin(t) * 0.245 * q * (1 + 0.1 * Math.cos(t) * -1), y + 0.012 * Math.cos(2 * t) * q, 0.33 + Math.cos(t) * 0.155 * q, Math.sin(t) * q, 1.05 - q, Math.cos(t) * q, 0, 0, 0, 0)));
+  skin(D);
+
+  // the head hangs under it, face down and forward
+  const hc = [0, 0.055, 0.475];
+  const head = [];
+  for (let i = 0; i <= 5; i++) {
+    const v = (i / 5) * Math.PI;
+    const q = Math.max(0.03, Math.sin(v));
+    head.push(ring(12, (_, t) => add(Math.sin(t) * 0.092 * q * (1 - 0.2 * Math.cos(v) * -1), hc[1] + Math.cos(t) * 0.062 * q - 0.02 * (i / 5), hc[2] + (i / 5 - 0.45) * 0.17, Math.sin(t) * q, Math.cos(t) * q, -Math.cos(v), 1, 0, 0, 0)));
+  }
+  skin(head.map((q) => q.slice().reverse()));
+  for (const side of [-1, 1]) {
+    // the eye: a black blister round the side of the head
+    const E = [];
+    for (let i = 0; i <= 3; i++) {
+      const v = (i / 3) * Math.PI * 0.5;
+      E.push(
+        ring(8, (_, t) => {
+          const a = Math.cos(t) * Math.cos(v);
+          const b = Math.sin(t) * Math.cos(v);
+          const c = Math.sin(v);
+          return add(side * (0.066 + 0.036 * c), 0.07 + 0.036 * b, 0.485 + 0.032 * a, side * c, b, a, 1.3, 0, 0, side);
+        }),
+      );
+    }
+    skin(side > 0 ? E.map((q) => q.slice().reverse()) : E);
+    // the jaw, hooked inward, and two feelers
+    limb([[side * 0.05, 0.03, 0.55], [side * 0.066, 0.018, 0.6], [side * 0.05, 0.008, 0.64], [side * 0.014, 0.002, 0.656]], [0.02, 0.019, 0.013, 0.002], [0, 0, 0, 0], 5, 1.2, 0, side);
+    limb([[side * 0.04, 0.012, 0.53], [side * 0.1, -0.004, 0.6], [side * 0.092, 0.0, 0.68], [side * 0.075, -0.012, 0.73]], [0.009, 0.008, 0.0075, 0.003], [0, 0, 0, 0], 4, 1.2, 0, side);
+    limb([[side * 0.02, 0.006, 0.54], [side * 0.044, -0.012, 0.6], [side * 0.03, -0.014, 0.66]], [0.007, 0.006, 0.002], [0, 0, 0], 4, 1.2, 0, side);
+    // antennae: whips, half again the body's length
+    const an = [
+      [0.036, 0.085, 0.545],
+      [0.066, 0.115, 0.62],
+      [0.1, 0.135, 0.76],
+      [0.145, 0.15, 0.92],
+      [0.2, 0.152, 1.08],
+      [0.262, 0.145, 1.24],
+      [0.325, 0.13, 1.39],
+      [0.39, 0.108, 1.53],
+    ];
+    limb(an.map((q) => [side * q[0], q[1], q[2]]), [0.0085, 0.0058, 0.0046, 0.0039, 0.0032, 0.0026, 0.0019, 0.0009], an.map((_, i) => i / (an.length - 1)), 4, 3, 0, side);
+    // cerci
+    limb([[side * 0.03, 0.05, -0.53], [side * 0.075, 0.056, -0.59], [side * 0.112, 0.066, -0.65], [side * 0.135, 0.078, -0.71]], [0.017, 0.016, 0.011, 0.001], [0, 0, 0, 0], 5, 1.2, 0, side);
+  }
+
+  // legs: a broad thigh, a thin shin with thorns, a jointed foot with two claws
   for (let j = 0; j < 3; j++) {
     const L = HUNTER_LEGS[j];
     for (const side of [-1, 1]) {
       const ph = tripodPhase(j, side);
       const part = 2 + j * 0.1;
-      const m = (v) => [v[0] * side, v[1], v[2]];
+      const m = (v) => new THREE.Vector3(v[0] * side, v[1], v[2]);
       const hip = m(L.hip);
       const knee = m(L.knee);
       const foot = m(L.foot);
-      blade(hip, knee, 0.03, 0.022, part, 0, 0.4, ph, side);
-      blade(knee, foot, 0.018, 0.006, part, 0.4, 1, ph, side);
-      // spines: two thorns along the tibia, pointing out and back
-      for (const f of [0.35, 0.68]) {
-        const px = knee[0] + (foot[0] - knee[0]) * f;
-        const py = knee[1] + (foot[1] - knee[1]) * f;
-        const pz = knee[2] + (foot[2] - knee[2]) * f;
-        const w = 0.4 + 0.6 * f;
-        const a = add(px, py + 0.008, pz + 0.012, 0, 1, 0, part, w, ph, side);
-        const b = add(px, py - 0.008, pz - 0.012, 0, 1, 0, part, w, ph, side);
-        const c = add(px + side * 0.05, py + 0.025, pz - 0.05, 0, 1, 0, part, w, ph, side);
-        if (side > 0) idx.push(a, b, c);
-        else idx.push(a, c, b);
+      const at = (p, q, f) => p.clone().lerp(q, f);
+      const thick = 1 + 0.18 * j;
+      const under = at(hip, knee, -0.35);
+      under.y = 0.04;
+      limb([under, hip, at(hip, knee, 0.4), at(hip, knee, 0.8), knee].map((v) => v.toArray()), [0.03, 0.034 * thick, 0.036 * thick, 0.026 * thick, 0.017], [0, 0, 0.16, 0.32, 0.4], 6, part, ph, side);
+      const ankle = at(knee, foot, 0.7);
+      ankle.y += 0.012;
+      limb([knee, at(knee, ankle, 0.12), at(knee, ankle, 0.6), ankle].map((v) => v.toArray()), [0.015, 0.0185, 0.0145, 0.0105], [0.4, 0.45, 0.65, 0.82], 5, part, ph, side);
+      const out = foot.clone().sub(ankle);
+      limb([ankle, at(ankle, foot, 0.5), foot].map((v) => v.toArray()), [0.0095, 0.0082, 0.005], [0.82, 0.92, 1], 4, part, ph, side);
+      for (const s of [-1, 1]) thorn(foot.toArray(), [out.x + s * out.z * 0.7, -0.03, out.z - s * out.x * 0.7], 0.034, 0.0045, [part, 1], ph, side);
+      const d = ankle.clone().sub(knee);
+      for (let t = 0; t < 7; t++) {
+        const f = 0.16 + 0.12 * t;
+        const c = at(knee, ankle, f);
+        const s = t % 2 ? 1 : -1;
+        const l = (0.075 - 0.035 * f) * thick;
+        thorn(c.toArray(), [d.x * 0.7 - s * d.z, 0.12 + 0.1 * (t % 3), d.z * 0.7 + s * d.x], l, 0.007, [part, 0.4 + 0.42 * f], ph, side);
       }
     }
   }
-  // cerci: two short tapering spikes at the rear
-  for (const side of [-1, 1]) {
-    const a = add(side * 0.04, 0.05, -0.5, 0, 1, 0, 1, 0, 0, side);
-    const b = add(side * 0.09, 0.045, -0.48, 0, 1, 0, 1, 0, 0, side);
-    const c = add(side * 0.13, 0.07, -0.66, 0, 1, 0, 1, 0, 0, side);
-    const d = add(side * 0.07, 0.035, -0.52, 0, -1, 0, 1, 0, 0, side);
-    if (side > 0) idx.push(a, b, c, b, d, c);
-    else idx.push(a, c, b, b, c, d);
-  }
-  return geo();
+  const g = geo();
+  g.computeVertexNormals(); // (the hand-set ones only say which way is out)
+  return g;
 }
 
 /** Triangle count of a model geometry. */

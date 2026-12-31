@@ -35,6 +35,18 @@ python build_mason_sculpt.py all OUT              # four parts at a time; the co
 node compress_glbs.mjs --dir OUT --only mason_rig && node compress_glb_textures.mjs --dir OUT --only mason_rig   # in this order
 ```
 
+
+### The Usher v2 (`usher_sculpt.py`, `build_usher_sculpt.py`)
+
+The same pipeline (it borrows `build_mason_sculpt.py`'s steps), five parts, one 2048 atlas. `USHER_CACHE=<dir>`:
+
+    python build_usher.py --out $USHER_CACHE/rig      # skeleton, clips, the throat's curve (bpy)
+    python build_usher_sculpt.py all <out>            # sculpt, mesh, bake, pack: about 5 minutes
+    node compress_glbs.mjs --dir <out> --only usher && node compress_glb_textures.mjs --dir <out> --only usher
+
+The throat is sculpted straight and bent onto the skeleton's curve when it is packed, with skin weights that are a partition of unity along its bones, so the
+Head Usher can stretch it 5.5 times without a tear. A joint that one clip moves keeps its track in every clip (or it would stay where that clip left it).
+
 ## The Mason (predator)
 
 `build_mason.py` is the production builder of the creature (Blender 5.2 / `bpy`, procedural, deterministic, seed 1313).

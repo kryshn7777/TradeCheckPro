@@ -1,11 +1,12 @@
 // THE USHER's view (render/usherView.js), Node, no GPU: the pool of ushers drawn from the real assets/models/usher.glb.
 //   - the GLB parsed with the game's loader (meshopt) builds a pool of 6 (5 ordinary + the head) sharing geometry and materials; LOD1 / LOD2
-//     are clustered copies within budget; the throat's skin weights are rebuilt as a partition of unity (normalised, the ring pure Maw)
+//     are the file's own, within budget; the throat's skin weights are a partition of unity along its bones (normalised, the ring pure Maw)
+//   - the hands: fingers that drum, stiffen to listen, open before a lunge and shut with it; the bell swings behind his movement and settles
 //   - before the model is in, everything is a no-op; load() resolves true over HTTP and false for a missing file, never throws
 //   - setStates / update: pool slots by id (sticky, the head first then the nearest), unused members hidden, yaw / position / scale 1.8 for the head
 //   - clips scrubbed to t (loops wrap, once-clips hold, Sit falls back to Idle, an unknown name to Idle), a 0.2 s crossfade on a change
 //   - the head's throat pays out by `stretch`: the chain from the collar to the ring grows exactly by it, the posed throat mesh grows, and
-//     it does NOT tear (the old weights did: the control run below); the other ushers ignore it; the bounds follow it
+//     it does NOT tear; the other ushers ignore it; the bounds follow it
 //   - the torch: one shell per sphere following its state, recoloured per stage (pale, warming, GOLD, white-gold, dying), fading when it is
 //     snuffed or gone, a thin line from the ring (given or read off the skeleton) to the centre; reduced effects; the glint of a far ushers
 //   - levels of detail by distance (tier table, hysteresis, the head judged as 1/1.8), no ink hulls, stats (<= 150 calls), no allocation, dispose
@@ -66,10 +67,10 @@ async function parse() {
   loader.pluginCallbacks.unshift(() => ({ name: 'noTex', loadTexture: () => Promise.resolve(null) })); // Node has no image decoding
   return new Promise((res, rej) => loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '', res, rej));
 }
-async function make(opts) {
+async function make() {
   const renderer = { scene: new THREE.Scene(), qualityTier: 'quest' };
   const v = new UsherView(renderer);
-  v.buildFromGLTF(await parse(), opts);
+  v.buildFromGLTF(await parse());
   return { v, renderer };
 }
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
@@ -93,7 +94,7 @@ const throatLen = (m) => {
 /** The posed vertices (model space, real units) of one LOD0 primitive of a member. */
 function posed(m, name) {
   m.root.updateMatrixWorld(true);
-  const sm = [...m.lod0, m.glow].find((s) => s.name === 'usher_' + name);
+  const sm = [...m.body, m.glow].find((s) => s.name === 'usher_' + name);
   sm.skeleton.update();
   const p = sm.geometry.attributes.position;
   const out = new Float32Array(p.count * 3);
@@ -178,6 +179,12 @@ const quatDist = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.dot(b))));
 }
 {
   // the real load path over HTTP (fetch + parse + build)
+  // (Node has no GPU to transcode a KTX2 for: a loader that hands over an empty texture stands in for the vendored one)
+  const parse0 = GLTFLoader.prototype.parse;
+  GLTFLoader.prototype.parse = function (...q) {
+    if (!this.ktx2Loader) this.setKTX2Loader({ load: (_url, done) => done(new THREE.Texture()) });
+    return parse0.apply(this, q);
+  };
   const srv = http.createServer((q, r) => {
     r.writeHead(200, { 'content-type': 'model/gltf-binary' });
     fs.createReadStream(GLB).pipe(r);
@@ -190,6 +197,9 @@ const quatDist = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.dot(b))));
   const r = await p1;
   ok(r === true && v.ready && v.members.length === POOL_SIZE && v.stats.poolSize === POOL_SIZE && UsherView.ready === true, 'load() fetched and parsed usher.glb and built the pool');
   ok((await v.load()) === true, 'and loading again resolves true');
+  const mt = v.members[0].body[0].material;
+  ok(mt.map && mt.normalMap && mt.aoMap && mt.roughnessMap && mt.metalnessMap, 'its body wears the albedo, normal and occlusion / roughness / metal maps');
+  GLTFLoader.prototype.parse = parse0;
   v.dispose();
   srv.close();
 }
@@ -209,25 +219,25 @@ const { v, renderer } = await make();
 {
   ok(v.members.length === POOL_SIZE && POOL_SIZE === 6 && POOL_ORDINARY === 5 && HEAD_SLOT === 5, 'a pool of 6: 5 ordinary + the head');
   ok(v.members.every((m, i) => (i === HEAD_SLOT) === m.head), 'only the last slot is the head');
-  const geoOf = (m) => m.lod0.map((s) => s.geometry);
+  const geoOf = (m) => m.body.map((s) => s.geometry);
   ok(v.members.every((m) => geoOf(m).every((g, k) => g === geoOf(v.members[0])[k])), 'every member shares the same geometries');
-  ok(v.members.every((m) => m.lod0.every((s, k) => s.material === v.members[0].lod0[k].material) && m.body1.material === v.members[0].body1.material), 'and the same materials');
-  ok(new Set(v.members.map((m) => m.skeleton)).size === POOL_SIZE && v.members.every((m) => m.bones.length === 34 && m.skeleton.bones.length === 34), 'but each has its own 34-bone skeleton');
-  ok(v.members.every((m) => m.lod0.length === 5 && m.glow && m.lod0.every((s) => s.skeleton === m.skeleton) && m.body1.skeleton === m.skeleton && m.body2.skeleton === m.skeleton), 'every mesh of a member is bound to that skeleton');
-  ok(v.info.triangles[0] > 15000 && v.info.triangles[0] <= 32000, `LOD0 is the model: ${v.info.triangles[0]} triangles in 6 draws`);
+  ok(v.members.every((m) => m.body.every((s) => s.material === v.members[0].body[0].material)), 'and one material, at every level of detail');
+  ok(new Set(v.members.map((m) => m.skeleton)).size === POOL_SIZE && v.members.every((m) => m.bones.length === 53 && m.skeleton.bones.length === 53), 'but each has its own 53-bone skeleton (body 34, hands 18, the bell)');
+  ok(v.members.every((m) => m.body.length === 3 && m.glow && m.body.every((s) => s.skeleton === m.skeleton) && m.glow.skeleton === m.skeleton), 'every mesh of a member is bound to that skeleton');
+  ok(v.info.triangles[0] > 15000 && v.info.triangles[0] <= 32000, `LOD0 is the model: ${v.info.triangles[0]} triangles in 2 draws`);
   ok(v.info.triangles[1] > 4000 && v.info.triangles[1] < 9000, `LOD1 is ~7 k triangles (${v.info.triangles[1]}) in 2 draws`);
   ok(v.info.triangles[2] > 900 && v.info.triangles[2] < 2600, `LOD2 is ~1.8 k triangles (${v.info.triangles[2]}) in 2 draws`);
-  ok(v.members.every((m) => !m.root.visible && m.lod0.every((s) => !s.visible) && !m.body1.visible && !m.body2.visible), 'nothing shows before the first state');
+  ok(v.members.every((m) => !m.root.visible && m.body.every((s) => !s.visible)), 'nothing shows before the first state');
   ok(Math.abs(v.members[HEAD_SLOT].root.scale.x - HEAD_SCALE) < 1e-9 && HEAD_SCALE === 1.8 && v.members[0].root.scale.x === 1, 'the head is the same model at 1.8, the others at 1');
   // LOD1 / LOD2: valid geometry in the same skinning space
-  for (const [nm, g] of [['LOD1', v.members[0].body1.geometry], ['LOD2', v.members[0].body2.geometry]]) {
+  for (const [nm, g] of v.members[0].body.map((b, i) => ['LOD' + i, b.geometry])) {
     let valid = true;
     for (let i = 0; i < g.index.count; i++) if (!(g.index.getX(i) < g.attributes.position.count)) valid = false;
     for (let i = 0; i < g.attributes.position.count; i++) {
       const sum = g.attributes.skinWeight.getX(i) + g.attributes.skinWeight.getY(i) + g.attributes.skinWeight.getZ(i) + g.attributes.skinWeight.getW(i);
       if (!(Math.abs(sum - 1) < 0.03) || !isFinite(g.attributes.position.getX(i)) || !isFinite(g.attributes.normal.getX(i))) valid = false;
     }
-    ok(valid && g.attributes.color && g.index.count % 3 === 0, `${nm}: indices in range, weights normalised, finite, with baked colours`);
+    ok(valid && g.attributes.uv && g.attributes._mask && g.index.count % 3 === 0, `${nm}: indices in range, weights normalised, finite, with UVs and the mask`);
   }
 }
 
@@ -242,7 +252,7 @@ const { v, renderer } = await make();
   let ringVerts = 0;
   let ringNotMaw = 0;
   let memNotMaw = 0;
-  for (const s of [...m0.lod0, m0.glow]) {
+  for (const s of [...m0.body, m0.glow]) {
     const g = s.geometry;
     const si = g.attributes.skinIndex;
     const sw = g.attributes.skinWeight;
@@ -261,11 +271,11 @@ const { v, renderer } = await make();
     }
   }
   ok(bad === 0, 'every skin weight in the pool\'s geometry is normalised');
-  ok(throatVerts > 8000, `the throat vertices are rebuilt (${throatVerts})`);
+  ok(throatVerts > 8000, `the throat's vertices are a partition of unity (${throatVerts})`);
   ok(ringVerts > 500 && memNotMaw === 0 && ringNotMaw === 0, `the ring and its membrane are pure Maw (${ringVerts} vertices)`);
   // a vertex between two links takes (1 - f, f) of the two: at most two throat bones per vertex
   let manyBones = 0;
-  const skin = m0.lod0.find((s) => s.name === 'usher_skin').geometry;
+  const skin = m0.body[0].geometry;
   for (let i = 0; i < skin.attributes.skinWeight.count; i++) {
     let c = 0;
     for (let k = 0; k < 4; k++) if (skin.attributes.skinWeight.getComponent(i, k) > 0 && neckSet.has(skin.attributes.skinIndex.getComponent(i, k))) c++;
@@ -407,18 +417,73 @@ const { v, renderer } = await make();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// 4b. The hands and the bell
+// ---------------------------------------------------------------------------------------------------------------------
+{
+  const run = (clip, t0, secs, each) => {
+    for (let i = 0; i < secs * 72; i++) {
+      v.setStates([st({ id: 'hands', clip, t: clip === 'Lunge' ? t0 : t0 + i / 72 })]);
+      v.update(1 / 72, camera);
+      if (each) each(slotOf(v, 'hands'), i);
+    }
+    return slotOf(v, 'hands');
+  };
+  const mn = Array(10).fill(999);
+  const mx = Array(10).fill(-999);
+  let step = 0;
+  const last = Array(10).fill(null);
+  const m = run('Idle', 0, 16, (k) =>
+    k.fingers.forEach((f, n) => {
+      mn[n] = Math.min(mn[n], f.x);
+      mx[n] = Math.max(mx[n], f.x);
+      if (last[n] !== null) step = Math.max(step, Math.abs(f.x - last[n]));
+      last[n] = f.x;
+    }),
+  );
+  ok(m.fingers.length === 10 && m.fingers.every((f) => f.f.thumb === !f.b), 'two hands of four fingers (two joints) and a thumb');
+  ok(mx.every((x, n) => x - mn[n] > 8 && x < 80 && mn[n] > -30), `at rest every finger moves (${mx.map((x, n) => (x - mn[n]).toFixed(0)).join(' ')} deg)`);
+  ok(step < 4, `without a jump (${step.toFixed(1)} deg in a frame at most)`);
+  // a positive curl closes a finger: its second joint comes nearer to the wrist, on both hands
+  const reach = (k, n) => {
+    k.root.updateMatrixWorld(true);
+    return k.fingers[n].b.getWorldPosition(new THREE.Vector3()).distanceTo(k.fingers[n].a.parent.getWorldPosition(new THREE.Vector3()));
+  };
+  run('Lunge', 0.3, 0.6);
+  const open = m.fingers.map((f) => f.x);
+  const ro = [reach(m, 1), reach(m, 6)];
+  run('Lunge', 0.8, 0.5);
+  const shut = m.fingers.map((f) => f.x);
+  const rs = [reach(m, 1), reach(m, 6)];
+  ok(open.every((x) => x < -7) && shut.every((x, n) => x > (n % 5 === 4 ? 25 : 50)), 'they open while the throat draws back and shut as it strikes');
+  ok(rs[0] < ro[0] - 0.01 && rs[1] < ro[1] - 0.01, `into the palm, left and right (${ro.map((x, i) => ((x - rs[i]) * 100).toFixed(1)).join(' / ')} cm nearer to the wrist)`);
+  // the bell: at rest it hangs; when he sets off it lags; it settles again
+  run('Idle', 0, 5);
+  const calm = Math.abs(m.bx);
+  let swing = 0;
+  for (let i = 0; i < 40; i++) {
+    v.setStates([st({ id: 'hands', x: i * 0.02, clip: 'Idle', t: 0 })]);
+    v.update(1 / 72, camera);
+    swing = Math.max(swing, Math.abs(m.bz));
+  }
+  for (let i = 0; i < 72 * 6; i++) {
+    v.setStates([st({ id: 'hands', x: 0.78, clip: 'Idle', t: 0 })]);
+    v.update(1 / 72, camera);
+  }
+  ok(m.bell && calm < 0.06 && swing > 0.1 && Math.abs(m.bz) < 0.06, `the bell on his hip swings when he moves (${swing.toFixed(2)} rad) and settles`);
+  // the clips never touch what is ours, so nothing drifts: the pose with the springs at zero is the rest pose
+  ok(m.fingers.every((f) => Math.abs(f.a.quaternion.length() - 1) < 1e-6) && Math.abs(m.bell.quaternion.length() - 1) < 1e-6, 'no drift in the quaternions');
+  frames(v, [], 2);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // 5. The long throat
 // ---------------------------------------------------------------------------------------------------------------------
 {
-  const setup = async (opts) => {
-    const r = await make(opts);
-    return r.v;
-  };
   const measure = (view, stretch, id = 'h', head = true) => {
     const list = [st({ id, head, stretch, clip: 'Idle', t: 0.5 })];
     frames(view, list, 8, 0.05);
     const m = slotOf(view, id);
-    return { m, len: throatLen(m), skin: posed(m, 'skin'), vein: posed(m, 'vein'), radius: m.bs.radius };
+    return { m, len: throatLen(m), skin: posed(m, 'lod0'), radius: m.bs.radius };
   };
   const a = measure(v, 1);
   const b = measure(v, 3);
@@ -426,27 +491,11 @@ const { v, renderer } = await make();
   ok(Math.abs(b.len / a.len - 3) < 0.01 && Math.abs(c.len / a.len - 5.5) < 0.01, `the throat from the collar to the ring grows exactly by stretch (${a.len.toFixed(2)} -> ${b.len.toFixed(2)} -> ${c.len.toFixed(2)} m)`);
   // the head at stretch 1: 6.75 m of throat when straight (3.75 m x 1.8): its coiled chord is shorter
   ok(a.len > 1.5 && a.len < 6.75, `at stretch 1 the coiled throat is ${a.len.toFixed(2)} m from collar to ring (6.75 m of tube)`);
-  const bba = bbox(a.vein);
-  const bbb = bbox(b.vein);
-  const dia = bba.max.distanceTo(bba.min);
-  const dib = bbb.max.distanceTo(bbb.min);
-  ok(dib > dia * 2.2, `the posed throat mesh (veins) is ${(dib / dia).toFixed(1)} x longer in its bounding box at stretch 3`);
   const bsk = bbox(b.skin);
-  ok(bsk.max.y - bsk.min.y > bbox(a.skin).max.y - bbox(a.skin).min.y + 2, 'and so is the skin mesh (it ends well above the body)');
+  ok(bsk.max.y - bsk.min.y > bbox(a.skin).max.y - bbox(a.skin).min.y + 2, 'and the mesh with it (it ends well above the body)');
   ok(b.radius > a.radius * 2 && c.radius > b.radius, `the frustum bounds follow the stretch (${a.radius.toFixed(1)} -> ${b.radius.toFixed(1)} -> ${c.radius.toFixed(1)} m)`);
-  // the thickness does not change: no shear, no thinning: the radius of the tube near its middle stays
-  const widthAt = (arr, y0, y1) => {
-    let mn = 1e9;
-    let mx = -1e9;
-    for (let i = 0; i < arr.length; i += 3) if (arr[i + 1] >= y0 && arr[i + 1] <= y1) {
-      mn = Math.min(mn, arr[i]);
-      mx = Math.max(mx, arr[i]);
-    }
-    return mx - mn;
-  };
-  void widthAt;
   // no tears: no edge of the throat mesh is stretched more than the throat itself (plus the tight bends' share)
-  const skinGeo = b.m.lod0.find((s) => s.name === 'usher_skin').geometry;
+  const skinGeo = b.m.body[0].geometry;
   const g1 = edgeGrowth(skinGeo, a.skin, a.skin, 1);
   const g3 = edgeGrowth(skinGeo, a.skin, b.skin, 3.5);
   const g55 = edgeGrowth(skinGeo, a.skin, c.skin, 6.5);
@@ -454,11 +503,7 @@ const { v, renderer } = await make();
   // (the inside of the tight hook of the throat must grow more than the stretch: the angles stay, the radius of the bend scales, the tube does not)
   ok(g3.max < 6 && g3.over / g3.total < 0.015, `stretch 3: the skin's worst edge grows ${g3.max.toFixed(1)}x (${g3.over} of ${g3.total} edges beyond 3.5x): the tube is continuous`);
   ok(g55.max < 11.5 && g55.over / g55.total < 0.02, `stretch 5.5: the worst edge grows ${g55.max.toFixed(1)}x (${g55.over} beyond 6.5x)`);
-  const gv = edgeGrowth(b.m.lod0.find((s) => s.name === 'usher_vein').geometry, a.vein, b.vein, 3.5);
-  ok(gv.max < 11 && gv.over / gv.total < 0.02, `the veins and thorns follow the tube (worst edge ${gv.max.toFixed(1)}x)`);
   // the ring stays on the tube: the membrane sits at the Maw bone, not left behind
-  const mem = posed(b.m, 'skin');
-  void mem;
   b.m.root.updateMatrixWorld(true);
   const ringMesh = new THREE.Box3();
   const gl = posed(b.m, 'glow');
@@ -466,13 +511,6 @@ const { v, renderer } = await make();
   const mw = b.m.maw.getWorldPosition(new THREE.Vector3());
   const toWorld = new THREE.Vector3((ringMesh.min.x + ringMesh.max.x) / 2, (ringMesh.min.y + ringMesh.max.y) / 2, (ringMesh.min.z + ringMesh.max.z) / 2).applyMatrix4(b.m.root.matrixWorld);
   ok(toWorld.distanceTo(mw) < 0.4 * HEAD_SCALE, `the glowing membrane is carried to the end of the stretched throat (${toWorld.distanceTo(mw).toFixed(2)} m from the Maw bone)`);
-  // the same control with the ORIGINAL weights tears (that is why they are rebuilt)
-  const ctl = await setup({ reweight: false });
-  const ca = measure(ctl, 1);
-  const cb = measure(ctl, 3);
-  const cg = edgeGrowth(cb.m.lod0.find((s) => s.name === 'usher_skin').geometry, ca.skin, cb.skin, 3.5);
-  ok(cg.max > g3.max * 3 && cg.over > g3.over * 2, `control: the file's own weights tear at stretch 3 (worst edge ${cg.max.toFixed(0)}x, ${cg.over} edges beyond 3.5x)`);
-  ctl.dispose();
   // the ordinary ushers ignore stretch; bad values clamp
   const o1 = measure(v, 1, 'o', false);
   const o3 = measure(v, 4, 'o', false);
@@ -621,7 +659,7 @@ const { v, renderer } = await make();
   const at = (z) => st({ id: 'f', x: 0, z });
   const lodShown = (view, id) => {
     const m = slotOf(view, id);
-    return { lod0: m.lod0[0].visible, glow: m.glow.visible, l1: m.body1.visible, l2: m.body2.visible, root: m.root.visible, lod: m.lod };
+    return { lod0: m.body[0].visible, glow: m.glow.visible, l1: m.body[1].visible, l2: m.body[2].visible, root: m.root.visible, lod: m.lod };
   };
   const cam = new THREE.PerspectiveCamera();
   cam.position.set(0, 1.6, -1);
@@ -629,10 +667,10 @@ const { v, renderer } = await make();
   frames(v, [at(4)], 3, 0.05, cam);
   let s = lodShown(v, 'f');
   ok(s.lod0 && s.glow && !s.l1 && !s.l2 && s.lod === 0, 'near: the full model');
-  ok(v.stats.drawCalls === 6 && v.stats.triangles === v.info.triangles[0] && v.stats.lods[0] === 1, `stats near: 6 draws, ${v.stats.triangles} triangles`);
+  ok(v.stats.drawCalls === 2 && v.stats.triangles === v.info.triangles[0] && v.stats.lods[0] === 1, `stats near: 2 draws, ${v.stats.triangles} triangles`);
   frames(v, [at(20)], 3, 0.05, cam);
   s = lodShown(v, 'f');
-  ok(!s.lod0 && s.glow && s.l1 && !s.l2, 'mid: LOD1 (the clustered body) + the glow');
+  ok(!s.lod0 && s.glow && s.l1 && !s.l2, 'mid: LOD1 + the glow');
   ok(v.stats.drawCalls === 2 && v.stats.triangles === v.info.triangles[1] && v.stats.lods[1] === 1, `stats mid: 2 draws, ${v.stats.triangles} triangles`);
   frames(v, [at(50)], 3, 0.05, cam);
   s = lodShown(v, 'f');
@@ -682,7 +720,7 @@ const { v, renderer } = await make();
   // no ink hulls any more (the cel look and its outlines are gone): six draws near, two mid, two far
   frames(v, [at(4)], 3, 0.05, cam);
   const mm = slotOf(v, 'f');
-  ok(v.stats.drawCalls === 6 && v.stats.triangles === v.info.triangles[0] && !('hullNear' in mm) && !('hulls' in v.stats), 'near: the model alone in 6 draws, no outline hull');
+  ok(v.stats.drawCalls === 2 && v.stats.triangles === v.info.triangles[0] && !('hullNear' in mm) && !('hulls' in v.stats), 'near: the model alone in 2 draws, no outline hull');
   frames(v, [at(20)], 3, 0.05, cam);
   ok(v.stats.drawCalls === 2, 'mid: the cheap body and the glow (2 draws)');
   frames(v, [], 3);
@@ -693,7 +731,7 @@ const { v, renderer } = await make();
   worst.push(st({ id: 'WH', head: true, x: 0, z: 9, stretch: 4, sphere: { x: 0, y: 3, z: 20, r: 4.4, stage: 'listen' } }));
   frames(v, worst, 10, 0.05, cam);
   ok(v.stats.shown === 6 && v.stats.drawCalls <= 150, `the worst case is ${v.stats.drawCalls} draw calls (<= 150), ${v.stats.triangles} triangles`);
-  ok(v.stats.drawCalls === 6 * 6 + 6 + 1 && v.stats.sphereShown, 'six ushers in 6 draws each, six shells, one line');
+  ok(v.stats.drawCalls === 6 * 2 + 6 + 1 && v.stats.sphereShown, 'six ushers in 2 draws each, six shells, one line');
   frames(v, [], 60, 0.05);
 }
 
@@ -734,11 +772,11 @@ const { v, renderer } = await make();
   const { v: d, renderer: r } = await make();
   frames(d, [st({ id: 'x', sphere: { x: 0, y: 1, z: 5, r: 2, stage: 'listen' } })], 3);
   let disposed = 0;
-  const geo = d.members[0].lod0[2].geometry;
+  const geo = d.members[0].body[0].geometry;
   geo.addEventListener('dispose', () => disposed++);
   d.spheres[0].geometry.addEventListener('dispose', () => disposed++);
-  d.members[0].body1.geometry.addEventListener('dispose', () => disposed++);
-  d.members[0].lod0[0].material.addEventListener('dispose', () => disposed++);
+  d.members[0].body[1].geometry.addEventListener('dispose', () => disposed++);
+  d.members[0].body[0].material.addEventListener('dispose', () => disposed++);
   d.glints.material.addEventListener('dispose', () => disposed++);
   d.dispose();
   ok(disposed === 5, 'dispose frees the shared and the cloned geometries and the materials');

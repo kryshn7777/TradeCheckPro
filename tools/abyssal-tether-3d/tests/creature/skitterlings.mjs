@@ -1,7 +1,7 @@
 // THE SKITTERLINGS, ONE SPECIES (docs/abyssal-tether-3d/plans/SKITTERLINGS.md): the hunter skitterlings (sim/skitter3d.js, the ones that
 // bite) are drawn as the same red cockroach as the swarm skitterlings (sim/roaches.js, the tiny harmless ones), bigger and meaner.
 //   - the shared model + shader (render/skitterlingModel.js): the hunter view's far LOD IS the swarm's model, one shader source for both tiers,
-//     the hunter's LOD0 in budget (150-250 triangles), six legs whose tripods alternate (L1 R2 L3 against R1 L2 R3), the antennae, the cerci;
+//     the hunter's LOD0 in budget (1200-2400 triangles, three alive at most), six legs whose tripods alternate (L1 R2 L3 against R1 L2 R3), the antennae, the cerci;
 //   - the hunter view (render/skitterlingView.js) on the REAL sim on the REAL level: one instance per hunter in play, <= 2 draw calls, the
 //     frame on the sim's head (orthonormal, up = the dorsal normal), on the wall under the head, the gait clock runs with the speed; the
 //     attack reads: the wind-up rears it up, the strike throws it off the wall; deterministic; zero allocation per frame; CPU per frame;
@@ -53,7 +53,7 @@ const hunter = MODEL.buildHunterGeometry();
 const tris = (g) => g.index.count / 3;
 {
   ok(tris(swarm) === MODEL.SWARM_TRIS && MODEL.SWARM_TRIS === 27, `swarm skitterling: ${tris(swarm)} triangles (unchanged)`);
-  ok(HUNTER_TRIS === tris(hunter) && HUNTER_TRIS >= 150 && HUNTER_TRIS <= 250, `hunter skitterling LOD0: ${HUNTER_TRIS} triangles (150-250)`);
+  ok(HUNTER_TRIS === tris(hunter) && HUNTER_TRIS >= 1200 && HUNTER_TRIS <= 2400, `hunter skitterling LOD0: ${HUNTER_TRIS} triangles (1200-2400: three live at once at most)`);
   const scene = new THREE.Scene();
   const v = new SkitterlingView(scene);
   const rv = new RoachView({ renderer: { scene: new THREE.Scene() } });

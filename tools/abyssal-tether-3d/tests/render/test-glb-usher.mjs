@@ -1,6 +1,6 @@
-// THE USHER (tools/abyssal-tether-3d/build_usher.py -> assets/models/usher.glb), Node: the shipped GLB is what the builder promises.
-//   A headless man in a suit whose throat goes on: one skinned mesh, one skeleton (body + a 14-bone throat + a ring bone), four clips,
-//   six flat materials, a triangle budget, a size that reads (a 1.95 m man with a 3.7 m throat), the throat's skin weights.
+// THE USHER (tools/abyssal-tether-3d/build_usher_sculpt.py -> assets/models/usher.glb), Node: the shipped GLB is what the builder promises.
+//   A headless man in a rotting coat whose throat goes on: three levels of detail and the light in his mouth on one skeleton (body, a 14-bone throat,
+//   the mouth, ten fingers, the bell on his hip), four clips, one textured material, a triangle budget, a size that reads, the skin weights.
 //   node test-glb-usher.mjs
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -34,18 +34,19 @@ const ok = (c, msg) => {
 const g = await readGLB(path.join(MODELS_DIR, 'usher.glb'));
 const js = g.js;
 ok(g.meshopt && (js.extensionsRequired || []).includes('EXT_meshopt_compression'), 'compressed with EXT_meshopt_compression (the game\'s vendored decoder reads it)');
-ok(g.size < 600 * 1024, `small: ${(g.size / 1024).toFixed(0)} KB`);
-ok(js.meshes.length === 1 && js.skins.length === 1, 'one mesh, one skin');
+ok(g.size < 5.2 * 1024 * 1024, `small: ${(g.size / 1048576).toFixed(2)} MB with its maps`);
+ok(js.meshes.map((m) => m.name).join() === 'Usher_LOD0,Usher_LOD1,Usher_LOD2,Usher_glow' && js.skins.length === 1, 'three levels of detail and the light, one skin');
 
 // triangles and vertices
-let tris = 0;
-for (const p of js.meshes[0].primitives) tris += js.accessors[p.indices].count / 3;
+const tri = js.meshes.map((m) => m.primitives.reduce((a, p) => a + js.accessors[p.indices].count / 3, 0));
 let verts = 0;
-for (const p of js.meshes[0].primitives) verts += js.accessors[p.attributes.POSITION].count;
-ok(tris > 15000 && tris <= 32000, `${tris} triangles (budget 32 k for a hero villain)`);
-ok(js.meshes[0].primitives.length === 6 && js.materials.length === 6, 'six materials (suit, shirt, skin, vein, shoe, glow), one draw each');
-const names = js.materials.map((m) => m.name.replace('Usher_', '')).sort().join(',');
-ok(names === 'glow,shirt,shoe,skin,suit,vein', `materials: ${names}`);
+for (const m of js.meshes) for (const p of m.primitives) verts += js.accessors[p.attributes.POSITION].count;
+ok(tri[0] > 25000 && tri[0] <= 32000 && tri[1] <= 8500 && tri[2] <= 2500 && tri[3] < 400, `${tri.join(' / ')} triangles (budget 32 k for a hero villain up close)`);
+ok(js.meshes.every((m) => m.primitives.length === 1) && js.materials.map((m) => m.name).sort().join() === 'Usher_body,Usher_glow', 'one draw each: the body, the light');
+const body = js.materials.find((m) => m.name === 'Usher_body');
+ok(body.normalTexture && body.occlusionTexture && body.pbrMetallicRoughness.baseColorTexture && body.pbrMetallicRoughness.metallicRoughnessTexture && js.images.length === 3, 'albedo, normal and occlusion / roughness / metal maps');
+ok(js.images.every((i) => i.mimeType === 'image/ktx2'), 'as KTX2');
+ok(js.meshes.every((m) => m.primitives[0].attributes._MASK !== undefined && m.primitives[0].attributes.TEXCOORD_0 !== undefined), 'every mesh carries its mask');
 const glow = js.materials.find((m) => m.name === 'Usher_glow');
 ok(glow.emissiveFactor && glow.emissiveFactor.some((c) => c > 0.5), 'the ring\'s membrane is emissive (the only light he has)');
 
@@ -54,8 +55,12 @@ const joints = js.skins[0].joints.map((i) => js.nodes[i].name);
 const need = ['Root', 'Pelvis', 'Spine1', 'Spine2', 'Spine3', 'Maw'];
 for (const s of ['L', 'R']) need.push(`Clavicle_${s}`, `UpperArm_${s}`, `Forearm_${s}`, `Hand_${s}`, `Thigh_${s}`, `Shin_${s}`, `Foot_${s}`);
 for (let i = 1; i <= 14; i++) need.push('Neck' + String(i).padStart(2, '0'));
-ok(need.every((b) => joints.includes(b)), `the skeleton has every bone of the contract (${joints.length} joints: body, 14 throat bones, the ring)`);
+for (const s of ['L', 'R']) for (let f = 0; f < 5; f++) need.push(...(f < 4 ? ['a', 'b'] : ['a']).map((j) => `Hand_${s}_f${f}${j}`));
+need.push('Bell');
+ok(need.every((b) => joints.includes(b)), `the skeleton has every bone of the contract (${joints.length} joints: body, 14 throat bones, the ring, the fingers, the bell)`);
 ok(joints.length === need.length, 'and nothing else');
+const ex = js.extras.usher;
+ok(ex.fingers.length === 10 && ex.fingers.every((f) => f.bones.every((b) => joints.includes(b)) && Math.abs(Math.hypot(...f.curl) - 1) < 1e-3) && joints.includes(ex.bell), 'extras.usher names the fingers, the axes they close about, and the bell');
 // the throat chain is parented in order
 const byName = Object.fromEntries(js.nodes.map((nd, i) => [nd.name, i]));
 const parentOf = {};
@@ -101,9 +106,9 @@ gltf.scene.traverse((o) => {
     bb.expandByPoint(v);
   }
 });
-ok(sks.length === 6 && vsum === verts, `the loader reads the same ${verts} vertices in ${sks.length} skinned meshes (one per material, one shared skeleton)`);
+ok(sks.length === 4 && vsum === verts, `the loader reads the same ${verts} vertices in ${sks.length} skinned meshes (one shared skeleton)`);
 ok(bb.max.y > 3.0 && bb.max.y < 3.8 && bb.min.y > -0.05 && bb.min.y < 0.1, `a man on the floor with a tall throat: ${bb.min.y.toFixed(2)} .. ${bb.max.y.toFixed(2)} m (y up)`);
-ok(bb.max.x - bb.min.x < 1.4 && bb.max.z - bb.min.z > 0.9 && bb.max.z - bb.min.z < 1.9, `narrow and deep: ${(bb.max.x - bb.min.x).toFixed(2)} m wide, ${(bb.max.z - bb.min.z).toFixed(2)} m front to back (the ring hangs forward, +z)`);
+ok(bb.max.x - bb.min.x < 1.5 && bb.max.z - bb.min.z > 0.9 && bb.max.z - bb.min.z < 1.9, `narrow and deep: ${(bb.max.x - bb.min.x).toFixed(2)} m wide, ${(bb.max.z - bb.min.z).toFixed(2)} m front to back (the ring hangs forward, +z)`);
 ok(bb.max.z > 0.5 && bb.min.z < -0.1, 'the ring is in FRONT of him (he faces +z in glTF): the throat coils back over him and comes forward');
 // the skin weights: normalised, 4 influences at most; the tip of the throat is owned by its last bones / the ring
 let bad = 0;

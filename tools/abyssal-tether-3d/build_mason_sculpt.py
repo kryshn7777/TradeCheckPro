@@ -36,6 +36,9 @@ CACHE = os.environ.get("MASON_CACHE") or os.path.join(tempfile.gettempdir(), "at
 ATLAS = 2048
 Q = 256
 REACH = 0.42  # m: how far a texel looks for what shades it
+RAW = ((0.025, 0.5), (0.055, 0.3), (0.1, 0.2))  # (m, weight): the rings in which it looks for meat
+GRAIN = 0.004  # m: the step the fine relief is differentiated over
+THIN = {"nimbus", "claw", "arm", "rowL", "rowR", "fangs", "pick", "shin", "strings"}  # smoothed less before they are meshed
 # part -> atlas (0 crown, 1 body), tile (x, y, w, h) from the TOP left, triangles per LOD (near, middle, far)
 PARTS = {
     "cowl": (0, (0, 0, 1024, 1024), (4600, 2800, 1600)),
@@ -89,8 +92,7 @@ def mesh(name):
     atlas, (_, _, tw, th), tris = PARTS[name]
     z = np.load(cache(name + ".npz"))
     d, lo, h = z["d"], z["lo"], float(z["h"])
-    thin = name in ("nimbus", "claw", "arm", "rowL", "rowR", "fangs", "pick", "shin", "strings")
-    d = gaussian_filter(d, 0.7 if thin else 1.15)
+    d = gaussian_filter(d, 0.7 if name in THIN else 1.15)
     big = d.size > 3e7
     step = 3 if big else 2
     d = np.pad(d, step, constant_values=0.1)
@@ -427,15 +429,15 @@ def bake(name):
     wear = np.clip(0.5 + cur * 1.7, 0, 1)
     # how near the meat is, along the surface: the torn edge of the skin is inflamed
     raw, mv = np.zeros(len(Qp)), z["m"]
-    for r, w in ((0.025, 0.5), (0.055, 0.3), (0.1, 0.2)):
+    for r, w in RAW:
         for i in range(6):
-            a = math.pi * (i / 3 + r * 20)
+            a = math.pi * (i / 3 + r * 0.5 / RAW[0][0])
             v = Qp + (T1 * math.cos(a) + T2 * math.sin(a)) * r - N * h * 1.4
             q = np.clip(np.round((v - F.lo) / h).astype(int), 0, np.array(F.d.shape) - 1)
             raw += w / 6 * (mv[q[:, 0], q[:, 1], q[:, 2]] == FLESH)
     col, rough, metal = paint(name, kind, Qp, N, ao, wear, np.clip(raw * 1.3, 0, 1))
     # the fine relief, by material
-    e = 0.004
+    e = GRAIN
     g1, g2 = np.zeros(len(Qp)), np.zeros(len(Qp))
     for k in np.unique(kind):
         m = kind == k
@@ -473,7 +475,7 @@ def bake(name):
 
     enc = np.where(col <= 0.0031308, col * 12.92, 1.055 * col ** (1 / 2.4) - 0.055)
     np.savez(cache(name + "_maps.npz"), n=image(nt * 0.5 + 0.5), a=image(enc), o=image(np.stack([ao, rough, metal], 1)))
-    print(name, "baked", len(Qp), "texels, ao %.2f" % ao.mean(), "moved %.4f" % np.linalg.norm(Qp - P, axis=1).mean(), "bad %.3f" % bad.mean(), "kinds", np.bincount(kind, minlength=8).tolist(), flush=True)
+    print(name, "baked", len(Qp), "texels, ao %.2f" % ao.mean(), "moved %.4f" % np.linalg.norm(Qp - P, axis=1).mean(), "bad %.3f" % bad.mean(), "kinds", np.bincount(kind, minlength=10).tolist(), flush=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

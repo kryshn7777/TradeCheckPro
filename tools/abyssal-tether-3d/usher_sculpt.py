@@ -94,6 +94,7 @@ def coat(h):
         f = np.broadcast_to(f, (B.n[0], y.shape[1], B.n[2])).copy()
         f[i, j, k] -= folds(X[:, 0, 0][i], y[0, :, 0][j], Z[0, 0, :][k])
         base[:, s] = f
+    base = np.maximum(base, np.broadcast_to(Y - 1.6, base.shape))  # nothing of him goes on above the collar but the throat
     # shoulders a tailor built, one a little lower than the other
     B.d = base.copy()
     B.m[:] = CLOTH
@@ -208,6 +209,30 @@ def coat(h):
 
         B.mat = mat
         B.add(ring, (-0.15, 1.55, -0.07), (0.15, 1.72, 0.23), 0.003)
+    # his left side has rotted through: the cloth hangs open over the ribs
+    hole = lambda x, y, z: length((x - 0.14) * 0.9 + (y - 1.27) * 0.16, (y - 1.265) * 0.8) - 0.062 - 0.03 * (fbm(x, y, z, 17, 91, 3) - 0.5) * 2
+    s, g = B.region((0.04, 1.14, 0.02), (0.29, 1.4, 0.2))
+    q = hole(*np.broadcast_arrays(*g))
+    skin = base[s]
+    cut = np.maximum(q, -(skin + 0.02))  # two centimetres deep: the cloth's own thickness and what shrank away behind it
+    B.d[s] = smax(B.d[s], -cut, 0.003)
+    B.m[s] = np.where((q < 0.004) & (skin < -0.013), FLESH, B.m[s])
+    B.mat = BONE
+    for i in range(5):
+        y = 1.2 + 0.034 * i
+        P = []
+        for t in np.linspace(0, 1, 9):
+            x = 0.05 + 0.15 * t
+            yy = y + 0.02 * math.sin(t * 2.4) - 0.012 * i * t * 0.3
+            c = float(WIDTH(np.float32(yy)))
+            n = max(0.0, 1 - min(1.0, abs(x) / c) ** 2.35) ** (1 / 2.35)
+            P.append((min(x, c * 0.985) - 0.013, yy, float(MID(np.float32(yy))) + float(DEPTH(np.float32(yy))) * n - 0.013))
+        B.tube(P, [0.0072, 0.0082, 0.0078], 0.004, n=16)
+    B.mat = CLOTH
+    for a, l in ((0.5, 0.05), (1.5, 0.036), (2.3, 0.06), (2.9, 0.034), (5.2, 0.045)):  # shreds left across it
+        x, y = min(0.165, 0.14 + 0.07 * math.cos(a)), 1.265 + 0.075 * math.sin(a)
+        z = at(x, y)
+        B.tube([(x, y, z), (x - 0.4 * l * math.cos(a), y - l * 0.5, z + 0.007), (x - 0.5 * l * math.cos(a), y - l * 1.2, z + 0.004)], [0.0062, 0.0046, 0.0012], 0.003, n=10)
     # what tore it open
     B.mat = FLESH
     B.ell((0, 1.6, 0.08), (0.086, 0.06, 0.08), 0.01)
@@ -232,6 +257,8 @@ def coat(h):
     B.cut(lambda x, y, z: (length(x - bx, z - bz - 0.012) - prof(y - by - 0.004) + 0.005) * 0.8, (bx - 0.05, by - 0.066, bz - 0.04), (bx + 0.05, by + 0.02, bz + 0.065), 0.002)
     B.ell((bx, by - 0.055, bz + 0.012), (0.011, 0.012, 0.011), 0.0)
     B.cone((bx, by + 0.01, bz + 0.012), (bx, by - 0.055, bz + 0.012), 0.003, 0.003)
+    # creases of a cloth that has been wet and dry a hundred times
+    B.displace(lambda x, y, z: 0.0045 * sstep(0, 1, 1 - np.abs(fbm(x * 1.2, y * 0.75, z * 1.2, 11, 83, 2) - 0.5) * 4) - 0.0016, None, None, 0.02, CLOTH)
     # wear: moth holes and threadbare patches
     B.displace(lambda x, y, z: 0.0016 * (fbm(x, y, z, 46, 81, 3) - 0.5) * 2, None, None, 0.012, (CLOTH, SHIRT))
     return B
@@ -240,6 +267,26 @@ def coat(h):
 # ---------------------------------------------------------------------------------------------------------------------
 # the left arm and hand
 # ---------------------------------------------------------------------------------------------------------------------
+KNUCKLES = ((0.335, 0.72, 0.146), (0.338, 0.712, 0.121), (0.336, 0.717, 0.097), (0.331, 0.73, 0.076))
+THUMB = ((0.33, 0.795, 0.134), (0.318, 0.752, 0.168), (0.301, 0.7, 0.188), (0.284, 0.656, 0.19))
+
+
+def finger_chains():
+    """The joints of the left hand, root to tip: four fingers [knuckle, joint, joint, joint, tip], then the thumb [root, knuckle, joint, tip]."""
+    out = []
+    for i, (k, l) in enumerate(zip(KNUCKLES, (0.066, 0.075, 0.07, 0.054))):
+        splay, ang, p = (k[2] - 0.11) * 2.6, 0.12 + 0.05 * i, np.array(k)
+        pts = [p]
+        for j, q in enumerate((1.0, 0.72, 0.55)):
+            d = np.array([-math.sin(ang), -math.cos(ang), splay * (1 - 0.25 * j)])
+            p = p + d / np.linalg.norm(d) * l * q
+            pts.append(p)
+            ang += 0.2 + 0.07 * j + 0.05 * i
+        d = np.array([-math.sin(ang - 0.1), -math.cos(ang - 0.1), splay * 0.3])
+        out.append(pts + [p + d * 0.036])
+    return out + [[np.array(p) for p in THUMB]]
+
+
 def arm(h):
     B = Vol((0.16, 0.42, -0.06), (0.44, 1.6, 0.26), h)
     s, e, w = (np.array(v) for v in (SHOULDER, ELBOW, WRIST))
@@ -251,10 +298,11 @@ def arm(h):
         el = np.exp(-(((y - 1.18) / 0.075) ** 2))
         wr = sstep(1.03, 0.93, y)
         up = sstep(1.32, 1.5, y)
-        q = fbm(x * 0.8, y * 2.3 + z * 0.8 * el, z * 0.8, 13, 101, 3)
-        r = np.clip(1 - np.abs(q - 0.5) * 6.5, 0, 1)
+        q = fbm(x * 0.8, y * 2.0 + z * 0.8 * el, z * 0.8, 10, 101, 2)
+        r = sstep(0, 1, 1 - np.abs(q - 0.5) * 4.2)
         long_ = np.clip(1 - np.abs(fbm(x * 1.6, y * 0.35, z * 1.6, 11, 102, 3) - 0.5) * 6, 0, 1)
-        return -(0.0105 * el * r + 0.0095 * wr * r + 0.007 * up * long_ + 0.0045 * r + 0.0035 * long_) + 0.004
+        t = np.clip(1 - np.abs(fbm(x * 0.9 + y * 0.5, y * 1.2, z * 0.9 - y * 0.4, 8, 103, 3) - 0.5) * 5, 0, 1)
+        return -(0.018 * el * r + 0.015 * wr * r + 0.011 * up * long_ + 0.004 * r + 0.006 * long_ + 0.0105 * t) + 0.007
 
     B.displace(crumple, None, None, 0.03, CLOTH)
     # the cuff turned back, its braid and buttons; a shirt cuff in shreds
@@ -300,23 +348,14 @@ def arm(h):
     B.tube([w + [0, 0.04, 0], w + [0.001, -0.015, 0.004]], [0.027, 0.0235], 0.0)
     palm = np.array([0.332, 0.772, 0.11])
     B.ell(tuple(palm + [-0.002, 0.012, 0]), (0.0165, 0.056, 0.036), 0.02)
-    kn = [(0.335, 0.72, 0.146), (0.338, 0.712, 0.121), (0.336, 0.717, 0.097), (0.331, 0.73, 0.076)]
-    ln = [0.066, 0.075, 0.07, 0.054]
-    for i, (k, l) in enumerate(zip(kn, ln)):
+    for k, pts in zip(KNUCKLES, finger_chains()):
         k = np.array(k)
         B.tube([w + [0.006, -0.012, (k[2] - 0.11) * 0.35 + 0.006], (w + k) / 2 + [0.012, 0, 0.004], k + [0.004, 0.006, 0]], [0.0055, 0.0052, 0.0075], 0.01)  # the bones of the back
         B.ell(tuple(k + [0.003, 0, 0]), (0.0112, 0.0118, 0.0106), 0.008)
-        splay = (k[2] - 0.11) * 2.6
-        ang, p = 0.12 + 0.05 * i, k.copy()
-        for j, (q, r) in enumerate(((1.0, 0.0084), (0.72, 0.0074), (0.55, 0.0066))):
-            d = np.array([-math.sin(ang), -math.cos(ang), splay * (1 - 0.25 * j)])
-            d /= np.linalg.norm(d)
-            n = p + d * l * q
-            B.tube([p, (p + n) / 2 + d * 0.0, n], [r * 1.12, r * 0.78, r * 1.02], 0.004)
+        for p, n, r in zip(pts[:3], pts[1:4], (0.0084, 0.0074, 0.0066)):
+            B.tube([p, (p + n) / 2, n], [r * 1.12, r * 0.78, r * 1.02], 0.004)
             B.ell(tuple(n), (r * 1.22,) * 3, 0.004)
-            p = n
-            ang += 0.2 + 0.07 * j + 0.05 * i
-        d = np.array([-math.sin(ang - 0.1), -math.cos(ang - 0.1), splay * 0.3])
+        p, d = pts[3], (pts[4] - pts[3]) / 0.036
         B.tube([p, p + d * 0.013], [0.0068, 0.0052], 0.003)
         B.mat = TOOTH  # the nail
         B.tube([p + d * 0.006 + [0.0035, 0, 0], p + d * 0.022 + [0.002, 0, 0], p + d * 0.036], [0.0046, 0.0036, 0.0008], 0.001)
@@ -346,10 +385,11 @@ def leg(h):
     def crumple(x, y, z):
         kn = np.exp(-(((y - 0.5) / 0.07) ** 2)) * sstep(0.03, -0.05, z)
         br = sstep(0.24, 0.1, y)
-        q = np.clip(1 - np.abs(fbm(x * 0.7, y * 2.4, z * 0.7, 11, 202, 3) - 0.5) * 6, 0, 1)
+        q = sstep(0, 1, 1 - np.abs(fbm(x * 0.7, y * 2.1, z * 0.7, 9, 202, 2) - 0.5) * 4)
         v = np.clip(1 - np.abs(fbm(x * 1.5, y * 0.3, z * 1.5, 9, 203, 3) - 0.5) * 6, 0, 1)
         crease = np.exp(-(((x - 0.1) / 0.008) ** 2)) * sstep(0.02, 0.05, z) * (1 - br)
-        return -(0.0125 * br * q + 0.009 * kn * q + 0.0055 * v + 0.004 * q + 0.0055 * crease) + 0.004
+        t = np.clip(1 - np.abs(fbm(x * 0.8 + y * 0.35, y * 0.9, z * 0.8, 6.5, 205, 3) - 0.5) * 5, 0, 1)
+        return -(0.02 * br * q + 0.018 * kn * q + 0.0085 * v + 0.003 * q + 0.0055 * crease + 0.0105 * t) + 0.007
 
     B.displace(crumple, None, None, 0.03, CLOTH)
     # the shoe: narrow, too long, cracked across the ball
@@ -393,18 +433,22 @@ def throat_radius(s):
 def ring_wave(x, y, z):
     """The cartilage: 0..1, a hoop every five to seven centimetres, never quite level, open at the back like a windpipe's."""
     a = np.arctan2(x, z)
-    w = y + 0.006 * np.cos(a + y * 3.1) + 0.012 * (fbm(x, y * 0.5, z, 6, 301, 2) - 0.5)
-    ph = w / 0.056 + 0.35 * np.sin(y * 2.3)
+    w = y + 0.014 * np.cos(a + y * 3.1) + 0.008 * np.cos(2 * a - y * 5.3) + 0.03 * (fbm(x * 1.6, y * 0.6, z * 1.6, 6, 301, 2) - 0.5)
+    ph = w / 0.066 + 0.9 * np.sin(y * 2.3) + 0.5 * np.sin(y * 5.9 + 1)
     c = 0.5 + 0.5 * np.cos(TAU * ph)
-    hoop = sstep(0.25, 0.75, c)
-    return hoop * sstep(2.75, 2.2, np.abs(a))
+    k = np.floor(ph + 0.5)  # which hoop: each is as broad, as whole and as high as it likes
+    r1, r2, r3 = (np.mod(np.sin(k * q) * 43758.5453, 1.0) for q in (12.9898, 78.233, 37.719))
+    hoop = sstep(0.42 - 0.3 * r1, 0.8 - 0.22 * r1, c) * (0.6 + 0.55 * r2)
+    gap = np.abs(np.mod(a - TAU * r3 + math.pi, TAU) - math.pi)  # some have snapped
+    hoop = hoop * np.where(r1 > 0.55, sstep(0.1, 0.3, gap), 1.0)
+    return hoop * sstep(2.75, 2.2, np.abs(a)) * sstep(0.72, 0.6, fbm(x, y * 0.7, z, 7.5, 307, 2))
 
 
 def skin_patch(x, y, z):
     """0..1: where a skin still covers it (more of it near the collar and at the mouth)."""
     n = fbm(x * 1.3, y * 0.55, z * 1.3, 5.5, 302, 3)
     u = np.asarray(y) / THROAT_L
-    return sstep(0.5, 0.53, n + 0.1 * sstep(0.14, 0.0, u) + 0.05 * sstep(0.85, 1.0, u) - 0.03 * sstep(0.2, 0.5, u))
+    return sstep(0.465, 0.5, n + 0.1 * sstep(0.14, 0.0, u) + 0.05 * sstep(0.85, 1.0, u) - 0.03 * sstep(0.2, 0.5, u))
 
 
 def throat(h):
@@ -414,14 +458,14 @@ def throat(h):
     def tube_fn(x, y, z):
         r = throat_radius(y)
         a = np.arctan2(x, z)
-        r = r * (1 + 0.05 * np.cos(2 * a + 1.7 * y))  # never quite round
+        r = r * (1 + 0.075 * np.cos(2 * a + 1.7 * y) + 0.05 * np.cos(3 * a - 2.9 * y) + 0.06 * np.sin(y * 4.1 + 0.7) + 0.045 * np.sin(y * 9.7))  # never quite round, never twice as thick
         d = length(x, z) - r
         near = np.abs(d) < 0.045
         i = np.nonzero(near)
         g = [np.broadcast_to(v, d.shape)[i] for v in (x, y, z)]
         p = skin_patch(*g)
         d = d.copy()
-        d[i] -= 0.0135 * ring_wave(*g) * (1 - 0.45 * p) + 0.0042 * p + 0.005 * (fbm(*g, 9, 303, 2) - 0.5)
+        d[i] -= 0.0165 * ring_wave(*g) * (1 - 0.45 * p) + 0.0046 * p + 0.005 * (fbm(*g, 9, 303, 2) - 0.5)
         return d
 
     X, Z = B.ax[0][:, None, None], B.ax[2][None, None, :]
@@ -434,7 +478,7 @@ def throat(h):
         m = np.full(near.shape, FLESH, np.uint8)
         g = (x[near], y[near], z[near])
         p, w = skin_patch(*g), ring_wave(*g)
-        m[near] = np.where(p > 0.5, SKIN, np.where(w > 0.55, BONE, FLESH))
+        m[near] = np.where(p > 0.5, SKIN, np.where(w > 0.45, BONE, FLESH))
         B.m[:, s] = m
     B.d = np.maximum(B.d, np.broadcast_to(np.maximum(-0.055 - B.ax[1], B.ax[1] - L - 0.01)[None, :, None], B.d.shape))
     rng = np.random.RandomState(1313)
@@ -453,18 +497,18 @@ def throat(h):
         return P
 
     # the muscles that move it: long straps, slowly turning
-    for i in range(5):
-        wind(-0.05, L, TAU * i / 5 + 0.3, 0.8 * (1 if i % 2 else -0.7), 0.0125 + 0.003 * (i % 3), -0.002, FLESH, 150, i, 0.7, 0.014)
+    for i in range(6):
+        wind(-0.05, L, TAU * i / 6 + 0.3, 1.1 * (1 if i % 2 else -0.7), 0.0105 + 0.0045 * (i % 3), 0.001, FLESH, 170, i, 0.7, 0.014)
     # the vessels
     for i in range(16):
         s0 = rng.uniform(0.0, L * 0.72)
         ln = rng.uniform(0.7, 1.7)
         wind(s0, min(L - 0.03, s0 + ln), rng.uniform(0, TAU), rng.uniform(0.7, 2.2) * (1 if rng.rand() < 0.5 else -1), rng.uniform(0.0034, 0.0062), 0.0035, VEIN, int(60 * ln), 10 + i)
     # thorns: they grow out of the hoops, longest behind the collar, all of them leaning on toward the mouth
-    for i in range(44):
-        u = (i / 43) ** 1.25
+    for i in range(54):
+        u = (i / 53) ** 1.25
         s = 0.1 + u * (L - 0.25) + rng.uniform(-0.02, 0.02)
-        s = (round(s / 0.056 - 0.35 * math.sin(s * 2.3) * 0) ) * 0.056
+
         a = math.pi + rng.normal(0, 0.75) if i % 3 else rng.uniform(0, TAU)
         l = (0.115 - 0.07 * u) * rng.uniform(0.6, 1.1)
         o = np.array([math.sin(a), 0, math.cos(a)])
@@ -478,11 +522,11 @@ def throat(h):
         B.chain([tuple(v) for v in P], [float(v) for v in np.interp(np.linspace(0, 1, 11), [0, 0.35, 1], [r, r * 0.66, r * 0.07])], 0.004)
     # what hangs off it: the skin's torn edges, dried strings
     B.mat = SKIN
-    for i in range(14):
+    for i in range(22):
         s, a = rng.uniform(0.15, L - 0.2), rng.uniform(0, TAU)
         o = np.array([math.sin(a), 0, math.cos(a)])
         R = float(throat_radius(s))
-        l = rng.uniform(0.025, 0.06)
+        l = rng.uniform(0.03, 0.1)
         p = o * (R + 0.004) + [0, s, 0]
         B.tube([p, p + o * l * 0.35 + [0, -l * 0.35, 0], p + o * l * 0.4 + [0, -l, 0]], [0.0052, 0.0034, 0.001], 0.003)
     B.displace(lambda x, y, z: 0.0022 * (fbm(x * 1.4, y * 0.5, z * 1.4, 40, 305, 3) - 0.5) * 2, None, None, 0.012, FLESH)
@@ -493,6 +537,7 @@ def throat(h):
 # ---------------------------------------------------------------------------------------------------------------------
 # the mouth, y = 0 at the end of the throat; the membrane that glows hangs in it at y = 0.055 (build_usher_sculpt.py)
 # ---------------------------------------------------------------------------------------------------------------------
+BELL_AT = (0.189, 0.945, 0.097)  # what the toll bell swings from
 BELL = pchip([-0.04, -0.01, 0.02, 0.05, 0.08, 0.108], [0.071, 0.073, 0.078, 0.092, 0.112, 0.131])
 
 
@@ -504,7 +549,7 @@ def mouth(h):
     # the lips: a thick puckered ring, a second softer one inside it
     B.mat = SKIN
     B.add(lambda x, y, z: length(length(x, z) - 0.132 - 0.35 * lobes(np.arctan2(x, z)), y - 0.108 - 0.004 * np.cos(3 * np.arctan2(x, z) + 1)) - 0.021 - lobes(np.arctan2(x, z)) * 0.8, (-0.17, 0.075, -0.17), (0.17, 0.142, 0.17), 0.012)
-    B.cutm(lambda x, y, z: np.maximum(length(x, z) - np.interp(y, [0.03, 0.06, 0.09, 0.125], [0.05, 0.098, 0.112, 0.121]).astype(np.float32), 0.03 - y), (-0.13, 0.03, -0.13), (0.13, 0.16, 0.13), 0.006, FLESH)
+    B.cutm(lambda x, y, z: np.maximum(length(x, z) - np.interp(y, [0.02, 0.035, 0.06, 0.09, 0.125], [0.03, 0.066, 0.08, 0.1, 0.114]).astype(np.float32), 0.02 - y), (-0.13, 0.02, -0.13), (0.13, 0.16, 0.13), 0.006, FLESH)
     # ribs of gristle carry the bell; where they reach the lip they come through it as hooks
     rng = np.random.RandomState(5)
     for i in range(13):
