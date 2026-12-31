@@ -1452,6 +1452,24 @@ export class Creature3D {
     this._setState(this.distance < T.pursueRange ? S.PURSUING : S.APPROACHING);
   }
 
+  /** LOOSE_OBJECTS.md: it has something in its hands: it stays where it holds on, and looks at you. */
+  _holdStill(dt) {
+    if (this.state !== S.OBSERVING) {
+      this.attack.phase = null;
+      this.attack.sp = '';
+      this.burstCommit = false;
+      this.creeping = false;
+      this.listening = false;
+      this.pattern.cancel();
+      this._setState(S.OBSERVING);
+      this._navT = 0;
+    }
+    this.staring = false;
+    this.stateDur = this.stateTime + 0.6;
+    this._moveToward(this.x, this.y, this.z, 0, 7, dt, 1);
+    this._surfaceStep(dt, 1);
+  }
+
   /** Hauled into the stone at (x, y, z): a wound, and it hangs there a moment. */
   slam(x, y, z) {
     this.stunT = T.rope.stun;
@@ -2013,6 +2031,10 @@ export class Creature3D {
     }
     // MASON_SIGHT.md: a live knocker decoy runs the frame (listen turn, crawl to it, inspect); `chase` = it has seen you
     if (this.sense.decoyStep(dt)) return;
+    if (this.throwing) {
+      this._holdStill(dt);
+      return;
+    }
     const chase = this.sense.sight.chasing;
 
     // A surface-bound hunter reaches you only from the masonry, so its telegraphed lunge may begin `nav.stretch` m farther out than a free-flying
@@ -4252,7 +4274,6 @@ export class Creature3D {
       speed *= am;
       rate *= Math.min(3, 1 + 0.5 * (am - 1)); // the surge is felt: it also accelerates harder
     }
-    if (this.throwing) speed *= 0.1; // its hands are full
     const dx = tx - this.x;
     const dy = ty - this.y;
     const dz = tz - this.z;

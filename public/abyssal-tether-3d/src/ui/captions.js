@@ -86,6 +86,9 @@ export const RULES = Object.freeze({
   ropeRage: R('[A HOLLOW ROAR. THE ROPE CREAKS]', 'creature', 2, 'mason-rope', 0.5, 2.4),
   ropeTorn: R('[THE ROPE PARTS]', 'creature', 2, 'mason-torn', 0.5, 2),
   ropeSlam: R('[IT HITS THE WALL]', 'creature', 2, 'mason-slam', 1, 2),
+  crack: R('[BONES CRACK]', 'creature', 1, 'mason-crack', 6, 1.6),
+  drip: R('[SOMETHING DRIPS]', 'creature', 1, 'mason-drip', 4, 1.8),
+  dripYou: R('[SOMETHING WARM DRIPS ON YOU]', 'player', 2, 'mason-drip', 1.5, 2.2),
   masonLift: R('[STONE FINGERS CLOSE ON SOMETHING]', 'creature', 2, 'mason-lift', 1, 2),
   masonThrow: R('[IT THROWS IT]', 'creature', 2, 'mason-lift', 0.4, 1.6),
   looseMason: R('[IT IS STRUCK. IT SCREAMS]', 'creature', 2, 'mason-slam', 1, 2),
@@ -340,6 +343,12 @@ export function captionForEvent(type, p, head) {
       return e.tore ? RULES.ropeTorn : null;
     case 'creature:slam':
       return RULES.ropeSlam;
+    case 'mason:crack':
+      return RULES.crack;
+    case 'mason:drip':
+      return e.above && e.near < 9 ? RULES.drip : null;
+    case 'mason:drip:you':
+      return e.above ? RULES.dripYou : null;
     case 'mason:lift':
       return RULES.masonLift;
     case 'mason:throw':
@@ -618,6 +627,9 @@ export const CAPTION_EVENTS = Object.freeze([
   'creature:rope', // TETHERS.md
   'creature:loose',
   'creature:slam',
+  'mason:crack', // MASON_BODY.md
+  'mason:drip', // MASON_BLOOD.md
+  'mason:drip:you',
   'mason:lift', // LOOSE_OBJECTS.md
   'mason:throw',
   'loose:mason',

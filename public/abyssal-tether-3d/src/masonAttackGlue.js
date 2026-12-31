@@ -16,6 +16,7 @@
  */
 import { AttackPhase } from './render/mason/attackPhase.js';
 import { SnakePose } from './render/mason/snakePose.js';
+import { MasonDread } from './render/mason/masonDread.js';
 import { registerMasonAttackSfx } from './audio/masonAttackSfx.js';
 
 export const RATTLE = Object.freeze({ slow: 0.34, fast: 0.13, minCoil: 0.35 });
@@ -27,6 +28,10 @@ export class MasonAttackGlue {
     this.game = game;
     this.phase = new AttackPhase();
     this.pose = new SnakePose();
+    this.dread = new MasonDread(); // MASON_BODY.md: the gaze, the tilting head, the sections, the legs' mood
+    this.dread.onCrack = (k) => this._crack(k);
+    this._ds = { mode: '', grab: null, reduced: false, hx: NaN, hy: NaN, hz: NaN };
+    this._cr = { k: 0, x: 0, y: 0, z: 0 };
     this.lightFlare = 0;
     this.rattles = 0;
     this.events = 0;
@@ -44,11 +49,20 @@ export class MasonAttackGlue {
         if (p && p.hit && !p.skit) this._emit('hit', 1, p.x, p.y, p.z);
       });
       bus.on('creature:land', (p) => this._emit('land', 1, p.x, p.y, p.z));
+      bus.on('creature:hurt', (p) => this.dread.hurt(1.1, p.source === 'slam' ? 0 : 3));
+      bus.on('creature:slam', () => this.dread.hurt(1.4, 0));
+      bus.on('game:warp', () => this.dread.reset());
       bus.on('creature:move', (p) => {
         if (p.move === 'hide') this._emit('gone', 0.7, p.x, p.y, p.z);
         else if (p.move === 'ambush') this._emit('ambush', 1, p.x, p.y, p.z);
       });
     }
+  }
+
+  _crack(k) {
+    const p = this._head(this._cr);
+    this._cr.k = k;
+    if (p && this.game.bus) this.game.bus.emit('mason:crack', this._cr);
   }
 
   /** The point the head (and the sounds) are at: the coiled head when the pose has one, else the sim's head. */
@@ -115,11 +129,20 @@ export class MasonAttackGlue {
     const reduced = !!(g.settings && g.settings.reducedEffects);
     this.pose.update(step, ph, reduced);
     this.lightFlare = this.pose.lightFlare;
+    const ds = this._ds;
+    ds.mode = playing && c && c.pattern ? c.pattern.mode : '';
+    ds.grab = playing && c && c.throwing ? c.throwing : null;
+    ds.reduced = reduced;
+    ds.hx = this.pose.headOk ? this.pose.headX : c ? c.x : NaN;
+    ds.hy = this.pose.headOk ? this.pose.headY : c ? c.y : NaN;
+    ds.hz = this.pose.headOk ? this.pose.headZ : c ? c.z : NaN;
+    if (step > 0) this.dread.update(step, ph, ds);
     // hand the pose to the view (the rig or the kit; a swap to the other picks it up next frame)
     const v = g.creatureView;
     if (v && !v.isStandIn) {
-      if (this._view && this._view !== v) this._view.snake = null;
+      if (this._view && this._view !== v) this._view.snake = this._view.dread = null;
       v.snake = this.pose;
+      v.dread = this.dread;
       this._view = v;
     }
     if (step <= 0) return;

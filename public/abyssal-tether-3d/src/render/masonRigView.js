@@ -67,6 +67,9 @@ function len3(x, y, z) {
   return Math.sqrt(x * x + y * y + z * z);
 }
 
+/** [jaw half, x, y, z] */
+const MOUTH = [[0, 1.1, -2.05, -1.68], [1, -1.33, -2.0, -1.8], [0, 0.45, -1.94, -0.9], [1, -0.48, -2.1, -1], [0, 0.8, -2.0, -1.35], [1, -0.68, -2.05, -1.33], [1, -1.0, -2.02, -1.6], [0, 0.62, -1.97, -1.12], [1, -1.18, -2.02, -1.7], [0, 0.95, -2.02, -1.5], [1, -0.85, -2.05, -1.46]];
+
 export class MasonRigView {
   /**
    * @param {THREE.Object3D} scene
@@ -137,6 +140,8 @@ export class MasonRigView {
     this._farAcc = 0;
     this._farTick = 0;
     this._focus = { yaw: 0, pitch: 0, vyaw: 0, vpitch: 0, gain: 0 };
+    this._gaze = new THREE.Vector3();
+    this.dread = null; // mason/masonDread.js, from masonAttackGlue.js
     this._forced = null;
     this._dbg = null;
     this._cine = false;
@@ -467,6 +472,9 @@ export class MasonRigView {
       const wind = sn.phase === 'windup' ? clamp(sn.atkT / Math.max(sn.atkWindup, 0.05), 0, 1) : sn.phase === 'strike' ? -0.5 : 0;
       this.motion.update(dt, F, sp, size, gs.freeze ? 0 : this._speed, this.legs.cycle, this.legs.loadL, this.legs.loadR, wind, B.jitter || 0);
     }
+    // MASON_BODY.md (mason/masonDread.js, set by masonAttackGlue.js): every section turns to you, swells, clenches, whips
+    const dr = !o.variant && this.dread ? this.dread : null;
+    if (dr && !(this._forced && this._forced.hold)) dr.apply(dt, F, SEG, size);
     // MASON SNAKE ATTACK (mason/snakePose.js, set by masonAttackGlue.js): the cobra rear / sway / strike stretch / dash over the frames
     const sn = !o.variant && this.snake && this.snake.active ? this.snake : null;
     if (sn) sn.apply(F, null, SEG, size);
@@ -496,6 +504,7 @@ export class MasonRigView {
     S[0] = hs;
     blockScales(B, sp, bs, size < 1 ? 0.08 : 0.4, S);
     if (sn) sn.scaleBlocks(S);
+    if (dr) dr.scale(S);
     if (o.twitch > 0) this._twitch(F, S, o.twitch, B);
 
     // ---- crown aim (spring) ----
@@ -718,22 +727,24 @@ export class MasonRigView {
   // ---- crown aim ------------------------------------------------------------------------------------------------
   _aim(dt, B, F) {
     const fc = this._focus;
-    const foc = B.focus;
+    let foc = B.focus;
+    const D = !this.opts.variant && this.dread && this.dread.on ? this.dread : null; // MASON_BODY.md: its gaze, in darts, whatever the body does
     let ty = 0;
     let tp = 0;
     let gt = 0; // the wanted focus gain
     const attacking = this.graph.snapshot.phase !== null || !!(this.snake && this.snake.active && this.snake.coil > 0.05); // the coil aims the head itself
-    if (foc && !attacking) {
+    if (D) foc = this._gaze.set(D.lookX, D.lookY, D.lookZ);
+    if (foc && (D || !attacking)) {
       const dx = foc.x - F[0];
       const dy = foc.y - F[1];
       const dz = foc.z - F[2];
       const lr = dx * F[9] + dy * F[10] + dz * F[11];
       const lu = dx * F[6] + dy * F[7] + dz * F[8];
       const lf = dx * F[3] + dy * F[4] + dz * F[5];
-      gt = clamp((foc.amount || 0) * 1.5 + (this.graph.snapshot.listening ? 0.5 : 0), 0, 1);
+      gt = D ? D.track : clamp((foc.amount || 0) * 1.5 + (this.graph.snapshot.listening ? 0.5 : 0), 0, 1);
       if (gt > 0.001 && len3(dx, dy, dz) > 1) {
-        const lim = 70 * (Math.PI / 180);
-        const limP = 45 * (Math.PI / 180);
+        const lim = (D ? 82 : 70) * (Math.PI / 180);
+        const limP = (D ? 68 : 45) * (Math.PI / 180);
         const a = -Math.atan2(lr, lf);
         const aa = Math.abs(a);
         // a target behind the crown must not flip the head from one side to the other (atan2 wraps there): past 100 degrees the aim
@@ -752,16 +763,17 @@ export class MasonRigView {
     ty *= fc.gain;
     tp *= fc.gain;
     // spring: ~0.3 s lag, ~2 % overshoot (damping 0.8), and a cap on how fast the head may swing (290 / 230 deg/s)
-    const w0 = 8.5;
+    const w0 = D ? 8.5 + 9.5 * D.track : 8.5; // (it darts)
+    const vm = D ? 11 : 5.05;
     const z = 0.8;
     const n = dt > 0 ? Math.max(1, Math.ceil(dt / 0.016)) : 0;
     const h = n ? dt / n : 0;
     for (let i = 0; i < n; i++) {
       fc.vyaw += (w0 * w0 * (ty - fc.yaw) - 2 * z * w0 * fc.vyaw) * h;
-      fc.vyaw = clamp(fc.vyaw, -5.05, 5.05);
+      fc.vyaw = clamp(fc.vyaw, -vm, vm);
       fc.yaw += fc.vyaw * h;
       fc.vpitch += (w0 * w0 * (tp - fc.pitch) - 2 * z * w0 * fc.vpitch) * h;
-      fc.vpitch = clamp(fc.vpitch, -4, 4);
+      fc.vpitch = clamp(fc.vpitch, -vm * 0.8, vm * 0.8);
       fc.pitch += fc.vpitch * h;
     }
   }
@@ -805,6 +817,18 @@ export class MasonRigView {
         _m3c[8] = cy * cp;
         mul3(_m3d, R, _m3c);
         M = _m3d;
+        const tilt = this.dread && !this.opts.variant ? this.dread.tilt : 0;
+        if (tilt) {
+          // the head tips over (about the line it looks along)
+          const c = Math.cos(tilt);
+          const s = Math.sin(tilt);
+          for (let k = 0; k < 9; k += 3) {
+            const X = M[k];
+            const Y = M[k + 1];
+            M[k] = X * c + Y * s;
+            M[k + 1] = Y * c - X * s;
+          }
+        }
       }
       mul3(_m3e, M, _m3b);
       const Rm = _m3e;
@@ -897,6 +921,28 @@ export class MasonRigView {
     }
   }
 
+  /**
+   * MASON_BLOOD.md: the lip of the lower jaw, the places the blood runs from, in the world (after update()); `dir`: the way the mouth points.
+   * Places in the frames of the jaw's two halves (measured on the model: their lowest teeth). False: not shown, or a rig without that jaw.
+   */
+  mouthPoints(out, dir) {
+    const J = this.v3 && this.root.visible && !this._glowOnly && this.app ? this.app.jaw : null;
+    if (!J || J.length < 2) return false;
+    for (let i = 0; i < MOUTH.length; i++) {
+      const m = MOUTH[i];
+      _v1.set(m[1], m[2], m[3]).applyMatrix4(J[m[0]].matrixWorld);
+      out[i * 3] = _v1.x;
+      out[i * 3 + 1] = _v1.y;
+      out[i * 3 + 2] = _v1.z;
+    }
+    const e = this.bones.crown.matrixWorld.elements;
+    const l = Math.hypot(e[8], e[9], e[10]) || 1;
+    dir[0] = -e[8] / l;
+    dir[1] = -e[9] / l;
+    dir[2] = -e[10] / l;
+    return true;
+  }
+
   _poseCrown() {
     const list = this.crown;
     for (let i = 0; i < list.length; i++) {
@@ -926,7 +972,7 @@ export class MasonRigView {
     }
     this.legs.hug = this._hug;
     const freeze = g.freeze || !!(this._forced && this._forced.hold);
-    this.legs.update(dt, F, S, limbs, level, freeze, lodFar, this._speed);
+    this.legs.update(dt, F, S, limbs, level, freeze, lodFar, this._speed, this.dread && !this.opts.variant ? this.dread.mood : null);
     this._legSmoke(dt, limbs);
   }
 

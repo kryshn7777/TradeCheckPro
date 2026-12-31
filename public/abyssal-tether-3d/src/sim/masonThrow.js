@@ -15,9 +15,9 @@ import { CONFIG } from './config3d.js';
 export const THROW = Object.freeze({
   first: 7, // s of hunting before the first
   gap: Object.freeze({ easy: 24, normal: 16, hard: 12, nightmare: 10, abyss: 8 }), // s between two; at the bottom of the descent 0.6 of it
-  near: 7, // m: closer than this it has its own means
+  near: 6.5, // m: closer than this it has its own means
   far: 26,
-  reach: 4.6, // m from its front blocks (deep: + 2)
+  reach: 5.8, // m from its front blocks (deep: + 2)
   minKg: 12,
   maxKg: 100, // deep: twice that
   lift: 0.75,
@@ -154,8 +154,8 @@ export class MasonThrow {
     if (!this._side) this._side = 1;
     if (lifting && this.t <= dt * 1.5) this._side = (b.x - c.x) * -uz + (b.z - c.z) * ux > 0 ? 1 : -1;
     const back = lifting ? 0.9 : 0.9 - 1.1 * Math.min(1, this.t / THROW.aim);
-    const s = this._side * 1.25;
-    const h = 1.15;
+    const s = this._side * 2.7; // (its head is wide)
+    const h = 0.75;
     loose.grip(b.id, c.x + ux * back - uz * s, c.y + h, c.z + uz * back + ux * s);
     const H = this.hold;
     H.id = b.id;

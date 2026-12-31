@@ -61,6 +61,7 @@ import { GhostView } from './render/ghostView.js';
 import { PuzzleFocusGlue } from './puzzleFocusGlue.js'; // PUZZLE FOCUS: a glance + a line at every puzzle (plans/PUZZLE_FOCUS.md)
 import { ItemCardGlue } from './itemCardGlue.js'; // ITEM CARDS: the name card over the collectible you look at (plans/ITEM_CARDS.md)
 import { ChaseGlue } from './chaseGlue.js'; // THE CHASE ARC: a Mason chase's heartbeat and release (plans/CHASE_ARC.md)
+import { OozeGlue } from './oozeGlue.js'; // MASON_BLOOD.md: what runs from the Mason's mouth
 import { MasonAttackGlue } from './masonAttackGlue.js'; // MASON SNAKE ATTACK: the cobra pose, the light flare, the sounds (plans/MASON_SNAKE_ATTACK.md)
 import { LanternHoodGlue } from './lanternHoodGlue.js'; // THE HOOD: cover the lantern, the Mason stops seeing you (plans/LANTERN_HOOD.md)
 import { HitFeedbackGlue } from './hitFeedbackGlue.js'; // HIT FEEDBACK: the red punch, the ring, the fall and the slow get-up (plans/HIT_FEEDBACK.md)
@@ -1180,6 +1181,7 @@ export class Game3D {
     this.bag = null; // the player's bag (sim/inventory3d.js): counts, selected, applying {kind,t,dur}, adrenaline, lanternCharge
     this.pickups = null; // supplies lying in the level (sim/pickups3d.js)
     this.jet = null; // the jetpack + its fuel cans (sim/jetpack3d.js)
+    this.ooze = null; // oozeGlue.js
     this.ties = null; // tetherGlue.js
     this.loose = null; // looseGlue.js
     this.knocker = null; // THE KNOCKER (sim/knocker3d.js): the thrown decoy; its slots are read by the creature tests (live decoys)
@@ -5409,6 +5411,12 @@ export class Game3D {
       this._fault('masonAttack', err);
       this.masonAttack = null;
     }
+    try {
+      this.ooze = new OozeGlue(this); // MASON_BLOOD.md
+    } catch (err) {
+      this._fault('ooze', err);
+      this.ooze = null;
+    }
   }
 
   /** THE HOOD (lanternHoodGlue.js, plans/LANTERN_HOOD.md): `game.hood` { on, k }; a failure leaves the lantern uncovered for good. */
@@ -5841,6 +5849,14 @@ export class Game3D {
       } catch (err) {
         this._fault('creatureView', err);
         if (cv.isRig) this._fallbackToKit(cv);
+      }
+    }
+    if (this.ooze) {
+      try {
+        this.ooze.update(dt); // MASON_BLOOD.md: after the jaw it runs from
+      } catch (err) {
+        this._fault('ooze', err);
+        this.ooze = null;
       }
     }
     if ((this.skitters || this.skitterView) && this.renderer && !skitterOff() && this._skitterViewOk !== false) {
