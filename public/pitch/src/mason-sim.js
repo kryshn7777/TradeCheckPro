@@ -196,6 +196,18 @@ export class CaveMason extends Creature3D {
   onRespawn(player) {
     super.onRespawn(player);
     if (this.inPlay && player) this._put(player, 38);
+    this.leave(12);
+  }
+
+  /** it has struck you: it drags itself off into the dark and leaves you alone for a while (less, the deeper you are) */
+  bit() {
+    this.caughtPlayer = false;
+    this.leave(this.mode === 'frenzy' ? 14 : 22);
+  }
+
+  leave(s) {
+    this._frightN = 0; // (each time as long as the first)
+    this.frighten(s, 'bite');
   }
 
   // ---- touch and sight
@@ -328,27 +340,79 @@ export class CaveMason extends Creature3D {
 
   // ---- passing by
 
-  /** it crawls along the rock from one place to another and is gone: { from, to: [x,y,z], speed } */
-  pass(from, to, speed = 5) {
+  /**
+   * It crosses the rock in front of you and does not care: from one place out of your sight to another, with as much of the way as possible
+   * where you look. `gaze` is a unit vector. False if there is no such way here (ask again a little later).
+   */
+  passNear(player, gaze, speed = 5) {
+    if (this.inPlay || this.parade) return false;
     const nav = this._nav;
-    const a = nav.nearest(...from, 9);
-    const b = nav.nearest(...to, 9);
-    if (a < 0 || b < 0 || this.inPlay) return false;
-    const path = new Int32Array(768);
-    const n = nav.findPath(a, b, path);
-    if (!(n > 1)) return false;
-    this.parade = { path: Array.from(path.subarray(0, n)), i: 1, speed, t: 0 };
-    this.x = nav.px[a];
-    this.y = nav.py[a];
-    this.z = nav.pz[a];
-    this.nx = nav.nx[a];
-    this.ny = nav.ny[a];
-    this.nz = nav.nz[a];
-    const j = path[1];
-    const l = Math.hypot(nav.px[j] - this.x, nav.py[j] - this.y, nav.pz[j] - this.z) || 1;
-    this.hx = (nav.px[j] - this.x) / l;
-    this.hy = (nav.py[j] - this.y) / l;
-    this.hz = (nav.pz[j] - this.z) / l;
+    const seen = new Int8Array(nav.count); // 1 in sight, 2 in view, -1 hidden, 0 too far
+    const hidden = [];
+    for (let j = 0; j < nav.count; j++) {
+      const x = nav.px[j] - player.x;
+      const y = nav.py[j] - player.y;
+      const z = nav.pz[j] - player.z;
+      const l = Math.hypot(x, y, z);
+      if (l > 30) continue;
+      const out = l < 26 && !blocked(this.cave, player.x, player.y, player.z, nav.px[j], nav.py[j], nav.pz[j], 0.1);
+      const k = (x * gaze.x + y * gaze.y + z * gaze.z) / (l || 1);
+      seen[j] = l < 5.5 ? -2 : out ? (k > 0.62 ? 2 : 1) : -1;
+      if (seen[j] === -1 && l > 9) hidden.push(j);
+    }
+    if (hidden.length < 2) return false;
+    const buf = new Int32Array(768);
+    let best = null;
+    let most = 7;
+    for (let q = 0; q < 90; q++) {
+      const a = hidden[Math.floor(this._rand() * hidden.length)];
+      const b = hidden[Math.floor(this._rand() * hidden.length)];
+      if (a === b || Math.hypot(nav.px[a] - nav.px[b], nav.py[a] - nav.py[b], nav.pz[a] - nav.pz[b]) < 10) continue;
+      const n = nav.findPath(a, b, buf);
+      if (n < 5 || n > 30) continue;
+      let c = 0;
+      for (let i = 0; i < n; i++) c += seen[buf[i]] === 2 ? 2 : seen[buf[i]] === 1 ? 0.6 : seen[buf[i]] === -2 ? -6 : -0.35;
+      if (c > most) {
+        most = c;
+        best = Array.from(buf.subarray(0, n));
+      }
+    }
+    if (!best) return false;
+    // the way as a smooth line over the rock
+    const P = [];
+    const at = (i) => best[clamp(i, 0, best.length - 1)];
+    const cr = (a, i, t) => {
+      const [p0, p1, p2, p3] = [a[at(i - 1)], a[at(i)], a[at(i + 1)], a[at(i + 2)]];
+      return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+    };
+    for (let i = 0; i < best.length - 1; i++) for (let t = 0; t < 1; t += 0.125) P.push([cr(nav.px, i, t), cr(nav.py, i, t), cr(nav.pz, i, t)]);
+    // it rides at its own height over the rock, whatever lies between two places
+    for (const q of P)
+      for (let k = 0; k < 3; k++) {
+        const d = this.cave.normal(q[0], q[1], q[2], N);
+        const m = clamp(HUG - d, -0.5, 0.8);
+        q[0] += N.x * m;
+        q[1] += N.y * m;
+        q[2] += N.z * m;
+      }
+    for (let r = 0; r < 4; r++) for (let i = 1; i < P.length - 1; i++) for (let k = 0; k < 3; k++) P[i][k] = (P[i - 1][k] + 2 * P[i][k] + P[i + 1][k]) / 4;
+    // (the smoothing may have cut a corner)
+    for (const q of P)
+      for (let k = 0; k < 4; k++) {
+        const d = this.cave.normal(q[0], q[1], q[2], N);
+        if (d >= this._minClear) break;
+        for (const [e, n] of [[0, N.x], [1, N.y], [2, N.z]]) q[e] += n * (this._minClear - d);
+      }
+    this.parade = { line: P, i: 0, speed, t: 0, seen: 0 };
+    [this.x, this.y, this.z] = P[0];
+    this.cave.normal(this.x, this.y, this.z, N);
+    this.nx = N.x;
+    this.ny = N.y;
+    this.nz = N.z;
+    const l = Math.hypot(P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]) || 1;
+    this.hx = (P[2][0] - P[0][0]) / l;
+    this.hy = (P[2][1] - P[0][1]) / l;
+    this.hz = (P[2][2] - P[0][2]) / l;
     this.vx = this.hx * speed;
     this.vy = this.hy * speed;
     this.vz = this.hz * speed;
@@ -358,12 +422,69 @@ export class CaveMason extends Creature3D {
     return true;
   }
 
+  /**
+   * Where the rock opens wide, its way leads a few metres through the air while its grip pulls it back: it would hang there for ever.
+   * When it gets nowhere for a second it makes up its mind and crosses along the way it had planned.
+   */
+  caveCross(dt, player, x, y, z) {
+    const s = this.state;
+    if (!this.inPlay || this.distance < 3.5 || !(s === 'PURSUING' || s === 'APPROACHING' || s === 'BURST' || s === 'RECOVERING')) {
+      this.caveStill = 0;
+      this.caveWay = null;
+      return;
+    }
+    const nav = this._nav;
+    if (!this.caveWay) {
+      if (this.caveStill === undefined || Math.hypot(x - this.caveX, y - this.caveY, z - this.caveZ) > 0.9) this.caveStill = 0;
+      if (this.caveStill === 0) [this.caveX, this.caveY, this.caveZ] = [x, y, z];
+      this.caveStill += dt;
+      if (this.caveStill < 1.1 || (s === 'RECOVERING' && this.caveStill < 4)) return;
+      const a = nav.nearest(x, y, z, 9);
+      const b = nav.nearest(player.x, player.y, player.z, 14);
+      const buf = (this.caveBuf ||= new Int32Array(768));
+      const n = a >= 0 && b >= 0 ? nav.findPath(a, b, buf) : 0;
+      this.caveStill = 0;
+      if (n < 2) return;
+      this.caveWay = { n, i: 1, t: 0 };
+    }
+    const W = this.caveWay;
+    W.t += dt;
+    let go = 6.2 * Math.min(1, W.t * 3) * dt;
+    while (go > 0 && W.i < W.n) {
+      const j = this.caveBuf[W.i];
+      const dx = nav.px[j] - x;
+      const dy = nav.py[j] - y;
+      const dz = nav.pz[j] - z;
+      const l = Math.hypot(dx, dy, dz);
+      if (l < go + 0.3) {
+        W.i++;
+        continue;
+      }
+      x += (dx / l) * go;
+      y += (dy / l) * go;
+      z += (dz / l) * go;
+      this.vx = (dx / l) * 6.2;
+      this.vy = (dy / l) * 6.2;
+      this.vz = (dz / l) * 6.2;
+      go = 0;
+    }
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this._keepClear();
+    if (W.t > 2.2 || W.i >= W.n) this.caveWay = null;
+  }
+
   update(dt, player, time) {
-    if (!this.parade) return super.update(dt, player, time);
+    if (!this.parade) {
+      const { x, y, z } = this;
+      super.update(dt, player, time);
+      if (dt > 0) this.caveCross(Math.min(dt, 0.1), player, x, y, z);
+      return;
+    }
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.1);
     const Q = this.parade;
-    const nav = this._nav;
     this._bodyDt = dt;
     this._t += dt;
     this.time = time;
@@ -372,35 +493,35 @@ export class CaveMason extends Creature3D {
     this._py = player.y;
     this._pz = player.z;
     this._pvx = this._pvy = this._pvz = 0;
-    let j = Q.path[Q.i];
-    let dx = nav.px[j] - this.x;
-    let dy = nav.py[j] - this.y;
-    let dz = nav.pz[j] - this.z;
-    let l = Math.hypot(dx, dy, dz);
-    while (l < 1.6 && Q.i < Q.path.length - 1) {
-      j = Q.path[++Q.i];
-      dx = nav.px[j] - this.x;
-      dy = nav.py[j] - this.y;
-      dz = nav.pz[j] - this.z;
-      l = Math.hypot(dx, dy, dz);
-    }
-    if (l < 1.6) Q.gone = (Q.gone || 0) + dt;
-    const v = Q.gone ? 0 : Q.speed * (0.85 + 0.25 * Math.sin(Q.t * 1.7));
-    const k = 1 - Math.exp(-dt * 4);
-    this.vx += ((dx / (l || 1)) * v - this.vx) * k;
-    this.vy += ((dy / (l || 1)) * v - this.vy) * k;
-    this.vz += ((dz / (l || 1)) * v - this.vz) * k;
+    // in spurts, like an insect
+    const v = Q.speed * (0.8 + 0.45 * Math.sin(Q.t * 1.7) * Math.sin(Q.t * 0.6 + 1));
+    let go = v * dt;
     this._ox = this.x;
     this._oy = this.y;
     this._oz = this.z;
-    this.x += this.vx * dt;
-    this.y += this.vy * dt;
-    this.z += this.vz * dt;
-    const d = this.cave.normal(this.x, this.y, this.z, N);
-    const pull = clamp(HUG - d, -1, 1) * (1 - Math.exp(-dt * 5));
-    this.x += N.x * pull;
-    this.y += N.y * pull;
-    this.z += N.z * pull;
+    while (go > 0 && Q.i < Q.line.length) {
+      const q = Q.line[Q.i];
+      const dx = q[0] - this.x;
+      const dy = q[1] - this.y;
+      const dz = q[2] - this.z;
+      const l = Math.hypot(dx, dy, dz);
+      if (l <= go) {
+        Q.i++;
+        [this.x, this.y, this.z] = q;
+        go -= l;
+        continue;
+      }
+      this.x += (dx / l) * go;
+      this.y += (dy / l) * go;
+      this.z += (dz / l) * go;
+      go = 0;
+    }
+    if (Q.i >= Q.line.length) Q.gone = (Q.gone || 0) + dt;
+    const k = 1 - Math.exp(-dt * 6);
+    this.vx += ((this.x - this._ox) / dt - this.vx) * k;
+    this.vy += ((this.y - this._oy) / dt - this.vy) * k;
+    this.vz += ((this.z - this._oz) / dt - this.vz) * k;
+    this.cave.normal(this.x, this.y, this.z, N);
     this.nx += (N.x - this.nx) * k;
     this.ny += (N.y - this.ny) * k;
     this.nz += (N.z - this.nz) * k;

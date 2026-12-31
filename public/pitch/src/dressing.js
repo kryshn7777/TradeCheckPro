@@ -11,7 +11,7 @@ float f2(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++){ s += a * n2
 /** the lamp's beam and its echo, for small things in the air */
 const LIT = /* glsl */ `
 uniform vec3 uLampPos, uLampDir, uLampCol, uBounceP, uBounceC;
-vec3 lit(vec3 p){ vec3 d = uLampPos - p; float q = dot(d, d); d /= sqrt(q); vec3 b = uBounceP - p; return uLampCol * smoothstep(.76, .95, dot(-d, uLampDir)) / (q + .4) + uBounceC / (dot(b, b) + 2.2); }`;
+vec3 lit(vec3 p){ vec3 d = uLampPos - p; float q = dot(d, d); d /= sqrt(q); vec3 b = uBounceP - p; return uLampCol * smoothstep(.76, .95, dot(-d, uLampDir)) / (q + 3.2) + uBounceC / (dot(b, b) + 2.2); }`;
 const lampU = () => ({ uLampPos: shared.uLampPos, uLampDir: shared.uLampDir, uLampCol: shared.uLampCol, uBounceP: shared.uBounceP, uBounceC: shared.uBounceC, uTime: shared.uTime });
 
 /** grey morning sky through branches, seen from the bottom of a hole */
@@ -201,20 +201,19 @@ export class Things {
   }
 
   get(name) {
-    if (!this.files.has(name)) this.files.set(name, this.l.loadAsync(name === 'bones' ? `${this.old}assets/models/bones.glb` : `${this.base}${name}/${name}.gltf`).then((g) => g.scene).catch((e) => (console.warn('[pitch]', name, e.message), null)));
+    if (!this.files.has(name)) this.files.set(name, this.l.loadAsync(`${this.base}${name}/${name}.gltf`).then((g) => g.scene).catch((e) => (console.warn('[pitch]', name, e.message), null)));
     return this.files.get(name);
   }
 
-  static name = { lantern: 'Lantern_01', fern: 'fern_02', crate: 'old_military_crate', jerrycan: 'metal_jerrycan', radio: 'vintage_radio_transceiver', boots: 'rubber_boots', bones: 'bones' };
+  static name = { lantern: 'Lantern_01', fern: 'fern_02', crate: 'old_military_crate', jerrycan: 'metal_jerrycan', radio: 'vintage_radio_transceiver', boots: 'rubber_boots' };
 
   /** put a room's things in (many of one kind: drawn as one) */
   async place(list, group, embers) {
     const by = new Map();
     for (const t of list) by.set(t[0], [...(by.get(t[0]) || []), t]);
     for (const [k, at] of by) {
-      const src = await this.get(Things.name[k]);
+      const src = Things.name[k] && (await this.get(Things.name[k]));
       if (!src || !group.parent) continue;
-      if (k === 'bones') continue;
       src.updateMatrixWorld(true);
       const parts = [];
       src.traverse((o) => o.isMesh && parts.push(o));

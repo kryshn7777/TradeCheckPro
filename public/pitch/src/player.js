@@ -22,6 +22,7 @@ export class Player {
     this.hurt = 0;
     this.wind = P.breath; // how long the hands still hold
     this.ground = false;
+    this.late = 0; // s of grace left after the feet lost the rock
     this.gn = { x: 0, y: 1, z: 0 };
     this.rope = null; // { pts: [hook, bend, ...] each {x,y,z}, len }
     this.hook = null; // on its way: { x,y,z, dx,dy,dz, t, max }
@@ -112,7 +113,8 @@ export class Player {
         const oy = P.r + ((this.h - 2 * P.r) * k) / (n - 1);
         const d = c.normal(this.x, this.y + oy, this.z, N);
         if (d >= P.r) {
-          if (k === 0 && d < P.r + 0.06 && N.y > 0.6 && this.vy <= 0.5) this.ground = true;
+          if (k === 0 && d < P.r + 0.06) this.touch = true;
+          if (k === 0 && d < P.r + 0.06 && N.y > 0.6 && this.vy <= 0.5 && this.vy > -2) this.ground = true;
           continue;
         }
         any = this.touch = true;
@@ -133,9 +135,12 @@ export class Player {
         const vn = this.vx * N.x + this.vy * N.y + this.vz * N.z;
         if (vn < 0) {
           hit = Math.max(hit, -vn);
-          this.vx -= N.x * vn;
-          this.vy -= N.y * vn;
-          this.vz -= N.z * vn;
+          if (floor) this.vy = Math.max(this.vy, 0); // feet hold on a slope: they do not slide
+          else {
+            this.vx -= N.x * vn;
+            this.vy -= N.y * vn;
+            this.vz -= N.z * vn;
+          }
         }
       }
       if (!any) break;
@@ -334,6 +339,7 @@ export class Player {
         if (i.jump && first && !dead) {
           this.vy = P.jump;
           this.ground = false;
+          this.late = 0;
           this.emit('jump');
         }
       } else {
@@ -410,7 +416,7 @@ export class Player {
     this.rest = this.touch && Math.abs(this.y - y0) < dt * 0.5 && this.vy < 0.5 ? (this.rest || 0) + dt : 0;
     if (this.rest > 0.07) this.ground = true;
     // downhill the feet stay down
-    if (wasGround && !this.ground && this.vy <= 0.2 && !this.hold && !(this.rope && this.taut)) {
+    if (wasGround && !this.ground && this.vy <= 0.2 && this.vy > -3 && !this.hold && !(this.rope && this.taut)) {
       const d = c.ray(this.x, this.y + P.r + 0.05, this.z, 0, -1, 0, 0.45, P.r - 0.02);
       if (d < 0.42) {
         this.y -= Math.max(0, d - 0.05);
@@ -418,6 +424,25 @@ export class Player {
         this.vy = Math.min(this.vy, 0);
       }
     }
+    // a moment's grace at an edge, so that a late jump still counts
+    if (this.ground) this.late = 0.11;
+    else if ((this.late -= dt) > 0 && this.vy <= 0.5 && this.vy > -2 && !this.hold && !(this.rope && this.taut)) this.ground = true;
     if (this.ground && this.vy < 0) this.vy = Math.max(this.vy, -0.5);
   }
+}
+
+/** where one wakes in each room: the first place of its way where a body can stand and be well */
+export function wakes(cave) {
+  const p = new Player(cave);
+  const none = { fx: 0, fz: 0 };
+  return cave.rooms.map((r, k) => {
+    for (const g of r.guide) {
+      if (!(cave.ray(g[0], g[1] + 0.3, g[2], 0, -1, 0, 8, 0.2) < 8)) continue;
+      p.health = 100;
+      p.place(g[0], g[1], g[2]);
+      for (let i = 0; i < 90; i++) p.update(1 / 60, none);
+      if (cave.roomAt(p.x, p.y + 1, p.z) === k && p.ground && p.health === 100 && p.swim < 0.5 && Math.abs(p.y - g[1]) < 4 && cave.dist(p.x, p.y + 0.9, p.z) > 0.25) return [p.x, p.y + 0.05, p.z];
+    }
+    return r.guide[1];
+  });
 }

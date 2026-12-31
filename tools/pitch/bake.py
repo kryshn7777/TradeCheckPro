@@ -282,7 +282,6 @@ def build(i, only_field=False):
     say('  rocks', len(placed))
     base = g
     g2 = g.copy()
-    shut = g.copy()  # the same, but only with what has a back: nothing of the skin is left out behind an open scan
     for q, f, _, _ in parts:
         m = normals(q, f)
         e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [0, 2]]]), 1)
@@ -305,9 +304,6 @@ def build(i, only_field=False):
         d = (d * np.where(sg == 0, 1, sg)).reshape(I.shape[:3])
         s = g2[a[0]:b[0], a[1]:b[1], a[2]:b[2]]
         np.minimum(s, d, out=s)
-        if not openp:
-            s = shut[a[0]:b[0], a[1]:b[1], a[2]:b[2]]
-            np.minimum(s, d, out=s)
 
     # ---- dripstone
     solid = []
@@ -389,15 +385,12 @@ def build(i, only_field=False):
     if only_field:
         return
 
-    # ---- the skin: finer where it bends, and nothing where a rock stands before it
+    # ---- the skin: finer where it bends. All of it is kept, behind the boulders too: a cut there is a hole into nothing sooner or later
     s = pyfqmr.Simplify()
     s.setMesh(P0, T0.astype(np.int32))
     s.simplify_mesh(target_count=int(len(T0) * .5), aggressiveness=3, preserve_border=True, verbose=False)
     q, f, _ = s.getMesh()
     q, f = np.asarray(q, np.float64), np.asarray(f, np.int64)
-    hid = F.sample(shut, lo, H, q)
-    keep = ~((hid[f] < -.3).all(1))
-    q, f = compact(q, f[keep])
     allP, allT, allK, allH, off = [q], [f], [np.zeros(len(q), np.uint8)], [np.full(len(q), .12)], len(q)
     for q, f, kd, th in parts:
         if kd == 1:

@@ -93,7 +93,7 @@ export class Stage {
     const k = 1 - Math.exp(-dt * 1.4);
     for (let a = 0; a < 3; a++) this.amb[a] += (M[a] - this.amb[a]) * k;
     // the eye closes a little before what is near and bright
-    const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.2, ((this.lamp.reach ?? 6) / 6.5) ** 0.95)) : 1;
+    const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.07, ((this.lamp.reach ?? 6) / 6.5) ** 1.3)) : 1;
     this.exposure += (ex * near - this.exposure) * (1 - Math.exp(-dt * 3.2));
     this.fog = (this.fog ?? fog) + (fog - (this.fog ?? fog)) * k;
     const P = this.post;
@@ -120,9 +120,9 @@ export class Stage {
     this.mood(dt);
     this.rooms.keep(this.here);
     this.rooms.cull(c.position, this.tier.far);
-    this.lamp.update(dt, c, this.cave, 0, this.time);
     const near = mason?.body.visible && mason.distance < 40;
-    this.lamp.ambient(near ? AT.set(mason.x, mason.y, mason.z) : c.position, this.amb);
+    this.lamp.update(dt, c, this.cave, 0, this.time, near ? mason.body.head : null);
+    this.lamp.ambient(near ? AT.set(mason.x, mason.y, mason.z) : c.position, this.amb, near ? 0.22 : 1); // (the light on its face comes back from the rock behind it, weakly)
     this.embers.update(c.position, this.post.u.uGlowP.value, this.post.u.uGlowC.value);
     this.dust.u.uCam.value.copy(c.position);
     this.sky.visible = this.here <= 1;

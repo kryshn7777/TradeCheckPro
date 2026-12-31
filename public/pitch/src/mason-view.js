@@ -77,20 +77,24 @@ HeadFit.prototype.update = function (dt, level, hx, hy, hz, ux, uy, uz, rx, ry, 
   this.lift += (lift - this.lift) * (1 - Math.exp(-kd * (lift < this.lift ? 3 : 2)));
 };
 
-export async function loadMason(scene, renderer, old) {
+export async function loadMason(scene, renderer, old, tier = 'high') {
   const k = new KTX2Loader().setTranscoderPath(`${old}vendor/three/addons/libs/basis/`).detectSupport(renderer);
   const l = new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
   const g = await l.loadAsync(`${old}assets/models/mason_rig.glb`);
   k.dispose();
-  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: 30, hideDistance: 90 });
+  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 8, medium: 16 }[tier] ?? 30, hideDistance: 90 });
   v.root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
     }
   });
-  // (its materials were lit for a brighter game)
-  for (const m of v.materials) if (m.envMapIntensity !== undefined) m.envMapIntensity = 0;
+  // its stone and bone were painted for a darker lamp: here they are old, dirty bone and dark flesh
+  for (const m of v.materials) {
+    m.envMapIntensity = 0;
+    if (m.name === 'MasonCrown') m.color.setRGB(0.088, 0.09, 0.074);
+    else if (m.name === 'MasonBody') m.color.setRGB(0.082, 0.068, 0.054);
+  }
   return v;
 }
 

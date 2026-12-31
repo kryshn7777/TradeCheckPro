@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Stage, OLD, TIERS } from './stage.js';
 import { shared } from './rock.js';
-import { Player, P } from './player.js';
+import { Player, P, wakes } from './player.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Sound } from './sound.js';
@@ -64,8 +64,7 @@ class Game {
     this.rope = new RopeView(s.scene);
     this.glow = new Glow();
     s.embers.list.push(this.glow.e);
-    // where one wakes in each room: the first place of its way that has a floor under it
-    this.wake = this.cave.rooms.map((r) => r.guide.find((g) => this.cave.ray(g[0], g[1] + 0.3, g[2], 0, -1, 0, 6, 0.2) < 2.6) || r.guide[1]);
+    this.wake = wakes(this.cave);
     this.exit();
     const fit = () => s.resize(innerWidth, innerHeight, this.scale);
     fit();
@@ -73,7 +72,7 @@ class Game {
     this.reset(0);
     await s.rooms.keep(0);
     ui.loading(0.9);
-    this.masonReady = loadMason(s.scene, s.renderer, OLD)
+    this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
       .then((v) => (this.view = v))
       .catch((e) => console.warn('[pitch] mason', e));
     this.look();
@@ -224,8 +223,8 @@ class Game {
 
   struck(at) {
     const p = this.player;
-    this.mason.caughtPlayer = false;
     if (this.immune > 0 || p.health <= 0 || this.state !== 'play') return;
+    this.fed = true; // (it leaves at the end of its own turn, not in the middle of the blow)
     this.immune = 2.6;
     this.run.hits++;
     V.set(p.x - at.x, 0.5, p.z - at.z).normalize();
@@ -242,6 +241,7 @@ class Game {
   }
 
   update(dt) {
+    this.dt = dt;
     const p = this.player;
     const i = this.input.read(dt);
     if (i.pause) return this.pause();
@@ -304,11 +304,15 @@ class Game {
       R.call = true;
       this.sound.play('mason_roar0', { at: { x: 2, y: -84, z: -42 }, gain: 4, ref: 12, wet: 2 });
     }
-    if (id === 'pitch' && !R.pass1 && p.y < -79.5 && p.y > -104) {
-      R.pass1 = m.pass([5.6, p.y - 13, -39], [-10.4, -119.5, -53], 5.6);
-      if (R.pass1) this.sound.play('mason_wail0', { at: { x: 4, y: p.y - 14, z: -39 }, gain: 0, ref: 9, wet: 1.6 });
+    // (asked once a second: it needs rock where you are looking, and dark places on both sides of it)
+    this.sceneT = (this.sceneT || 0) - this.dt;
+    if (this.sceneT > 0) return;
+    this.sceneT = 0.8;
+    if (id === 'pitch' && !R.pass1 && p.y < -76) {
+      R.pass1 = m.passNear(this.body(), p.dir(DIR), 5.4);
+      if (R.pass1) this.sound.play('mason_wail0', { at: m, gain: -1, ref: 9, wet: 1.6 });
     }
-    if (id === 'glow' && !R.pass2 && p.y < -128 && p.x < -11) R.pass2 = m.pass([-31, -128.5, -61], [-12, -121.5, -55], 3.6);
+    if (id === 'glow' && !R.pass2 && p.y < -124) R.pass2 = m.passNear(this.body(), p.dir(DIR), 4);
   }
 
   hints(room) {
@@ -330,8 +334,11 @@ class Game {
     if (!know('rope')) {
       if (p.rope) h = `Step off the edge. ${k('C', 'Down')} lets out rope, ${k('Space', 'Up')} pulls you up, ${k('Left click', 'Hook')} lets go.`;
       else if (this.run.t > 1.5) h = `Aim at rock and throw the hook: ${k('Left click', 'Hook')}. A long fall kills.`;
-    } else if (!know('grip') && (id === 'choke' || id === 'dripstone' || this.run.t > 50) && !p.rope) h = `Close to a wall, hold ${k('Right click', 'Hold')} to hang on to it and climb. Your grip tires.`;
-    else if (this.mason.inPlay && !know('flare')) {
+    } else if (!know('grip') && (id === 'choke' || id === 'dripstone' || this.run.t > 50) && !p.rope) {
+      h = `Close to a wall, hold ${k('Right click', 'Hold')} to hang on to it and climb. Your grip tires.`;
+      this.gt = (this.gt || 0) + 0.016;
+      if (this.gt > 12) learn('grip');
+    } else if (this.mason.inPlay && !know('flare')) {
       h = `It hunts what it sees and hears. Throw a flare to draw it away: ${k('G', 'Flare')}. It does not fit through the narrow holes.`;
       this.fl = (this.fl || 0) + 0.016;
       if (this.fl > 9 || this.flares < 3) learn('flare');
@@ -440,7 +447,11 @@ class Game {
       m.setSight(true, s.lamp.on, false);
       m.immune = this.immune > 0;
       if (this.view) m.update(dt, b, this.time);
-      if (m.caughtPlayer) m.caughtPlayer = false;
+      m.caughtPlayer = false;
+      if (this.fed) {
+        this.fed = false;
+        m.bit();
+      }
       s.flares.update(dt, this.cave, this.time, (f, v) => {
         this.sound.play('box', { at: f.p, gain: Math.min(-6, -20 + v * 2), rate: 1.6 });
         if (!f.told) {

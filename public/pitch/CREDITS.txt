@@ -1,0 +1,6 @@
+PITCH - what it is made of
+
+Rock, gravel and moss textures, the shapes of the boulders, and the lantern, fern, jerrycan, crate, radio and boots:
+Poly Haven (polyhaven.com), CC0. The full list is in tools/pitch/fetch.py.
+
+The Mason, its voice, the recorded sounds and three.js (MIT): from The Lantern, ../abyssal-tether-3d.

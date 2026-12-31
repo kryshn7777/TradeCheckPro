@@ -65,6 +65,9 @@ vec3 bounce(vec3 p, vec3 n){
   return uBounceC * (w * w * .85 + .15) / (r + 2.2);
 }`;
 
+// a lamp has a size, and an eye closes: light does not grow without end as things come near it
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 3.2 )');
+
 export function rockMaterial(stone, room, tier) {
   const L = room.look;
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
@@ -74,6 +77,8 @@ export function rockMaterial(stone, room, tier) {
     tC: { value: stone.colour },
     tN: { value: stone.normal },
     uTint: { value: new THREE.Vector3(...L.tint) },
+    uWetK: { value: { throat: 0.5, sump: 0.7, pitch: 0.8, crystal: 0.75 }[room.id] ?? 0.9 },
+    uDrip: { value: new THREE.Vector3(...({ throat: [0.4, 0.42, 0.44], sump: [0.5, 0.54, 0.56], pitch: [0.62, 0.66, 0.68], glow: [0.62, 0.68, 0.7] }[room.id] || [1, 1, 1])) },
     uWater: { value: room.water ? room.water.y : -1e4 },
   };
   m.defines = { LA: `${L.a}.`, LB: `${L.b}.`, LF: `${L.floor}.`, LE: `${L.extra}.`, SA: (1 / SIZE[L.a]).toFixed(4), SB: (1 / SIZE[L.b]).toFixed(4), SF: (1 / SIZE[L.floor]).toFixed(4), SE: (1 / SIZE[L.extra]).toFixed(4), ...(tier.grain ? { GRAIN: 1 } : {}) };
@@ -90,7 +95,7 @@ export function rockMaterial(stone, room, tier) {
 precision highp sampler2DArray;
 uniform sampler2DArray tC, tN;
 uniform vec3 uTint, uLampPos, uLampDir, uLampCol;
-uniform float uTime, uWater;
+uniform float uTime, uWater, uWetK; uniform vec3 uDrip;
 varying vec4 vLight, vMix; varying vec3 vW, vN; varying vec2 vK;
 ${NOISE}
 ${AMBIENT}
@@ -160,6 +165,7 @@ if (drip > .5){ // flowstone: smooth, banded, cream to rust
   float s = 1. / 2.6; c = col(3., s); vec3 mean = textureLod(tC, vec3(.5, .5, 3.), 9.).rgb; c.rgb = mix(c.rgb, mean, .62); vec2 r2; bump = nrm(3., s, .55, r2) + nrm(3., s * 3.7, .35, r1); ra = r2 * vec2(.62, 1.);
   float band = n31(vec3(vW.xz * 2.1, vW.y * 7.)) * .6 + n31(vW * vec3(5., 19., 5.)) * .4;
   c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(.33))), .45) * mix(vec3(1.34, 1.08, .80), vec3(1.55, 1.42, 1.22), band) * 1.12;
+  c.rgb = mix(vec3(dot(c.rgb, vec3(.33))), c.rgb, uDrip.x) * uDrip; // in the dark rooms it is older and dirtier
 }
 // the bed: the same stone at a quarter of the size, so no picture is seen twice
 vec4 big = col(LA, SA * .21); float bl = dot(big.rgb, vec3(.33));
@@ -173,7 +179,7 @@ if (far < 7.){ // the grain, up close
 #endif
 // water: a film where bake.py says so, thicker in the low places; it runs
 float run = n31(vec3(vW.x * 5.3, vW.y * .7 + uTime * .22 * step(.4, abs(gN.y) < .7 ? 1. : 0.), vW.z * 5.3));
-gWet = clamp(vMix.w * 1.25 - .12 + (run - .5) * .55 - (c.a - .5) * .7, 0., 1.);
+gWet = clamp(vMix.w * 1.25 * uWetK - .12 + (run - .5) * .55 - (c.a - .5) * .7, 0., 1.);
 float under = smoothstep(.05, -.12, vW.y - uWater);
 gWet = max(gWet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9));
 gWet = smoothstep(.12, .8, gWet);
@@ -182,9 +188,9 @@ c.rgb *= uTint;
 c.rgb = pow(c.rgb, vec3(1. + .32 * gWet)) * (1. - .34 * gWet);
 diffuseColor.rgb = c.rgb;`,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(ra.x, .5) * 1.02, .13 + ra.x * .16, gWet), .07, 1.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(ra.x, .5) * 1.02, .25 + ra.x * .3, gWet), .16, 1.);')
       .replace('#include <normal_fragment_begin>', 'vec3 geo = normalize(mat3(viewMatrix) * gN); vec3 normal = geo; vec3 nonPerturbedNormal = geo;')
-      .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .42 * gWet) * closer; b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
+      .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .22 * gWet) * closer; b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
       .replace(
         '#include <lights_fragment_begin>',
         /* glsl */ `#include <lights_fragment_begin>
@@ -205,7 +211,7 @@ diffuseColor.rgb = c.rgb;`,
     float cone = smoothstep(.72, .93, dot(-l, uLampDir));
     vec3 V = normalize(cameraPosition - vW);
     float back = pow(saturate(dot(V, -normalize(l + gN * .35))), 2.2) * .9 + saturate(-dot(gN, l) * .6 + .4) * .32;
-    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + .3) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
+    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
   }
 }`,
       )
@@ -227,9 +233,18 @@ export function crystalMaterial() {
       .replace('#include <normal_fragment_begin>', 'vec3 wn = normalize(vN); vec3 normal = normalize(mat3(viewMatrix) * wn); vec3 nonPerturbedNormal = normal;')
       .replace('#include <map_fragment>', `vec3 ax = normalize(cross(vN, vec3(.31, .87, .38)) + 1e-4);
   float along = dot(vW, ax), across = dot(vW, normalize(cross(ax, vN) + 1e-4));
-  float veil = smoothstep(.25, .8, n31(vW * vec3(2.3)) * .65 + n31(vW * 7.) * .35), grow = n31(vec3(across * 46., along * 1.3, 4.)) * .6 + n31(vec3(across * 120., along * 3., 9.)) * .4;
-  diffuseColor.rgb = mix(vec3(.20, .165, .13), vec3(.46, .41, .36), veil) * (.7 + .5 * grow);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .07 + .30 * veil * grow;')
+  // what one sees lies inside, not on the face: clouds and old cracks, moved by where one stands
+  vec3 into = refract(normalize(vW - cameraPosition), normalize(vN), .66);
+  vec3 q1 = vW + into * .10, q2 = vW + into * .34;
+  float d1 = dot(q1, normalize(cross(ax, vN) + 1e-4)), d2 = dot(q2, normalize(cross(ax, vN) + 1e-4));
+  float cloud = smoothstep(.15, .95, n31(vec3(d2 * 5., along * .8, 2.)) * .45 + n31(vec3(d1 * 21., along * 1.7, 8.)) * .25 + n31(q2 * 1.5) * .3);
+  // a few flat breaks across it catch the light
+  float crack = (1. - smoothstep(0., .012, abs(fract(along * 1.13 + d1 * .8 + n31(q1 * .9) * .5) - .5))) * step(.62, n31(vec3(floor(along * 1.13), ax.xy * 40.)));
+  float grow = n31(vec3(across * 46., along * 1.3, 4.)) * .6 + n31(vec3(across * 120., along * 3., 9.)) * .4;
+  float veil = clamp(cloud + crack * .5, 0., 1.);
+  float dirt = smoothstep(.5, .75, n31(vW * 1.3 + 5.) * .7 + n31(vW * 11.) * .3);
+  diffuseColor.rgb = mix(vec3(.060, .054, .047), vec3(.27, .25, .215), veil) * (.75 + .4 * grow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.095, .058, .034), dirt * .65);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .08 + .22 * grow * grow + .4 * dirt;')
       .replace(
         '#include <lights_fragment_begin>',
         /* glsl */ `#include <lights_fragment_begin>
@@ -240,10 +255,10 @@ export function crystalMaterial() {
   float cone = smoothstep(.70, .94, dot(-l, uLampDir));
   // light runs along inside and comes out somewhere else
   vec3 inside = refract(-V, wn, .66);
-  float glow = .03 + .34 * pow(saturate(dot(inside, l) * .5 + .5), 4.) + .22 * pow(1. - saturate(dot(V, wn)), 3.); glow *= .4 + .9 * veil;
+  float glow = .03 + .34 * pow(saturate(dot(inside, l) * .5 + .5), 4.) + .22 * pow(1. - saturate(dot(V, wn)), 3.); glow *= (.18 + 1.0 * veil) * (1. - .7 * dirt);
   vec3 tint = mix(vec3(1., .72, .5), vec3(1., .93, .86), veil);
-  reflectedLight.directDiffuse += uLampCol * cone * glow * tint / (q + .9) * .16;
-  reflectedLight.directDiffuse += bounce(vW + inside * .8, -inside) * tint * .3;
+  reflectedLight.directDiffuse += uLampCol * cone * glow * tint / (q + 3.2) * .12;
+  reflectedLight.directDiffuse += bounce(vW + inside * .8, -inside) * tint * (.06 + .16 * veil) * (1. - .7 * dirt);
 }`,
       );
   };

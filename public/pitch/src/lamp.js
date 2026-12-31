@@ -60,7 +60,7 @@ export class Lamp {
   }
 
   /** the lamp follows the hand, the hand follows the eye (a little late) */
-  update(dt, cam, cave, sway = 0, time = 0) {
+  update(dt, cam, cave, sway = 0, time = 0, beast = null) {
     V.set(0.3, -0.24, 0.02).applyQuaternion(cam.quaternion);
     let k = 1;
     const l = V.length();
@@ -89,7 +89,15 @@ export class Lamp {
     let e = 0;
     for (const [a, b] of [[0, 0], [0.2, 0.05], [-0.2, 0.05], [0, 0.22], [0, -0.22]]) {
       V.set(a, b, -1).applyQuaternion(cam.quaternion).normalize();
-      const d = Math.min(cave.ray(this.pos.x, this.pos.y, this.pos.z, V.x, V.y, V.z, 40, 0.02), 40);
+      let d = Math.min(cave.ray(this.pos.x, this.pos.y, this.pos.z, V.x, V.y, V.z, 40, 0.02), 40);
+      if (beast) {
+        // (the Mason in the beam counts as something near, too)
+        const x = beast.x - this.pos.x;
+        const y = beast.y - this.pos.y;
+        const z = beast.z - this.pos.z;
+        const m = x * V.x + y * V.y + z * V.z;
+        if (m > 0 && x * x + y * y + z * z - m * m < 2.6) d = Math.min(d, Math.max(0.8, m - 1));
+      }
       t += d;
       n++;
       this.hit.addScaledVector(V, Math.max(d - 0.5, d * 0.6));
@@ -105,10 +113,10 @@ export class Lamp {
   }
 
   /** light from all sides at a place, for what is not stone */
-  ambient(at, baked) {
+  ambient(at, baked, gain = 1) {
     const d = shared.uBounceP.value.distanceToSquared(at);
     const b = shared.uBounceC.value;
-    const k = (0.5 * Math.PI) / (d + 2.2);
+    const k = (gain * 0.5 * Math.PI) / (d + 2.2);
     this.fill.color.setRGB(b.r * k + baked[0] * 3, b.g * k + baked[1] * 3, b.b * k + baked[2] * 3);
     this.fill.groundColor.copy(this.fill.color).multiplyScalar(0.6);
     this.fill.intensity = 1;
@@ -174,6 +182,9 @@ export class Flares {
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));
     this.sparks = new THREE.Points(sg, new THREE.PointsMaterial({ color: new THREE.Color(14, 5, 1.6), size: 0.016, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparks.material.onBeforeCompile = (m) => {
+      m.fragmentShader = m.fragmentShader.replace('#include <opaque_fragment>', 'float sd = length(gl_PointCoord - .5) * 2.; diffuseColor.a *= exp(-sd * sd * 5.) * step(sd, 1.);\n#include <opaque_fragment>');
+    };
     this.sparks.frustumCulled = false;
     scene.add(this.sparks);
   }

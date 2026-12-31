@@ -33,7 +33,7 @@ export class RopeView {
           vec3 n = normalize(vB * x + vV * z + vT * cos(tw + a * 1.6) * .55);
           vec3 c = mix(vec3(.50, .43, .33), vec3(.42, .06, .045), step(.86, sin(tw * .5 + a * .8))) * (.35 + .65 * ridge) * (.72 + .28 * fine);
           vec3 d = uLampPos - vW; float q = dot(d, d); d /= sqrt(q); vec3 bo = uBounceP - vW; float bq = dot(bo, bo);
-          vec3 l = uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) * (max(dot(n, d), 0.) * .85 + .12) / (q + .12) * .318 + uBounceC * (.5 + .5 * dot(n, bo / sqrt(bq))) / (bq + 2.2) + uAmb;
+          vec3 l = uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) * (max(dot(n, d), 0.) * .85 + .12) / (q + 3.2) * .318 + uBounceC * (.5 + .5 * dot(n, bo / sqrt(bq))) / (bq + 2.2) + uAmb;
           gl_FragColor = vec4(c * l * 1.2, 1.); }`,
       }),
     );
