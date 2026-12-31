@@ -12,10 +12,10 @@ ZONOS3-Mini (Zyphra; model and stock voices Apache-2.0, runtime MIT) on its nati
 against a SHA-256 (`voice/zonos_models.json`). It replaced Kokoro-82M, which can only read: its emotions were made of speed, pitch and glued-on
 breaths. Here mood, whisper, loudness, age and pace are controls of the model itself, for a whole line or a single word.
 
-    python3 voice/performer.py --fetch                      clone, build, download (about 3 GB, git-ignored)
+    python3 voice/performer.py --fetch                      clone, build, download (about 1.2 GB, git-ignored)
     python3 voice/performer.py --audition 5                 takes for every line that has none, or whose script has changed
     python3 voice/performer.py --audition 4 --first 9 --only id,id   more takes; the old one stays unless one beats it
-    python3 voice/performer.py --render --part 0/2          the chosen takes in full quality (several at once, each its own AT3D_ZONOS_PORT)
+    python3 voice/performer.py --render --part 0/2          the chosen takes (several at once, each its own AT3D_ZONOS_PORT)
     python3 build_voices.py ; python3 voice/build_opening_vo.py      the clips and their manifests
     python3 voice/measure_emotion.py --model DIR            what a machine hears in them
 

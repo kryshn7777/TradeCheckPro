@@ -8,7 +8,7 @@ src/data/chapter2-text.js `radio`):
      breath, directed line by line by voice/performance.json (a cast voice, a mood, pauses, emphasis, pace). It never says a line the
      same way twice, so every line was auditioned: several takes each, heard back by a speech recogniser (every word must be right,
      nothing added), measured (length, pitch, liveliness), and the best one written down by its seed in voice/takes.json. This build
-     renders exactly those takes with the full decoder.
+     renders exactly those takes.
 Each clip is high-passed (70 Hz), gain-normalised per clip to -23 LUFS integrated (linear gain, peak held under -1 dBFS: no
 compressor, no radio effect: the game's radio chain does the band-pass, squelch, static, dropouts), encoded mono 24 kHz Opus in
 Ogg (32 kb/s, bit-exact muxing) to
@@ -84,7 +84,7 @@ def text_hash(s):
 
 # ---- the takes ------------------------------------------------------------------------------------------------------------------
 class Stage:
-    """Renders the chosen takes (voice/takes.json) with the engine's full decoder."""
+    """Renders the chosen takes (voice/takes.json) with the engine."""
 
     def __init__(self, perf):
         self.perf = perf
@@ -101,7 +101,7 @@ class Stage:
 
     def engine(self):
         if self.eng is None:
-            self.eng = performer.Engine('full')
+            self.eng = performer.Engine()
         return self.eng
 
     def render(self, lid, speaker, line, raw):

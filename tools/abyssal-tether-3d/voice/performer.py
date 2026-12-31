@@ -120,12 +120,11 @@ def compose(perf, speaker, line, tight=0):
 class Engine:
     """The native server on this machine (started when it is not running yet; stopped again only if we started it)."""
 
-    def __init__(self, decoder='full'):
+    def __init__(self):
         import numpy as np
         self.np = np
         self.url = f'http://127.0.0.1:{PORT}'
         self.proc = None
-        self.decoder = decoder
         if not self.alive():
             self.start()
         with urllib.request.urlopen(self.url + '/v2/speakers', timeout=20) as r:
@@ -145,12 +144,11 @@ class Engine:
         exe = os.path.join(d, 'build', 'zonos3-server')
         if not os.path.exists(exe):
             die('no engine: run voice/performer.py --fetch first (or build_voices.py --no-ai for recordings only)')
-        dec = 'zac.gguf' if self.decoder == 'full' else 'zac-keep2.gguf'
         env = dict(os.environ, OMP_NUM_THREADS=os.environ.get('OMP_NUM_THREADS', '4'), OMP_WAIT_POLICY='passive')
         # one lane: several at once fight for the same cores and stall
         self.proc = subprocess.Popen(
-            [exe, 'gguf/backbone-ptq-edit.gguf', '--zac', 'gguf/' + dec, '--tts-default-voices-dir', 'gguf/voices', '--port', str(PORT), '--batch', '1',
-             '--zac-threads', '1' if dec != 'zac.gguf' else '3', '--laci-heads', 'en_us=../../assets/laci_heads/zonos3_mini_heads.json'],
+            [exe, 'gguf/backbone-ptq-edit.gguf', '--zac', 'gguf/zac-keep2.gguf', '--tts-default-voices-dir', 'gguf/voices', '--port', str(PORT), '--batch', '1',
+             '--zac-threads', '1', '--laci-heads', 'en_us=../../assets/laci_heads/zonos3_mini_heads.json'],
             cwd=d, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(240):
             if self.alive():
@@ -361,7 +359,7 @@ def all_lines():
 def audition(ids, n, minutes, part=(0, 1), first=1):
     perf, lines = all_lines()
     takes = load_takes()
-    eng = Engine('small')
+    eng = Engine()
     judge = Judge()
     t0 = time.time()
     todo = [i for k, i in enumerate(lines) if (i in ids if ids else True) and k % part[1] == part[0]]
@@ -420,7 +418,7 @@ def audition(ids, n, minutes, part=(0, 1), first=1):
 
 
 def take_wav(lid, t, perf, speaker, line, engine):
-    """The file of a chosen take with the full decoder (kept in the engine's folder: a rebuild renders only what changed). engine(): the Engine."""
+    """The file of a chosen take (kept in the engine's folder: a rebuild renders only what changed). engine(): the Engine."""
     import soundfile as sf
     d = os.path.join(CACHE, 'takes')
     path = os.path.join(d, f"{lid}-{t['key']}-{t['seed']}.wav")
@@ -440,7 +438,7 @@ def render(part=(0, 1)):
 
     def engine():
         if not eng:
-            eng.append(Engine('full'))
+            eng.append(Engine())
         return eng[0]
 
     try:
@@ -501,7 +499,7 @@ def main():
     ap.add_argument('--minutes', type=float, default=0, help='stop after this many minutes (the rest: next run)')
     ap.add_argument('--part', default='0/1', help='k/n: only every n-th line, from k (several at once, each with its own AT3D_ZONOS_PORT)')
     ap.add_argument('--first', type=int, default=1, help='the first seed to try (above 1: the take a line already has stays unless a new one is better)')
-    ap.add_argument('--render', action='store_true', help='render the chosen takes with the full decoder (with --part: several at once), for build_voices.py')
+    ap.add_argument('--render', action='store_true', help='render the chosen takes (with --part: several at once), for build_voices.py')
     ap.add_argument('--table', action='store_true')
     a = ap.parse_args()
     if a.fetch:
