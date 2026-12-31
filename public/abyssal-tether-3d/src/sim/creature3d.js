@@ -4917,7 +4917,7 @@ export class Creature3D {
   }
 
   /** Lays the trail out straight behind the head (forward = fx,fy,fz). */
-  _layBody(fx, fy, fz) {
+  _layBody(fx, fy, fz, to = -1) {
     this._upReady = false; // a teleport / a re-lay: the dorsal up starts again from the surface
     this._bReady = false; // ... and so do the body's locked axes
     this._calmOk = false;
@@ -4936,7 +4936,7 @@ export class Creature3D {
     this.hx = ux;
     this.hy = uy;
     this.hz = uz;
-    if (!this.v) this._layOnStone(ux, uy, uz);
+    if (!this.v) this._layOnStone(ux, uy, uz, to);
     this._updateSpine();
     const limbs = this.body.limbs;
     for (let i = 0; i < limbs.length; i++) {
@@ -4960,12 +4960,12 @@ export class Creature3D {
   }
 
   /** The re-laid body does not hang in the air like a rod: it lies along a way over the masonry, the way it could have come. */
-  _layOnStone(ux, uy, uz) {
+  _layOnStone(ux, uy, uz, to = -1) {
     const nav = this._nav || this._navMesh();
     if (!nav) return;
     const from = nav.nearest(this.x, this.y, this.z, 6);
     if (from < 0) return;
-    const to = nav.nearest(this.x - ux * T.layPath, this.y - uy * T.layPath, this.z - uz * T.layPath, 26, nav.region[from]);
+    if (to < 0) to = nav.nearest(this.x - ux * T.layPath, this.y - uy * T.layPath, this.z - uz * T.layPath, 26, nav.region[from]);
     if (to < 0 || to === from) return;
     const n = nav.findPath(from, to, this._navPath);
     this._navLen = 0; // (the scratch of the way to you: planned again next frame)

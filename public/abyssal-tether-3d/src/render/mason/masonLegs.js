@@ -799,7 +799,7 @@ export class MasonLegs {
       }
       if (feel > 0.02 && feel >= M.raise) {
         // hanging over you: a leg comes down out of the dark, slowly, and feels about for you
-        const r = Math.min(reach * (0.3 + 0.66 * feel), dl - 0.9);
+        const r = Math.min(reach * (0.3 + 0.66 * feel), dl - 2);
         const c = reach * 0.13 * feel;
         const c1 = Math.cos(t * 0.8 + a) * c;
         const c2 = Math.sin(t * 1.1 + a) * c;

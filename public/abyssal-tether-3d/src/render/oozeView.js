@@ -64,11 +64,11 @@ void main() {
   float h2 = texture2D(uMap, vUv + vec2(0.0, 0.006)).a;
   vec3 T = normalize(abs(vN.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : cross(vec3(0.0, 1.0, 0.0), vN));
   vec3 B = cross(vN, T);
-  vec3 n = normalize(vN + (T * (t.a - h1) + B * (t.a - h2)) * 1.6);
+  vec3 n = normalize(vN + (T * (t.a - h1) + B * (t.a - h2)) * 0.55);
   vec3 L = normalize(V + vec3(0.12, 0.2, 0.0));
-  float s = pow(max(dot(n, normalize(L + V)), 0.0), 60.0);
+  float s = pow(max(dot(n, normalize(L + V)), 0.0), 140.0);
   float lit = 0.12 + 1.05 * exp(-d / 11.0);
-  gl_FragColor = vec4(t.rgb * vec3(1.5, 0.75, 0.7) * lit * (0.55 + 0.45 * max(dot(vN, L), 0.0)) + vec3(0.55, 0.32, 0.26) * s * exp(-d / 9.0), a * 0.95);
+  gl_FragColor = vec4(t.rgb * vec3(1.05, 0.42, 0.38) * lit * (0.55 + 0.45 * max(dot(vN, L), 0.0)) + vec3(0.42, 0.26, 0.22) * s * exp(-d / 9.0), a * 0.95);
   #include <fog_fragment>
 }
 `;
