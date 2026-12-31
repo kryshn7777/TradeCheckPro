@@ -86,8 +86,8 @@ export const PLANAR_FRAG = `#if defined( AT_PLANAR ) && defined( RE_IndirectSpec
 	if ( uPlK.x > 0.0 ) {
 		float atPg = saturate( ( dot( nonPerturbedNormal, viewMatrix[ 1 ].xyz ) - 0.95 ) * 20.0 ) * ( 1.0 - smoothstep( 0.34, 0.66, material.roughness ) );
 		if ( atPg > 0.01 ) {
-			vec4 atPl = atPlanar( geometryViewDir, normalize( mix( normal, nonPerturbedNormal, 0.4 ) ), material.roughness, vAtW );
-			radiance = mix( radiance, atPl.rgb * ( 1.0 + atPud * uPudK.w + 0.5 * atWet * uEnvK.y ) * mix( 1.0, atGv.a, 0.6 ), atPl.a * atPg );
+			vec4 atPl = atPlanar( geometryViewDir, normalize( mix( normal, nonPerturbedNormal, 0.75 + 0.25 * atPud ) ), material.roughness, vAtW );
+			radiance = mix( radiance, atPl.rgb * ( 1.0 + 5.0 * atPud + 1.2 * atWet ) * mix( 1.0, atGv.a, 0.6 ), atPl.a * atPg * 0.88 );
 		}
 	}
 #endif
@@ -135,8 +135,11 @@ const _c4 = new THREE.Vector4();
 const _q4 = new THREE.Vector4();
 const _bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
-/** Never in the mirror: view-locked things, screen effects, particles and beams (they are drawn for the real eye), and the water itself. */
-const SKIP = /puddle|dust|mist|spark|ray|beam|halo|aim|reticle|glyph|hint|card|caption|overlay|panel|hud|menu|ghost|guide|fallcue|wisp|contact|decal|water|jetflame|pickupGlow/i;
+/**
+ * Never in the mirror: view-locked things, screen effects and particles, and the water itself. The lamps' glows, the flames and the light shafts
+ * stay in: they are what one sees in a wet floor.
+ */
+const SKIP = /puddle|dust|mist|spark|aim|reticle|glyph|hint|card|caption|overlay|panel|hud|menu|ghost|guide|fallcue|wisp|contact|decal|water|jetflame|targethighlight|trickle|fog|burst|gust|ropefx|hands-fx/i;
 
 export class PlanarReflection {
   /** @param {object} r3d Renderer3D  @param {number} [gain]  the ?planar= switch (0 = off) */
@@ -216,8 +219,8 @@ export class PlanarReflection {
     const roots = new Set([r3.rig, r3.camera, g && g.handsView && g.handsView.root, g && g.bodyView && g.bodyView.root, g && g.ui && g.ui.group]);
     for (const o of r3.scene.children) {
       if (roots.has(o)) drop(o);
-      else if (o.isPoints || o.isSprite || (!o.isLight && SKIP.test(o.name || ''))) drop(o);
-      else if (o.children.length) for (const c of o.children) if (c.isPoints || c.isSprite || SKIP.test(c.name || '')) drop(c);
+      else if (!o.isLight && SKIP.test(o.name || '')) drop(o);
+      else for (const c of o.children) if (SKIP.test(c.name || '')) drop(c);
     }
   }
 

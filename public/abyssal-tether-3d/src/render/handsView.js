@@ -1155,6 +1155,7 @@ export class HandsView {
     loop.dispose();
     const mat = new MeshStandardMaterial({ color: 0x2c1d14, roughness: 0.82, metalness: 0.06 });
     mat.name = 'AT3D-holster-leather';
+    attachRelief(mat, { layer: REL.LEATHER, rm: 0.8 });
     const mesh = new InstancedMesh(geo, mat, 2);
     mesh.name = 'AT3D-holsters';
     mesh.boundingSphere = new Sphere(new Vector3(), 0.6); // moved with the head each frame: culled when the hips are out of view

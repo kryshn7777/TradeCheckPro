@@ -34,6 +34,7 @@ import * as THREE from 'three';
 import { ITEM } from '../sim/inventory3d.js';
 import { knockerTemplate } from './knockerView.js';
 import { REL, attachRelief } from './reliefMaps.js';
+import { IndexWindow } from './windowPack.js';
 import { buildFirstAid, buildBandage, buildGrenade, buildSidearm } from './itemModels.js';
 
 const MAX_ITEMS = 48;
@@ -205,6 +206,9 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** How far (m) the props themselves are drawn: a 20 cm box is 4 pixels there; the glow is what shows from further away. */
+export const PROP_RANGE = { low: 16, quest: 22, high: 34 };
+
 export class PickupsView {
   constructor(game) {
     this.game = game;
@@ -241,10 +245,9 @@ export class PickupsView {
     geo.setAttribute('aRel', this._aRel);
     geo.setAttribute('aItem', this._aItem);
     geo.setAttribute('aLife', this._aLife);
-    this._aIdx = new THREE.BufferAttribute(new Uint16Array(MAX_ITEMS * maxI), 1);
-    this._aIdx.setUsage(THREE.DynamicDrawUsage);
-    geo.setIndex(this._aIdx);
-    geo.setDrawRange(0, 0);
+    // one draw call for every supply of the level, but only the near ones' triangles (render/windowPack.js): it was all of them (25.6 k), in
+    // both eyes and again in every shadow pass
+    this._win = new IndexWindow(geo, MAX_ITEMS * maxI, Uint16Array);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.12 });
     mat.name = 'pickupProps';
     const uni = this._uniforms;
@@ -318,7 +321,8 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
     const C = this._aCol.array;
     const I = this._aItem.array;
     const L = this._aLife.array;
-    const X = this._aIdx.array;
+    const X = this._win.all;
+    this._win.items.length = 0;
     let vo = 0;
     let io = 0;
     for (let i = 0; i < n; i++) {
@@ -348,13 +352,14 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
       this._gItem.array[i * 4 + 3] = it.phase;
       this._gKind.array[i] = it.kind;
       this._gTaken.array[i] = taken ? this._takenAt[i] : NONE;
+      this._win.items.push({ x: it.x, y: it.y, z: it.z, start: io, count: tpl.idx.length, d2: 0, off: !!taken });
       vo += tpl.verts;
       io += tpl.idx.length;
     }
     this._n = n;
     this._pos = items;
-    for (const a of [this._aPos, this._aNor, this._aCol, this._aRel, this._aItem, this._aLife, this._aIdx, this._gItem, this._gKind, this._gTaken]) a.needsUpdate = true;
-    this.props.geometry.setDrawRange(0, io);
+    for (const a of [this._aPos, this._aNor, this._aCol, this._aRel, this._aItem, this._aLife, this._gItem, this._gKind, this._gTaken]) a.needsUpdate = true;
+    this._win.invalidate();
     this.glow.geometry.instanceCount = n;
   }
 
@@ -392,7 +397,12 @@ vPulse = 0.5 + 0.5 * sin(uTime * 2.1 + aItem.w * 1.7);`,
       }
     }
     const show = near && !g.hidePlayer;
-    this.props.visible = show;
+    let props = 0;
+    if (show) {
+      const e = cam.matrixWorld.elements;
+      props = this._win.focus(e[12], e[13], e[14], Math.min(far, PROP_RANGE[g.renderer.qualityTier] || PROP_RANGE.quest));
+    }
+    this.props.visible = props > 0;
     this.glow.visible = show;
   }
 

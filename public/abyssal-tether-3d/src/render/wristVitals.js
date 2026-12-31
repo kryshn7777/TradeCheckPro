@@ -61,7 +61,7 @@ export class WristVitals {
       this.texture.minFilter = THREE.LinearFilter;
       this.texture.magFilter = THREE.LinearFilter;
     }
-    this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false, transparent: true, side: THREE.DoubleSide });
+    this.material = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
     this.material.name = 'WristVitals';
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(VITALS.w, VITALS.h), this.material);
     this.mesh.name = 'AT3D-wrist-vitals';

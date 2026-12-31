@@ -427,6 +427,9 @@ ${glslTable('AT_RA', vec4A)}${glslTable('AT_RB', vec4B)}${glslTable('AT_RC', (t)
 const vertBody = (attr, expr, space) => `
   {
     vec3 atRs = vec3( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ), length( modelMatrix[ 2 ].xyz ) ) * uRelU;
+    #ifdef USE_BATCHING
+      atRs *= vec3( length( batchingMatrix[ 0 ].xyz ), length( batchingMatrix[ 1 ].xyz ), length( batchingMatrix[ 2 ].xyz ) );
+    #endif
     #ifdef USE_INSTANCING
       atRs *= vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );
     #endif

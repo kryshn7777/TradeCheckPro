@@ -60,6 +60,7 @@ import { PlanarReflection } from './planarReflection.js';
 import { creatureLightPlan } from './auxShadowLogic.js';
 import { LOOK_TIERS, filmTerms, perSection, resolveLook } from './lookPresets.js';
 import { maxPixelRatio } from '../platform/deviceProfile.js';
+import { HeroView } from './heroView.js';
 import { LevelCache } from './levelCache.js'; // LOADING_OPTIMIZATION.md: the dressed level cached in IndexedDB
 import { depthDarknessAt, foldDarkness } from '../sim/nightVision3d.js';
 import { driveNoise, surfaceSwitch } from './surfaceNoise.js'; // procedural noise on the stone, relief maps on the objects (Chapter I)
@@ -336,6 +337,8 @@ export class Renderer3D {
     this.levelCache = new LevelCache([ENV_KIT_URL, PROPS_URL]);
     if (this.levelCache.on) this.levelView.cache = this.levelCache;
     this.envKit = this._loadEnvKit();
+    this.heroes = new HeroView(this.scene); // the sculpted statues and windows (Chapter I), one batched draw call
+    this.heroesReady = this._loadHeroes();
     this.props = this._loadProps();
     this.ropeView = new RopeView(this.scene);
     this.fx = new FX(this.scene, this.camera);
@@ -435,6 +438,23 @@ export class Renderer3D {
       .catch((err) => {
         if (typeof console !== 'undefined') console.warn('[AT3D] props v2 unavailable, procedural props only', err);
         return fail();
+      });
+  }
+
+  /** The sculpted statues and windows (render/heroView.js), beside the kit; without them the walls stay bare there. */
+  _loadHeroes() {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
+    return this.heroes
+      .load(createGLTFLoader, this.materials && this.materials.maxAniso ? this.materials.maxAniso : 4)
+      .then(() => {
+        const ls = this.lanternShadow;
+        if (ls && typeof ls.attach === 'function') ls.attach(this.heroes.material);
+        this._heroesFresh = true;
+        return true;
+      })
+      .catch((err) => {
+        if (typeof console !== 'undefined') console.warn('[AT3D] heroes unavailable', err);
+        return false;
       });
   }
 
@@ -930,6 +950,11 @@ export class Renderer3D {
     const gs = this._game && this._game.settings;
     if (gs && this.levelView.setBlood(gs.bloodWriting === true)) this.precompile();
     this.levelView.update(d, game, head, fog.far, this._fogInfo);
+    this.heroes.update(this.levelView.heroList, this.camera, this.qualityTier, fog.far);
+    if (this._heroesFresh && this.heroes.stats.items) {
+      this._heroesFresh = false;
+      this.precompile();
+    }
     if (this.levelCache.on) this.levelCache.tick(this.levelView); // a finished procedural dressing: saved, a slice per frame
     this.ropeView.update(d, game, head);
     this.fx.godRays.materials = this.materials;
@@ -1165,6 +1190,7 @@ export class Renderer3D {
     this.droppedProps.dispose();
     this.fx.dispose();
     this.ropeView.dispose();
+    this.heroes.dispose();
     this.levelView.dispose();
     this.materials.dispose();
     this.lanternBulb.geometry.dispose();

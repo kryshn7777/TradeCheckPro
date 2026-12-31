@@ -545,13 +545,13 @@ function makeGlow(name) {
 }
 /** Additive light volumes (beam cone, scan fan): vertex colours carry the falloff, opacity the intensity. */
 function makeAdd(name, opacity) {
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, opacity });
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false, opacity });
   mat.name = name;
   mat.userData.base = opacity;
   return mat;
 }
 function makeTint(name, color, opacity) {
-  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true });
   mat.name = name;
   return mat;
 }

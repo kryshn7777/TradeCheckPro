@@ -9,6 +9,7 @@
  *     along +z (away from the head) and curls toward +y (up, off the wall the creature clings to).
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from '../reliefMaps.js';
 
 export const STINGER = {
   length: 10.0, // m at kit scale (the tail bone is scaled ~0.4-0.6 by the taper, so ~4-6 m in the world)
@@ -150,6 +151,7 @@ export class Stinger {
     this.triangles = built.triangles;
     this.tip = built.tip;
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.25 });
+    attachRelief(this.material, { layer: REL.CHITIN, slope: 1.2, rm: 0.6 }); // plated, pitted, glossy on the ridges
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = 'Stinger';
     this.mesh.frustumCulled = false; // it rides a posed bone whose bounds the mesh does not know

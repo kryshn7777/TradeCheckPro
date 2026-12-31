@@ -16,6 +16,7 @@
  *     the crown's aim (the rig's bones are not in the scene graph); shown with the full LOD only.
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from '../reliefMaps.js';
 
 export const MANDIBLE = {
   length: 6.0, // m at kit scale: big pincers on the sides of a ~7 m crown (the first, 4.6 m, were small; 9 m tusks were far too big)
@@ -253,13 +254,16 @@ export function mandibleOpen(snap, t, seed = 0) {
   return idle;
 }
 
-const MAT = () =>
-  new THREE.MeshStandardMaterial({
+const MAT = () => {
+  const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.5,
     metalness: 0.3,
     flatShading: false,
   });
+  attachRelief(m, { layer: REL.CHITIN, slope: 1.1, rm: 0.5 });
+  return m;
+};
 
 export class Mandibles {
   /**

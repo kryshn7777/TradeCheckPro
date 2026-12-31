@@ -185,7 +185,7 @@ export class WristComputer {
       this.texture.generateMipmaps = false;
       this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
     }
-    this.faceMat = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false, transparent: true, side: THREE.DoubleSide });
+    this.faceMat = new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
     this.face = new THREE.Mesh(new THREE.PlaneGeometry(HOLO.face.w, HOLO.face.h), this.faceMat);
     this.face.name = 'AT3D-wrist-face';
     this.face.frustumCulled = false;

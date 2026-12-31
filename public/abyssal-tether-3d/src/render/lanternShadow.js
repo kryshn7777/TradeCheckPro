@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { LSHADOW, attachLanternShadow } from './materials.js';
 import { clusterGeometries } from './lanternShadowProxy.js';
+import { HERO_LAYER, HERO_STRETCH } from './heroPlan.js';
 import { SHADOW_LAYER_DYNAMIC, SHADOW_LAYER_STATIC, coneFit, dynamicDue, makeStaticCache, markStaticRefreshed, shadowPlan, shadowTierName, smoothAxis, staticNeedsRefresh } from './lanternShadowLogic.js';
 import { aimShadowCamera, makeTarget, shadowCamera } from './shadowTargets.js';
 import { AuxShadow } from './auxShadow.js';
@@ -615,6 +616,31 @@ export class LanternShadow {
   }
 
   /**
+   * The sculpted statues and windows (render/heroView.js) added to the static map: desktop only (one more call when the map is redrawn). They
+   * are open at the back, on the wall, so both sides are drawn, and their jambs are stretched in the vertex shader like in the picture.
+   */
+  _heroPass() {
+    const H = this.r3d.heroes;
+    if (!H || !H.mesh || !H.mesh.visible) return;
+    if (!this._matHero) {
+      const m = (this._matHero = makeDepthMaterial(THREE.DoubleSide, 2.5, 6));
+      m.name = 'LanternShadowHeroes';
+      m.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + HERO_STRETCH);
+      };
+      m.customProgramCacheKey = () => 'at3dHeroShadow';
+    }
+    H.mesh.layers.enable(HERO_LAYER);
+    this._camS.layers.set(HERO_LAYER);
+    const c = this._lastCalls;
+    const t = this._lastTris;
+    this._pass(this._rtS, this._camS, this._matHero, false);
+    this._camS.layers.set(SHADOW_LAYER_STATIC);
+    this._lastCalls += c;
+    this._lastTris += t;
+  }
+
+  /**
    * The moving casters (hands, body, creature, rope, props) into `rt` from `cam`. The creature's LOD1 stands in for LOD0 inside this pass only.
    * `skip` = the key of a stand-in left out (the aux pass from the creature's own light must not be blocked by the creature it hangs on).
    */
@@ -697,6 +723,7 @@ export class LanternShadow {
       coneFit(plan.fovDeg, plan.staticSize, plan.radius, _fit);
       this._aim(this._camS, px, py, pz, A.x, A.y, A.z, _fit, this._matS);
       this._pass(this._rtS, this._camS, this._matStatic);
+      if (tierKey === 'high') this._heroPass();
       markStaticRefreshed(cache, pose, plan, this._time, this._stamp);
       st.staticCalls = this._lastCalls;
       st.staticTris = this._lastTris;
@@ -807,6 +834,7 @@ export class LanternShadow {
     if (this._dummy) this._dummy.dispose();
     this._dummy = null;
     this._matStatic.dispose();
+    if (this._matHero) this._matHero.dispose();
     this._matDyn.dispose();
   }
 }

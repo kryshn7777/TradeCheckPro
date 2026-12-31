@@ -326,7 +326,7 @@ export const NOISE_COLOR = `  float atNzS = 0.0;
     atWet = max( atWet, 0.7 * atDamp );
     // what the water left behind: pale mineral on stone, rust on iron (uNzRun = the deposit's colour, uNzM.w its strength)
     float atDep = atNwall * uNzK.x * uNzM.w * smoothstep( 0.42, 0.9, atNt ) * smoothstep( 0.52, 0.36, atNr );
-    atDep = max( atDep, uNzK.x * uNzM.w * 0.8 * smoothstep( 0.6, 0.76, atN1.r + 0.35 * ( atNt - 0.4 ) ) );
+    atDep = max( atDep, uNzK.x * uNzM.w * mix( 0.12, 0.8, atNwall ) * smoothstep( 0.6, 0.76, atN1.r + 0.35 * ( atNt - 0.4 ) ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, uNzRun * ( 0.55 + 0.9 * atN1.r ), clamp( atDep, 0.0, 0.85 ) );
     atNzG = mix( 1.0, mix( 0.6, 1.15, smoothstep( 0.32, 0.62, atN1.r + 0.18 * ( atNt - 0.4 ) ) ), uNzK.x * uNzM.z );
     atNzS = atDep;
@@ -337,8 +337,8 @@ export const NOISE_COLOR = `  float atNzS = 0.0;
   }
 `;
 
-/** The dust on upward faces gathers in drifts (replaces the even mix; atN1 is 0.5 = the old amount when the noise is off). */
-export const NOISE_ASH = '  diffuseColor.rgb = mix( diffuseColor.rgb, uAshColor, smoothstep( 0.55, 0.95, vAtTop ) * uAsh * ( uNzK.x > 0.0 ? 1.7 * smoothstep( 0.28, 0.72, atN1.r ) : 1.0 ) );\n';
+/** The dust on upward faces lies in the joints and hollows, thins where feet and water have been, and is gone where it is wet (replaces the even mix). */
+export const NOISE_ASH = '  diffuseColor.rgb = mix( diffuseColor.rgb, uAshColor, smoothstep( 0.55, 0.95, vAtTop ) * uAsh * ( uNzK.x > 0.0 ? ( 0.6 + 0.5 * smoothstep( 0.3, 0.7, atN1.r ) ) * mix( 1.5, 0.5, smoothstep( 0.25, 0.65, atHN ) ) * ( 1.0 - 0.85 * clamp( uWet * 1.6, 0.0, 1.0 ) ) : 1.0 ) );\n';
 
 /**
  * The haze is not a flat gradient: banks of mist, read half-way along the view ray (so they float in front of the wall, not on it), drift

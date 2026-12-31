@@ -1194,7 +1194,7 @@ export class DresserView {
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
     gg.setIndex([0, 2, 1, 0, 1, 3, 4, 6, 5, 4, 5, 7]);
-    this._glowMat = new THREE.MeshBasicMaterial({ color: GLOW_COL, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+    this._glowMat = new THREE.MeshBasicMaterial({ color: GLOW_COL, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
     this.glints = new THREE.Mesh(gg, this._glowMat);
     this.glints.name = 'dresserGlints';
     this.glints.position.set(0, -BONES[B.head][3], -BONES[B.head][4]);

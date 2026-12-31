@@ -9,6 +9,7 @@
  *   - Both are mounted on the view's root and driven from the neck bone's world matrix (the rig's bones are not in the scene graph).
  */
 import * as THREE from 'three';
+import { REL, attachRelief } from '../reliefMaps.js';
 
 export const EYES = {
   x: 1.05, // m at kit scale, in the neck bone's frame (x right, y up, z back: the face looks down -z)
@@ -233,6 +234,7 @@ export class Maw {
     this.upperGeometry = teethRow(-1); // the upper row points down
     this.lowerGeometry = teethRow(1); // the lower row points up
     this.teethMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.66, 0.6, 0.5), roughness: 0.45, metalness: 0.15 });
+    attachRelief(this.teethMaterial, { layer: REL.BONE, tile: 0.5, slope: 1.3, rm: 0.7 }); // cracked, foxed enamel
     this.upper = new THREE.Mesh(this.upperGeometry, this.teethMaterial);
     this.lower = new THREE.Mesh(this.lowerGeometry, this.teethMaterial);
     this.upper.name = 'MawUpper';

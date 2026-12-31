@@ -1749,6 +1749,9 @@ ${UV_ASSIGN}
         `#include <project_vertex>
   {
     vec4 atWp4 = vec4( transformed, 1.0 );
+    #ifdef USE_BATCHING
+      atWp4 = batchingMatrix * atWp4;
+    #endif
     #ifdef USE_INSTANCING
       atWp4 = instanceMatrix * atWp4;
     #endif
@@ -1788,16 +1791,16 @@ ${
     float atPw = clamp( uWet * ${wetK.toFixed(3)} * 1.7, 0.0, 1.0 );
     atWet = max( atWet, atPw * smoothstep( 0.4, 0.62, atPn ) * ${dry} );
     if ( uPudK.x > 0.001 && atPw > 0.12 ) {
-      float atPl = 0.74 - 0.22 * atPw;
+      float atPl = 0.74 - 0.22 * atPw${hq ? ' - 0.14 * uNzK.x' : ''}; // Chapter I: wider pools, so the planar mirror has water to show in
       atWet = max( atWet, 0.8 * smoothstep( atPl - 0.09, atPl, atPn ) * ${dry} * atPw );
       atPud = smoothstep( atPl, atPl + 0.07, atPn ) * ${dry} * uPudK.x;
-${hq ? '      if ( uHeightM > 0.0 ) atPud *= 1.0 - 0.75 * smoothstep( 0.4, 0.62, atHN );\n' : ''}      atWet = max( atWet, atPud );
+${hq ? '      if ( uHeightM > 0.0 ) atPud *= 1.0 - 0.75 * smoothstep( 0.4, 0.62, atHN ) * ( 1.0 - uNzK.x * smoothstep( atPl + 0.03, atPl + 0.1, atPn ) ); // Chapter I: the middle of a pool drowns the relief\n' : ''}      atWet = max( atWet, atPud );
     }
   }`
     : ''
 }
 ${hq ? HQ_CREVICE + NOISE_COLOR : ''}  diffuseColor.rgb *= 1.0 - ( 0.32 - 0.14 * ${dry} ) * atWet;
-  diffuseColor.rgb *= 1.0 - uPudK.z * atPud;
+  diffuseColor.rgb *= 1.0 - ${planar ? 'mix( uPudK.z, 0.7, uPlK.x )' : 'uPudK.z'} * atPud; // under a true mirror the pool is black water
   diffuseColor.rgb *= 1.0 + uVG * clamp( ( vAtW.y - cameraPosition.y ) * ( 1.0 / 24.0 ), - 1.0, 1.0 );`);
       fs = fs.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 ${
@@ -1837,8 +1840,9 @@ ${
     }
   }`;
       }
-      // standing water is flat: the stone's relief (and the detail normal) is flattened inside a puddle
-      if (macro) post += '\n  normal = normalize( mix( normal, nonPerturbedNormal, atPud * 0.92 ) );';
+      // standing water is flat: the stone's relief (and the detail normal) is flattened inside a puddle; in Chapter I a wet film fills the
+      // fine relief too, so a glossy floor carries one clean highlight and a clean reflection instead of a sparkle per texel
+      if (macro) post += `\n  normal = normalize( mix( normal, nonPerturbedNormal, ${hq ? `max( atPud * mix( 0.92, 1.0, uNzK.x ), min( uNzK.x, 1.0 ) * atWet * mix( 0.3, 0.82, ${dry} ) )` : 'atPud * 0.92'} ) );`;
       if (bevel) post += BEVEL_FRAG;
       if (post) fs = fs.replace(nrmAnchor, nrmAnchor + post);
       if (gi) {
@@ -1854,7 +1858,7 @@ ${
     float atRim = pow( 1.0 - clamp( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 );
     atRim *= 1.0 - 0.75 * clamp( dot( normalize( normal ), viewMatrix[ 1 ].xyz ), 0.0, 1.0 ); // floors keep their stone: the haze edge belongs to verticals
     totalEmissiveRadiance += uRimColor * ( atRim * uRim ) * ( 0.25 + diffuseColor.rgb );
-    totalEmissiveRadiance += uRimColor * ( atPud * 0.1 ); // standing water carries the haze's colour even when it mirrors a dark wall
+    totalEmissiveRadiance += uRimColor * ( atPud * ${planar ? '0.1 * ( 1.0 - uPlK.x )' : '0.1'} ); // standing water carries the haze's colour even when it mirrors a dark wall
   }`,
       );
       // the hint blip wave (PING above, sim/hintWave.js): shared uniforms, one uniform branch when idle

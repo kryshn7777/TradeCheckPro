@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import { LOADOPT } from './levelBuildFast.js';
 
-const SCHEMA = 1;
+const SCHEMA = 2; // 2: + heroes (the sculpted statues and windows, render/heroView.js)
 const DB_NAME = 'at3d-level-cache';
 const DB_VERSION = 1;
 const SLICE = 1 << 20; // bytes per stored slice (one put, one structured clone)
@@ -290,6 +290,7 @@ export function snapshotOf(lv, level, env) {
       decals,
       cogs,
       colliders,
+      heroes: lv.heroList || [],
       stats,
       arrays: arrays.map((a) => ({ ctor: a.constructor.name, length: a.length, bytes: a.byteLength })),
     },
@@ -379,6 +380,7 @@ export function restoreSnapshot(lv, level, snap, env) {
     for (let i = 0; i < n0; i++) add(made[i]);
     if (typeof level.clearDecorColliders === 'function') level.clearDecorColliders();
     lv._kitPlan = [];
+    lv.heroList = Array.isArray(M.heroes) ? M.heroes : [];
     lv._makeCogMesh();
     lv._makeDecalMesh();
     for (let i = n0; i < made.length; i++) add(made[i]);

@@ -11,7 +11,7 @@
  *  - ambient dust / ash: a fixed cloud of points wrapped around the head in
  *    the vertex shader (zero CPU per particle); each mote tumbles and drifts on
  *    its own path and shines only where the lantern / lamps / creature light it
- *  - wind gusts (windGusts.js): wisps of ash riding the draught in patches, swaying across the view; a squall now and then
+ *  - wind gusts (windGusts.js): dust streaks and tumbling ash riding the draught past the eyes (GPU instanced); a squall now and then
  *    (one draw call, motion in the vertex shader; the props' sway in sceneDetail.js follows the same wind.js)
  *  - trickles (debris.js): grit streaming from cracks and down walls (grains +
  *    a faint veil), water drips in the wet deep sections; the fall runs in the

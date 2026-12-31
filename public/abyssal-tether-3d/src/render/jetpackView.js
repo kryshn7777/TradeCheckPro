@@ -76,7 +76,7 @@ function coneMesh(len, rad, color, order) {
   const g = new THREE.ConeGeometry(rad, len, 14, 1, true);
   g.rotateX(Math.PI); // ConeGeometry's apex is +y: flip it down ...
   g.translate(0, -len / 2, 0); // ... and hang it: the base at the origin (the feet), the apex at -len
-  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+  const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false });
   const mesh = new THREE.Mesh(g, m);
   mesh.renderOrder = order;
   mesh.frustumCulled = false;

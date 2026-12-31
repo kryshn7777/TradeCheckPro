@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { LOOK } from './materials.js';
+import { REL, REL_NAMES, RELIEF, reliefTexture } from './reliefMaps.js';
 
 export const SWARM_TRIS = 27;
 
@@ -28,6 +29,8 @@ attribute vec4 aAnim;  // gait phase, speed (< 0 smear), seed, twitch
 #ifdef HUNTER
 attribute vec4 aPose;  // rear, lunge, glint, agitation
 varying float vGlint;
+varying vec3 vRx;
+varying vec3 vRz;
 #endif
 uniform float uTime;
 varying vec3 vN;
@@ -100,6 +103,10 @@ void main() {
   vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
   vW = wp.xyz;
   vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * n);
+#ifdef HUNTER
+  vRx = normalize((modelMatrix * instanceMatrix[0]).xyz);
+  vRz = normalize((modelMatrix * instanceMatrix[2]).xyz);
+#endif
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -119,6 +126,10 @@ varying vec3 vObj;
 varying vec4 vInfo;
 #ifdef HUNTER
 varying float vGlint;
+varying vec3 vRx;
+varying vec3 vRz;
+uniform highp sampler2DArray uRelief;
+uniform vec4 uRelK;
 #endif
 void main() {
   float part = vInfo.x;
@@ -146,6 +157,20 @@ void main() {
     alb = vec3(0.16, 0.012, 0.008);
     gloss = 0.7;
   }
+#ifdef HUNTER
+  // the shell's own normal, wear and roughness map (reliefMaps.js, the chitin layer), laid over the back in the model's space
+  if (uRelK.x > 0.0) {
+    vec2 ruv = vObj.xz * vec2(2.6, 2.1) + seed * 3.7;
+    vec4 rh = texture(uRelief, vec3(ruv, ${REL.CHITIN}.0));
+    vec3 rr = texture(uRelief, vec3(ruv, ${REL.CHITIN + REL_NAMES.length}.0)).rgb;
+    float rk = min(uRelK.x, 1.0) * (1.0 - smoothstep(5.0, 11.0, distance(cameraPosition, vW)));
+    vec2 rs = (rh.rg * 2.0 - 1.0) * 0.9 * rk;
+    vec3 up = N - vRx * rs.x - vRz * rs.y;
+    N = normalize(mix(N, normalize(up), smoothstep(0.05, 0.45, abs(dot(N, cross(vRz, vRx))))));
+    alb *= mix(1.0, (0.45 + 0.75 * rh.b) * (1.0 - 0.45 * rh.a), rk);
+    gloss *= mix(1.0, clamp(1.75 - 1.6 * rr.g, 0.15, 1.5) * rr.r, rk);
+  }
+#endif
   vec3 V = normalize(cameraPosition - vW);
   vec3 col = alb * uAmb;
   vec3 Lv = uLanternW - vW;
@@ -183,7 +208,12 @@ export function makeSkitterlingMaterial(hunter = false, amb = null) {
   uniforms.uLanternC = LOOK.uLanternC;
   uniforms.uLanternR = LOOK.uLanternR;
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: SKITTERLING_VERT, fragmentShader: SKITTERLING_FRAG, fog: true, side: THREE.DoubleSide });
-  if (hunter) mat.defines = { HUNTER: '' };
+  if (hunter) {
+    mat.defines = { HUNTER: '' };
+    uniforms.uRelief = RELIEF.uRelief;
+    uniforms.uRelK = RELIEF.uRelK;
+    RELIEF.uRelief.value = reliefTexture();
+  }
   mat.userData.noLook = true;
   return mat;
 }
