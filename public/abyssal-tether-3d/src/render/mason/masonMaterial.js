@@ -30,6 +30,7 @@ export function makeMasonUniforms() {
     uStone: { value: new THREE.Vector4(0.95, 0.7, 0.86, 0.3) }, // stone (the re-baked atlas is already lit-stone value; was 1.8 / 0.35 on the black v2 bake): albedo lift, cavity floor (x AO), roughness floor, direct specular kept
     uEmber: { value: new THREE.Color(0, 0, 0) }, // seam ember radiance (masonRigView sets it per frame)
     uEye: { value: new THREE.Vector4(0.8, 10, 1, 0) }, // v3 eyes: glow, metres to the camera, head scale, time
+    uLife: { value: new THREE.Vector4(0, 1, 0, 0) }, // v3: breath (phase), how much of the living motion is wanted, blink 0..1, roused 0..1
     uThroat: { value: 0 }, // v3: how far the face stands open (0..1): the throat's own light
     uThroatPos: { value: new THREE.Vector3() }, // ... where it burns (world)
     uRest: { value: new THREE.Vector4(0, 0, 0, 1) }, // v3: position attribute -> the head's own frame at rest (offset, metres per unit)
@@ -193,15 +194,25 @@ uniform vec3 uAmb;
 uniform vec3 uEmber;
 uniform float uAoLo;
 uniform vec4 uEye;
+uniform vec4 uLife;
 uniform float uThroat;
 uniform vec3 uThroatPos;`;
 
-/** Vertex layer of the close-up relief: what the part is made of (_MASK: r flesh, g bone and teeth, b iron, a stone). */
-const MASON_LAYER = `( _mask.r > 0.5 ? ${REL.LEATHER}.0 : _mask.g > 0.5 ? ${REL.BONE}.0 : _mask.b > 0.5 ? ${REL.IRON}.0 : ${REL.STONE}.0 )`;
+/** Vertex layer of the close-up relief: what the part is made of (_MASK: r flesh, g bone and teeth, b hair (0 at the scalp .. 1 at the tip), a skin). */
+const MASON_LAYER = `( _mask.g > 0.5 ? ${REL.BONE}.0 : _mask.b > 0.02 ? -1.0 : ${REL.LEATHER}.0 )`;
+/** It breathes: the ribs swell and sink in a wave that runs down the column, the temples beat; the hair is never quite still. Metres at rest. */
+const LIFE = `
+{
+  float mBr = sin( uLife.x - max( vRest.z - 1.0, 0.0 ) * 0.33 );
+  float mSoft = max( _mask.r, _mask.a );
+  float mRib = smoothstep( 1.4, 3.0, vRest.z );
+  transformed += normal * ( uLife.y * mSoft * ( mRib * 0.045 * mBr + ( 1.0 - mRib ) * 0.007 * sin( uLife.x * 4.0 + vRest.y * 2.0 ) ) / uRest.w );
+  float mH = _mask.b * _mask.b * uLife.y;
+  if ( mH > 0.001 ) transformed += vec3( sin( uEye.w * 1.7 + vRest.x * 3.1 + vRest.y * 1.3 ), 0.0, sin( uEye.w * 1.3 + vRest.z * 2.7 + vRest.y * 1.6 ) ) * ( 0.055 * mH / uRest.w );
+}`;
 
 /**
- * Design v3 (build_mason_sculpt.py): physically based as baked. Stone, meat, bone, iron, skin, teeth and wax carry their own colour, roughness and
- * metalness in the atlas, with a tangent-space normal map from the sculpt; this adds the occlusion under the lantern itself (a crevice a map calls
+ * Design v3 (build_mason_sculpt.py): physically based as baked. Dead skin, meat, bone, teeth and hair carry their own colour and roughness in the atlas, with a tangent-space normal map from the sculpt; this adds the occlusion under the lantern itself (a crevice a map calls
  * dark must not light up like a wall), the wet film on the meat, its ember, the close-up relief, and the fog / near-eye rules of the older design.
  * @param {number} unit metres per position unit (skinUnit)
  */
@@ -210,12 +221,12 @@ export function patchMasonBody(mat, U, unit = 1) {
   mat.side = THREE.FrontSide; // every part is a closed volume
   mat.metalness = 1;
   mat.roughness = 1;
-  if (mat.normalScale) mat.normalScale.multiplyScalar(1.15);
+  if (mat.normalScale) mat.normalScale.multiplyScalar(1.05);
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 _mask;\nvarying vec4 vMasonMask;\nvarying vec3 vRest;\nuniform vec4 uRest;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMasonMask = _mask;\nvRest = position * uRest.w + uRest.xyz;`);
+      .replace('#include <common>', '#include <common>\nattribute vec4 _mask;\nvarying vec4 vMasonMask;\nvarying vec3 vRest;\nuniform vec4 uRest;\nuniform vec4 uLife;\nuniform vec4 uEye;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMasonMask = _mask;\nvRest = position * uRest.w + uRest.xyz;` + LIFE);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', PARS + '\nvarying vec3 vRest;\nfloat mAo = 1.0;')
       .replace('#include <clipping_planes_fragment>', NEAR_DISSOLVE)
@@ -225,18 +236,25 @@ export function patchMasonBody(mat, U, unit = 1) {
 #ifdef USE_AOMAP
 mAo = clamp( ( texture2D( aoMap, vAoMapUv ).r - uAoLo ) / ( 1.0 - uAoLo ), 0.0, 1.0 );
 #endif
-diffuseColor.rgb *= uTint * mix( 0.42, 1.0, smoothstep( 0.05, 0.75, mAo ) );`,
+diffuseColor.rgb *= uTint * mix( vec3( 0.42, 0.24, 0.22 ), vec3( 1.0 ), smoothstep( 0.04, 0.55, mAo ) ); // what lies deep goes red before it goes black`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-roughnessFactor = max( roughnessFactor * mix( 1.0, 0.72, vMasonMask.r * uWet ), 0.16 );`,
+roughnessFactor = max( roughnessFactor * mix( 1.0, 0.72, max( vMasonMask.r, vMasonMask.a * 0.45 ) * uWet ), 0.16 );`,
       )
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
 reflectedLight.indirectDiffuse += diffuseColor.rgb * uAmb * mAo;
-reflectedLight.directSpecular *= mix( 0.25, 1.0, smoothstep( 0.1, 0.6, mAo ) ); // no highlight at the bottom of a hole`,
+reflectedLight.directSpecular *= mix( 0.25, 1.0, smoothstep( 0.1, 0.6, mAo ) ); // no highlight at the bottom of a hole
+{ // skin and meat pass a little light on: what leaves the shadow's edge has been through blood
+  float mSk = clamp( vMasonMask.r + vMasonMask.a * 0.35, 0.0, 1.0 ) * mAo;
+  float mE = max( reflectedLight.directDiffuse.r, max( reflectedLight.directDiffuse.g, reflectedLight.directDiffuse.b ) );
+  float mAl = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) + 0.02;
+  float mT = clamp( mE / mAl * 3.0, 0.0, 1.0 );
+  reflectedLight.directDiffuse *= mix( vec3( 1.0 ), mix( vec3( 1.7, 0.62, 0.55 ), vec3( 1.0 ), mT ), mSk );
+}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -254,53 +272,80 @@ if ( uThroat > 0.002 ) { // the face stands open: something burns down in the gu
       )
       .replace('#include <fog_fragment>', FOG_END());
   };
-  mat.customProgramCacheKey = () => 'mason-rig-v8' + (/atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? '-rf' : '');
-  attachRelief(mat, { expr: MASON_LAYER, slope: 0.8, wear: 0.35, cav: 0.6, rm: 0, unit });
+  mat.customProgramCacheKey = () => 'mason-rig-v9' + (/atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? '-rf' : '');
+  attachRelief(mat, { expr: MASON_LAYER, slope: 0.55, wear: 0.0, cav: 0.35, rm: 0, unit });
 }
 
 /**
- * Design v3's eyes: wet balls behind stone lids. The UV is the plane the eye looks through, so the iris sits where the bone points: a slit pupil
- * that narrows as the glow climbs, burning fibres, a dark limbal ring, a clouded, veined white. The big eyes (_MASK.r) show all of it; the small
- * ones are all iris. From afar the whole ball lights up: two red points in the dark.
+ * Design v3's eyes: a dead man's, too large. The UV is the plane the eye looks through, so the iris sits where the bone points. Near, they are wet
+ * yellowed balls, bloodshot, with a dull red iris and a pupil shrunk to a pinprick that opens to a black hole before it strikes; one is blind,
+ * clouded over (_MASK.g). They blink with a membrane that comes across from the corner. Only rage lights them from inside; from afar the whole
+ * ball does: two red points in the dark. _MASK.r = the big ones, _MASK.b = a number of its own for each.
  */
 export function patchMasonEye(mat, U) {
   mat.userData.masonUniforms = U;
   mat.side = THREE.FrontSide;
-  mat.roughness = 0.12;
+  mat.roughness = 0.07;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 _mask;\nvarying vec4 vMasonMask;\nvarying vec2 vEyeUv;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMasonMask = _mask;\nvEyeUv = uv * 2.0 - 1.0;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', PARS + '\nvarying vec2 vEyeUv;\nfloat eyVein( vec2 p ) { return abs( sin( p.x * 9.0 + 2.4 * sin( p.y * 7.0 + 1.7 * sin( p.x * 5.0 ) ) ) ); }')
+      .replace(
+        '#include <common>',
+        PARS +
+          `
+varying vec2 vEyeUv;
+float eCloud( vec2 p ) { return 0.5 + 0.25 * sin( p.x * 7.0 + 2.0 * sin( p.y * 5.0 ) ) + 0.25 * sin( p.y * 9.0 + 2.3 * sin( p.x * 6.0 + 1.0 ) ); }`,
+      )
       .replace('#include <clipping_planes_fragment>', NEAR_DISSOLVE)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+float eR = length( vEyeUv );
+float eA = atan( vEyeUv.y, vEyeUv.x );
+float eBig = step( 0.5, vMasonMask.r );
+float eBlind = step( 0.5, vMasonMask.g );
+float eOwn = vMasonMask.b * 40.0;
+float eRage = smoothstep( 1.25, 1.8, uEye.x );
+float eFar = smoothstep( 8.0, 24.0, uEye.y );
+// the lid: a wet skin across the eye from the inner corner
+float eB = mix( smoothstep( 0.975, 1.0, sin( uEye.w * 1.1 + eOwn ) ), uLife.z, eBig );
+float eLid = smoothstep( 0.0, 0.05, eB * 2.3 - 1.12 - vEyeUv.x * mix( 1.0, - 1.0, eBlind ) + 0.12 * vEyeUv.y );
+float eI = mix( 0.34, 0.2, eBig ); // small in all that white: it stares
+float eW = eI * ( 1.0 + 0.012 * sin( eA * 3.0 + eOwn ) + 0.012 * sin( eA * 17.0 + 2.0 * sin( eA * 5.0 ) ) ); // not a circle: nothing on it is
+float eIn = 1.0 - smoothstep( eW * 0.78, eW * 1.08, eR );
+float eT = clamp( eR / eW, 0.0, 1.0 );
+float eFib = 0.5 + 0.28 * sin( eA * 31.0 + 4.0 * sin( eA * 7.0 + 1.3 ) + eT * 5.0 ) + 0.22 * sin( eA * 53.0 + 3.0 * sin( eA * 4.0 ) );
+eFib = mix( eFib, 0.5, smoothstep( 4.0, 11.0, uEye.y ) );
+float ePup = 1.0 - smoothstep( 0.9, 1.1, eT / mix( 0.3, 0.82, eRage ) * ( 1.0 + 0.09 * sin( eA * 3.0 + 1.0 ) ) );
+// the white: yellowed, its vessels burst, redder toward the lids
+float eV1 = 1.0 - smoothstep( 0.0, 0.26, abs( sin( eA * 9.0 + 2.6 * sin( eR * 9.0 + eA * 3.0 ) + 1.3 * sin( eA * 17.0 + eR * 21.0 ) ) ) );
+float eV2 = 1.0 - smoothstep( 0.0, 0.2, abs( sin( eA * 23.0 + 3.1 * sin( eR * 14.0 + eA * 5.0 ) ) ) );
+float eV = clamp( ( eV1 * 0.7 + eV2 * 0.4 ) * smoothstep( eI * 0.9, eI + 0.2, eR ), 0.0, 1.0 ) * ( 1.0 - 0.6 * smoothstep( 5.0, 14.0, uEye.y ) );
+float eC = eCloud( vEyeUv * 1.7 + eOwn );
+vec3 eWhite = mix( vec3( 0.74, 0.69, 0.58 ), vec3( 0.6, 0.47, 0.38 ), eC );
+eWhite = mix( eWhite, vec3( 0.42, 0.016, 0.01 ), max( eV * 0.85, smoothstep( 0.42, 0.68, eR ) * 0.9 ) );
+vec3 eIris = mix( vec3( 0.075, 0.006, 0.004 ), vec3( 0.3, 0.03, 0.012 ), eFib * eFib ) * ( 1.0 - 0.85 * smoothstep( 0.6, 1.0, eT ) );
+eIris = mix( eIris, vec3( 0.002 ), ePup );
+vec3 eMilk = mix( vec3( 0.62, 0.65, 0.62 ), vec3( 0.42, 0.44, 0.42 ), eC ); // blind: the iris is a shadow under the cloud
+vec3 eCol = mix( mix( eWhite, eIris, eIn ), mix( eWhite, eMilk * ( 1.0 - 0.35 * smoothstep( 0.6, 0.95, eT ) * ( 1.0 - smoothstep( 0.95, 1.1, eT ) ) ), 1.0 - smoothstep( eW * 0.9, eW * 1.25, eR ) ), eBlind );
+eCol = mix( eCol, vec3( 0.13, 0.05, 0.035 ) * ( 0.6 + 0.6 * eC ), eLid );
+diffuseColor.rgb = eCol * ( 1.0 - 0.85 * smoothstep( 0.26, 0.66, eR ) ) * ( 1.0 - 0.6 * smoothstep( 0.02, 0.4, vEyeUv.y ) ); // it lies deep: the rim and the top are in the shadow of the socket
+roughnessFactor = mix( 0.07, 0.3, eLid );`,
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `{
-  float eR = length( vEyeUv );
-  float eA = atan( vEyeUv.y, vEyeUv.x );
-  float eBig = step( 0.5, vMasonMask.r );
-  float eI = mix( 0.72, 0.4, eBig ); // the iris' radius
-  float eGl = uEye.x;
-  float eFar = smoothstep( 9.0, 26.0, uEye.y );
-  float eIn = 1.0 - smoothstep( eI * 0.92, eI, eR );
-  float eFib = 0.5 + 0.5 * sin( eA * 34.0 + 3.0 * sin( eA * 9.0 + 1.3 ) + eR * 9.0 );
-  eFib = mix( eFib, 0.6, smoothstep( 6.0, 14.0, uEye.y ) );
-  float eT = eR / eI;
-  float eSlit = length( vec2( vEyeUv.x / ( eI * mix( 0.34, 0.13, clamp( eGl - 0.5, 0.0, 1.0 ) ) ), vEyeUv.y / ( eI * 0.8 ) ) );
-  float ePup = 1.0 - smoothstep( 0.82, 1.05, eSlit );
-  vec3 eHot = mix( vec3( 1.0, 0.16, 0.02 ), vec3( 0.95, 0.006, 0.002 ), smoothstep( 0.15, 0.75, eT ) );
-  float eBody = ( 0.35 + 0.65 * eFib ) * ( 1.0 - 0.75 * smoothstep( 0.72, 1.0, eT ) );
-  vec3 eEm = eHot * eBody * eIn * ( 1.0 - 0.96 * ePup * ( 1.0 - eFar ) );
-  float eV = 1.0 - smoothstep( 0.0, 0.22, eyVein( vEyeUv * vec2( 1.0, 1.6 ) + 0.3 ) );
-  vec3 eWhite = mix( vec3( 0.2, 0.085, 0.06 ), vec3( 0.16, 0.008, 0.008 ), max( eV, smoothstep( 0.5, 1.0, eR ) ) );
-  diffuseColor.rgb = mix( eWhite, vec3( 0.03, 0.004, 0.003 ), max( eIn, 0.0 ) );
-  eEm += vec3( 0.9, 0.01, 0.004 ) * ( 1.0 - eIn ) * mix( 0.05, 0.8, eFar );
-  totalEmissiveRadiance = eEm * eGl * mix( 1.5, 1.9, eBig ) * mix( 1.0, 1.25, eFar );
+  float eBody = ( 0.3 + 0.7 * eFib ) * ( 1.0 - 0.7 * smoothstep( 0.75, 1.0, eT ) );
+  vec3 eRed = vec3( 1.0, 0.012, 0.004 );
+  float eNear = eIn * ( 1.0 - ePup ) * eBody * ( 0.012 + 1.5 * eRage * uEye.x ) * mix( 1.0, 0.12, eBlind );
+  float eDark = 1.0 * uEye.x; // from afar: the whole ball
+  totalEmissiveRadiance = eRed * mix( eNear, eDark, eFar ) * ( 1.0 - eLid );
 }`,
       )
       .replace('#include <fog_fragment>', FOG_END());
   };
-  mat.customProgramCacheKey = () => 'mason-eye-v1' + (/atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? '-rf' : '');
+  mat.customProgramCacheKey = () => 'mason-eye-v3' + (/atFogFactor/.test(THREE.ShaderChunk.fog_pars_fragment) ? '-rf' : '');
 }

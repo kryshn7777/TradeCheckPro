@@ -1,10 +1,11 @@
 """THE LANTERN (ABYSSAL TETHER 3D) - THE MASON, sculpted (v3): numpy signed distance fields, one closed volume per moving part.
 
 Used by build_mason_sculpt.py, which cuts the game's triangles from these volumes and bakes the PBR maps straight out of the fields.
-The creature: a saint's stone death mask, split down the middle, in a mason's cowl with a broken iron nimbus; the mask's halves are doors, a throat
-full of hooked fangs behind them, a broken jaw hung on sinew under them, two tusks seated in sockets in the cheeks, five flayed arms. The column is
-built of grave blocks (headstones for a crest, ribs and faces of the dead walled into the flanks, flesh for mortar) and walks on bones shod with
-mason's irons.
+The creature: a skull with its own dried skin stretched over it, split down the middle and held together by strings of flesh, under a hood of hide
+with wet hair hanging out of it; the halves are doors, a throat full of hooked fangs behind them, a broken jaw hung on sinew under them, one eye
+without a lid and one blind, two tusks grown out through the cheeks, five flayed arms. The column is one ribcage after another, the spine out through
+the skin, the faces and hands of those it took pressing out from inside, and it walks on what its feet grew into: long spikes of nail. White and red,
+and nothing made by hand anywhere on it.
 
 Axes of a volume (sculpt space): x to the creature's LEFT, y up (dorsal), z forward, out of its face; metres at kit scale, the origin on the part's own
 module origin. glTF space (what the rig uses: +x right, face to -z) is this turned half round about y: (x, y, z) -> (-x, y, -z), see `gltf()`.
@@ -16,7 +17,7 @@ import numpy as np
 
 from statue_sculpt import Block, F, Frame, box, cells, cone, ellipsoid, fbm, length, smax, smin, sstep, vnoise
 
-STONE, FLESH, BONE, IRON, SKIN, TOOTH, WAX = range(7)
+STONE, FLESH, BONE, IRON, SKIN, TOOTH, WAX, HAIR = range(8)
 TAU = 2 * math.pi
 
 
@@ -95,7 +96,7 @@ class Vol(Block):
 
     def splat(self, seed, amp, freq, lo=None, hi=None, band=0.1, mats=None):
         """Swells and hollows the surface with a soft noise."""
-        self.displace(lambda x, y, z: (fbm(x, y, z, freq, seed, 3) - 0.5) * 2 * amp, lo, hi, band)
+        self.displace(lambda x, y, z: (fbm(x, y, z, freq, seed, 3) - 0.5) * 2 * amp, lo, hi, band, mats)
 
 
 def curve(pts, n):
@@ -156,6 +157,53 @@ def weathered(B, seed, amount=1.0, keep=None, band=0.09):
     B.displace(fn, band=band, only=STONE)
 
 
+def tear(x, y, z, scale, seed):
+    """> 0 inside a split in the skin: long, thin, ragged, all running the same way, in a few places only."""
+    w = fbm(x, y, z, 2.2 * scale, seed + 6, 2) - 0.5
+    line = 0.035 - np.abs(fbm(x * 1.5 + w * 0.5, y * 0.45, z * 1.5 + w * 0.5, 2.6 * scale, seed + 3, 3) - 0.5)
+    return np.minimum(line, (fbm(x, y, z, 1.15 * scale, seed + 7, 2) - 0.57) * 0.6)
+
+
+def hide(B, seed, amount=1.0, band=0.09, scale=1.0):
+    """Dead skin over what is under it: deep folds, fine wrinkles across them, sunken pores, sores that have opened. Metres at kit scale."""
+
+    def fn(x, y, z):
+        w = fbm(x, y, z, 1.3 * scale, seed, 2)
+        big = np.clip(1 - np.abs(fbm(x + w, y * 0.8, z + w, 2.1 * scale, seed + 1, 3) - 0.5) * 7, 0, 1)
+        fine = np.clip(1 - np.abs(fbm(x * 0.8, y * 1.7 + w, z, 6.5 * scale, seed + 2, 3) - 0.5) * 6, 0, 1)
+        sore = sstep(0.0, 0.05, tear(x, y, z, scale, seed))
+        lump = sstep(0.55, 0.2, cells(x, y, z, 4.2 * scale, seed + 4)) * sstep(0.5, 0.62, fbm(x, y, z, 1.5 * scale, seed + 5, 2))
+        return (0.03 * big + 0.013 * fine + 0.03 * sore - 0.026 * lump + (w - 0.5) * 0.05) * amount
+
+    B.displace(fn, band=band, only=SKIN)
+    # an open sore shows the meat
+    s, g = B.region(B.lo, B.lo + (np.array(B.n) - 1) * B.h)
+    for a in range(0, B.n[1], 40):
+        t = (slice(None), slice(a, a + 40), slice(None))
+        m = (np.abs(B.d[t]) < 0.07) & (B.m[t] == SKIN)
+        i, j, k = np.nonzero(m)
+        o = tear(B.ax[0][i], B.ax[1][t[1]][j], B.ax[2][k], scale, seed) > 0.015
+        B.m[t][i[o], j[o], k[o]] = FLESH
+
+
+def flay(B, seed, freq=1.6, cover=0.5, thick=0.028, mats=(FLESH,), lo=None, hi=None):
+    """Skin left in sheets over the meat: a layer with a torn, curling edge. cover 0..1: how much of it is left."""
+    s, g = B.region(B.lo if lo is None else lo, (B.lo + (np.array(B.n) - 1) * B.h) if hi is None else hi)
+    for a in range(s[1].start, s[1].stop, 40):
+        t = (s[0], slice(a, min(s[1].stop, a + 40)), s[2])
+        m = (np.abs(B.d[t]) < thick * 2.5) & np.isin(B.m[t], mats)
+        i, j, k = np.nonzero(m)
+        if not len(i):
+            continue
+        x, y, z = B.ax[0][s[0]][i], B.ax[1][t[1]][j], B.ax[2][s[2]][k]
+        n = fbm(x, y * 0.7, z, freq, seed, 4) - (0.5 + (0.5 - cover) * 0.42)
+        on = sstep(0.0, 0.012, n)
+        curl = np.exp(-(((n - 0.01) / 0.012) ** 2)) * thick * 0.7
+        B.d[t][i, j, k] -= (on * thick + curl).astype(F)
+        o = n > 0.003
+        B.m[t][i[o], j[o], k[o]] = SKIN
+
+
 def sinew(B, a, b, r, sag=0.0, seed=1, strands=3, k=0.03):
     """A few cords of flesh between two points, thinner in the middle."""
     a, b = np.asarray(a, float), np.asarray(b, float)
@@ -167,14 +215,15 @@ def sinew(B, a, b, r, sag=0.0, seed=1, strands=3, k=0.03):
         o2 = rng.normal(0, 1.0, 3) * r * 1.3
         m = (a + b) / 2 + (o + o2) * 0.3 + np.array([0, -sag * L * (0.6 + 0.8 * rng.rand()), 0])
         q = r * (0.35 + 0.45 * rng.rand())
-        B.tube([a + o, a * 0.8 + b * 0.2 + o * 0.6, m, a * 0.2 + b * 0.8 + o2 * 0.6, b + o2], [q * 2.0, q * 1.0, q * 0.6, q * 0.9, q * 2.0], k, 0.0, 12)
+        B.tube([a + o, a * 0.8 + b * 0.2 + o * 0.6, m, a * 0.2 + b * 0.8 + o2 * 0.6, b + o2], [q * 0.7, q * 1.15, q * 0.55, q * 0.9, q * 1.9], max(k, 0.05), 0.0, 14)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # THE HEAD (the crown bone's origin; the face's centre is about (0, 1.2, 1.4))
 # ---------------------------------------------------------------------------------------------------------------------
 EYE = (0.66, 1.42, 1.17)  # the left big eye's centre (the right one is its mirror, a little lower: the mask slipped)
-EYE_R = 0.3
+EYE_R = 0.3  # the socket's measure
+EYE_RS = {1: 0.29, -1: 0.235}  # the balls: the left one bulges, the right one is blind and has shrunk
 SOCKET_DROP = 0.05
 TUSK_ROOT = (1.74, 0.02, 0.5)
 JAW_JOINT = (1.42, 0.62, -0.1)
@@ -186,9 +235,9 @@ def split_line(y, z):
 
 
 def mask(h):
-    """The whole death mask (doors() cuts it into the halves)."""
+    """The whole face (door() cuts it into the halves): a skull with what is left of its skin dried on it."""
     B = Vol((-1.75, -0.45, -0.15), (1.75, 3.2, 2.4), h)
-    B.mat = STONE
+    B.mat = SKIN
     B.ell((0, 1.62, 0.32), (1.4, 1.46, 1.28), 0.0)  # the skull
     B.ell((0, 0.78, 0.8), (0.9, 0.86, 0.82), 0.35)  # the lower half of the face
     B.ell((0, 0.3, 1.24), (0.72, 0.36, 0.58), 0.3)  # the upper jaw, pushed forward like a muzzle
@@ -246,24 +295,55 @@ def mask(h):
         c = np.array(big_eye(m))
         B.mat = FLESH
         B.add(lambda x, y, z, c=c: np.maximum(length(x - c[0], y - c[1], z - c[2]) - EYE_R * 1.28, z - c[2] - 0.13), c - EYE_R * 1.4, c + EYE_R * 1.4, 0.12)
-        B.cutm(lambda x, y, z, c=c: length(x - c[0], y - c[1], z - c[2]) - EYE_R * 1.02, c - EYE_R * 1.1, c + EYE_R * 1.1, 0.015, FLESH)
+        B.cutm(lambda x, y, z, c=c: length(x - c[0], y - c[1], z - c[2]) - EYE_RS[m] * 1.03, c - EYE_R * 1.1, c + EYE_R * 1.1, 0.015, FLESH)
         B.mat = SKIN
         e = EYE_R
-        for q in (0.0, 1.0):  # each lid is a stack of two folds
-            B.tube([c + [-m * e * 1.3, -e * 0.3, e * (0.42 - 0.1 * q)], c + [-m * e * 0.7, e * (0.34 + 0.28 * q), e * (0.92 - 0.12 * q)], c + [0, e * (0.52 + 0.3 * q), e * (1.0 - 0.18 * q)], c + [m * e * 0.7, e * (0.66 + 0.26 * q), e * (0.8 - 0.18 * q)], c + [m * e * 1.35, e * 0.62, e * 0.1]], [0.04, 0.075, 0.09, 0.075, 0.04], 0.07, 0.0, 16)
-            B.tube([c + [-m * e * 1.3, -e * 0.32, e * (0.42 - 0.1 * q)], c + [-m * e * 0.6, -e * (0.5 + 0.24 * q), e * (0.86 - 0.1 * q)], c + [0, -e * (0.46 + 0.28 * q), e * (0.94 - 0.12 * q)], c + [m * e * 0.75, -e * (0.04 + 0.28 * q), e * (0.82 - 0.14 * q)], c + [m * e * 1.35, e * 0.58, e * 0.1]], [0.035, 0.055, 0.065, 0.055, 0.035], 0.06, 0.0, 16)
-    B.mat = STONE
+        # the left one has no lid left: it cannot look away. Rags of the rim stand round it; over the blind one the brow has slid down
+        rag = np.random.RandomState(24)
+        if m > 0:
+            for k in range(15):
+                t = TAU * (k + 0.5 * rag.rand()) / 15
+                o = lambda q, zz: tuple(c + [math.cos(t) * e * q, math.sin(t) * e * q * 0.94, e * zz])
+                B.mat = SKIN if k % 3 else FLESH
+                B.tube([o(1.5, 0.35), o(1.12, 0.62), o(1.0 - 0.2 * rag.rand(), 0.78 + 0.1 * rag.rand())], [0.07, 0.05, 0.012], 0.05, 0.0, 8)
+        else:
+            for q in (0.0, 1.0):
+                B.tube([c + [e * 1.3, -e * 0.1, e * 0.4], c + [e * 0.7, e * (0.22 + 0.3 * q), e * 0.86], c + [0, e * (0.18 + 0.36 * q), e * 0.98], c + [-e * 0.7, e * (0.02 + 0.36 * q), e * 0.82], c + [-e * 1.35, -e * 0.3, e * 0.1]], [0.05, 0.08, 0.095, 0.085, 0.05], 0.06, 0.0, 16)
+            B.tube([c + [e * 1.3, -e * 0.3, e * 0.4], c + [e * 0.6, -e * 0.62, e * 0.74], c + [0, -e * 0.7, e * 0.78], c + [-e * 0.75, -e * 0.62, e * 0.66], c + [-e * 1.35, -e * 0.4, e * 0.1]], [0.035, 0.05, 0.06, 0.055, 0.035], 0.06, 0.0, 16)
+    B.mat = SKIN
     # what wept out of the sockets for centuries has worn a channel
     for m, x0 in ((1, 0.62), (1, 0.8), (-1, 0.58), (-1, 0.74)):
         p = curve([(m * x0, 1.12, 1.66), (m * (x0 + 0.05), 0.8, 1.6), (m * (x0 + 0.02), 0.42, 1.44)], 8)
         for a, b in zip(p[:-1], p[1:]):
             B.cut(lambda x, y, z, a=a, b=b: cone(x, y, z, a, b, 0.03, 0.03), np.minimum(a, b) - 0.05, np.maximum(a, b) + 0.05, 0.05)
-    weathered(B, 31, 0.8, keep=lambda x, y, z: 0.35 + 0.65 * sstep(0.9, 2.1, y))
+    hide(B, 31, 0.85, scale=1.25)
+    # the skin has shrunk: it is pulled in cords from the cheekbone to the lip, and torn between them
+    rng = np.random.RandomState(9)
+    for m in (-1, 1):
+        for i in range(9):
+            u = (i + 0.3 * rng.rand()) / 9
+            a = np.array([m * (0.42 + 0.78 * u), 1.02 + 0.16 * u, 1.6 - 0.62 * u])
+            b = np.array([m * (0.2 + 0.62 * u), 0.2 + 0.08 * u + 0.1 * rng.rand(), 1.76 - 0.5 * u])
+            c = (a + b) / 2 + [m * 0.03, 0.0, 0.03 + 0.05 * rng.rand()]
+            r = rng.uniform(0.022, 0.05)
+            B.mat = SKIN if i % 3 else FLESH
+            B.tube([a, c, b], [r * 1.7, r * 0.75, r * 1.5], 0.05, 0.0, 10)
     # the teeth last: nothing wears them
     for r, t, q in T:
-        tooth(B, r, t, q)
-    # the split's lips are broken stone
-    B.displace(lambda x, y, z: 0.07 * (0.3 + vnoise(x, y, z, 5, 91)) * sstep(0.2, 0.0, np.abs(x - split_line(y, z))) * sstep(0.9, 1.4, z), band=0.12)
+        tooth(B, r, t, q, gum=False)
+        B.mat = FLESH
+        c = np.array(r) + rng.normal(0, 0.02, 3)
+        B.ell(tuple(c), (q * rng.uniform(1.0, 1.35), q * rng.uniform(0.7, 1.9), q * 1.15), 0.05)
+    for i in range(17):
+        a = -1.25 + 2.5 * (i + 0.6 * rng.rand()) / 17
+        c = np.array([0.7 * math.sin(a), 0.26 + 0.04 * a * a, 1.16 + 0.68 * math.cos(a)])
+        L = float(np.clip(rng.lognormal(-1.5, 0.55), 0.08, 0.5))
+        B.mat = SKIN if rng.rand() < 0.65 else FLESH
+        w = rng.uniform(0.03, 0.06)
+        B.tube([c + [0, 0.1, -0.03], c + [0, -0.03, 0.03], c + [rng.normal(0, 0.03), -L * 0.6, 0.05], c + [rng.normal(0, 0.05), -L, 0.03]], [w * 1.7, w * 1.3, w * 0.7, w * 0.12], 0.05, 0.0, 10)
+    B.splat(97, 0.03, 5.0, (-0.95, -0.2, 0.7), (0.95, 0.35, 2.1), 0.08, FLESH)
+    # the split's lips are torn, and swollen
+    B.displace(lambda x, y, z: 0.075 * (0.55 - 1.1 * fbm(x, y, z, 3.5, 91, 3)) * sstep(0.2, 0.0, np.abs(x - split_line(y, z))) * sstep(0.9, 1.4, z), band=0.12)
     return B
 
 
@@ -303,7 +383,10 @@ def upper_teeth():
             x, z = 0.66 * math.sin(a), 1.16 + 0.62 * math.cos(a)
             y = 0.06 + 0.05 * a
             j = rng.uniform(-1, 1, 3) * 0.03
-            L = L * rng.uniform(0.78, 1.1)
+            L = L * rng.uniform(0.55, 1.25)
+            j[0] *= 2.4
+            if rng.rand() < 0.12:
+                L *= 0.4  # broken off
             out.append(((m * x, y, z), (m * (x * 0.97) + j[0], y - L, z + 0.03 - 0.05 * a + j[2]), q))
     return out
 
@@ -317,7 +400,7 @@ def door(side, h):
     l = split_line(y, z)
     d = (l + gap - x) if side > 0 else (x - l + gap)
     d = np.broadcast_to(d + 0.02 * (fbm(x, y, z, 5.0, 92, 2) - 0.5), B.d.shape)
-    B.m = np.where((d > B.d - 0.02) & (np.abs(d) < 0.2), np.where(np.broadcast_to(z, B.d.shape) > 1.5, STONE, FLESH), B.m).astype(np.uint8)
+    B.m = np.where((d > B.d - 0.02) & (np.abs(d) < 0.2), FLESH, B.m).astype(np.uint8)
     B.d = smax(B.d, d, 0.02)
     # keep this side's half of the grid
     i0 = int((0.0 - 0.35 - B.lo[0]) / B.h)
@@ -332,20 +415,37 @@ def door(side, h):
 
 
 def row(side, h):
-    """The teeth on the split edge of one half: they lock into the other half's when the face is shut."""
-    B = Vol((-0.45, -0.12, 0.75), (0.45, 2.75, 1.75), h) if side > 0 else Vol((-0.45, -0.12, 0.75), (0.45, 2.75, 1.75), h)
-    rng = np.random.RandomState(40 + side)
-    ys = np.arange(0.2, 2.62, 0.21) + (0.105 if side > 0 else 0.0)
-    pts = []
-    for y in ys:
-        zf = 1.52 - 0.32 * max(0.0, (y - 1.55)) ** 1.5 - 0.12 * max(0.0, 0.7 - y)
-        pts.append((side * 0.2, y, zf - 0.08))
+    """The teeth along the torn edge of one half: grown, not set: crowded, crossed, some snapped, some long as a hand."""
+    B = Vol((-0.62, -0.2, 0.7), (0.62, 2.85, 1.95), h)
+    rng = np.random.RandomState(46 + side)
+    front = lambda y: 1.52 - 0.32 * max(0.0, (y - 1.55)) ** 1.5 - 0.12 * max(0.0, 0.7 - y)
+    ys = np.linspace(0.12, 2.62, 26)
+    pts = [(side * (0.2 + 0.05 * math.sin(3.1 * y + side)), y, front(y) - 0.1 + 0.03 * math.sin(7 * y)) for y in ys]
     B.mat = FLESH
-    B.tube(pts, [0.1] * len(pts), 0.0, 0.05, 40)
-    for (x, y, z) in pts:
-        L = rng.uniform(0.2, 0.3)
-        tooth(B, (x - side * 0.04, y, z + 0.02), (x - side * (0.06 + L), y + rng.uniform(-0.03, 0.03), z + 0.05), rng.uniform(0.066, 0.085), k=0.015)
-    B.splat(41, 0.02, 5.0)
+    B.tube(pts, [0.1 + 0.035 * math.sin(4.3 * y + 2) for y in ys], 0.0, 0.05, 50)
+    y = 0.16
+    while y < 2.58:
+        for back in (0, 1):
+            if rng.rand() < (0.1, 0.5)[back]:
+                continue
+            L = float(np.clip(rng.lognormal(-1.5, 0.45), 0.09, 0.44)) * (1, 0.62)[back]
+            r = np.clip(0.035 + 0.13 * L, 0.035, 0.085)
+            z = front(y) - 0.02 - 0.17 * back + rng.uniform(-0.03, 0.03)
+            x = side * (0.17 + 0.05 * math.sin(3.1 * y + side))
+            root = np.array([x, y + rng.uniform(-0.04, 0.04), z])
+            d = np.array([-side, rng.normal(0, 0.42), rng.normal(0.18, 0.3)])
+            d /= np.linalg.norm(d)
+            hook = np.array([0, -0.25 + 0.5 * rng.rand(), 0.3 * rng.rand()])
+            tip = root + d * L
+            B.mat = TOOTH
+            if rng.rand() < 0.16:
+                B.tube([root, root + d * L * 0.45], [r, r * 0.72], 0.012, 0.0, 6)
+            else:
+                B.tube([root, root + d * L * 0.5 + hook * L * 0.35, tip], [r, r * 0.74, r * 0.08], 0.012, 0.0, 8)
+            B.mat = FLESH
+            B.ell(tuple(root), (r * 1.6, r * 1.35, r * 1.5), 0.05)
+        y += rng.uniform(0.09, 0.2)
+    B.splat(41, 0.03, 4.0)
     return B
 
 
@@ -359,38 +459,42 @@ def jaw(side, h):
     B.ell((m * JAW_JOINT[0], JAW_JOINT[1], JAW_JOINT[2]), (0.17, 0.15, 0.13), 0.0)
     B.tube([(m * 1.42, 0.58, -0.1), (m * 1.36, 0.1, 0.06), (m * 1.2, -0.42 + low, 0.3)], [0.13, 0.17, 0.2], 0.05)
     B.tube([(m * 1.26, 0.3, 0.1), (m * 1.22, 0.02, 0.3), (m * 1.14, -0.3 + low, 0.42)], [0.06, 0.1, 0.13], 0.1)  # the coronoid blade
-    B.mat = STONE
-    # the stone chin the mask wore, cracked away from the bone toward the joint
+    B.mat = SKIN
+    # the skin of the chin, shrunk on the bone
     B.tube([(m * 1.22, -0.44 + low, 0.3), (m * 0.98, -0.62 + low, 0.86), (m * 0.6, -0.76 + low, 1.38), (m * 0.13, -0.82 + low, 1.62)], [0.17, 0.2, 0.23, 0.25], 0.12, 0.08)
     B.ell((m * 0.2, -1.0 + low, 1.62), (0.24, 0.24, 0.26), 0.18)
     B.tube([(m * 1.04, -0.36 + low, 0.6), (m * 0.86, -0.42 + low, 1.12), (m * 0.52, -0.44 + low, 1.5), (m * 0.16, -0.44 + low, 1.7)], [0.1, 0.12, 0.13, 0.12], 0.1, 0.06)  # the gum's shelf
-    # two pointed plaits of a stone beard, one broken short
-    for x, z, L in ((0.14, 1.66, 0.62), (0.42, 1.5, 0.42 if side > 0 else 0.2), (0.72, 1.2, 0.26)):
-        B.tube([(m * x, -1.0 + low, z), (m * (x + 0.02), -1.0 - L * 0.6 + low, z + 0.03), (m * (x - 0.02), -1.02 - L + low, z - 0.05)], [0.13, 0.09, 0.03], 0.08)
+    # what has come away and hangs: rags of skin, strings
+    rag = np.random.RandomState(80 + side)
+    for x, z, L in ((0.12, 1.66, 0.34), (0.3, 1.58, 0.62 if side > 0 else 0.3), (0.5, 1.44, 0.42), (0.74, 1.2, 0.6 if side < 0 else 0.35), (0.98, 0.86, 0.45)):
+        B.mat = SKIN if rag.rand() < 0.6 else FLESH
+        q = rag.uniform(0.045, 0.085)
+        B.tube([(m * x, -0.9 + low, z), (m * (x + 0.04 * rag.normal()), -1.0 - L * 0.5 + low, z + 0.03 * rag.normal()), (m * (x + 0.06 * rag.normal()), -1.02 - L + low, z + 0.05 * rag.normal())], [q * 2.2, q, q * 0.2], 0.1)
     # cut where the jaw broke in two
     s, g = B.region(B.lo, B.lo + (np.array(B.n) - 1) * B.h)
     c = m * 0.03 + 0.05 * (fbm(g[0], g[1], g[2], 3.0, 61, 2) - 0.5)
     e = np.broadcast_to((c - g[0]) if m > 0 else (g[0] - c), B.d.shape)
     B.m = np.where((e > B.d - 0.03), BONE, B.m).astype(np.uint8)
     B.d = smax(B.d, e, 0.02)
-    weathered(B, 60 + side, 0.6)
+    hide(B, 60 + side, 0.8, scale=1.25)
+    flay(B, 64 + side, 1.7, 0.4, 0.025, (BONE,))
     # the lower teeth
     rng = np.random.RandomState(50 + side)
     for a, L, q in ((0.12, 0.34, 0.08), (0.3, 0.32, 0.075), (0.5, 0.5, 0.095), (0.7, 0.34, 0.085), (0.9, 0.3, 0.085), (1.1, 0.26, 0.08)):
         x, z = 0.72 * math.sin(a) + 0.03, 1.08 + 0.62 * math.cos(a)
         y = -0.36 + low + 0.03 * a
-        L *= rng.uniform(0.75, 1.1)
-        tooth(B, (m * x, y, z), (m * (x + 0.03 + rng.uniform(-0.03, 0.03)), y + L, z + 0.06 * math.cos(a)), q)
+        L *= rng.uniform(0.5, 1.3)
+        tooth(B, (m * x, y, z), (m * (x + 0.03 + rng.uniform(-0.1, 0.1)), y + L, z + 0.06 * math.cos(a) + rng.uniform(-0.05, 0.08)), q * rng.uniform(0.8, 1.15))
     # what still holds it: cords from the cheek (these stretch: build_mason_sculpt weights them to the head at the top)
     for i, (a, b) in enumerate((((1.2, 1.0, 0.55), (1.18, -0.3, 0.5)), ((1.02, 0.78, 0.82), (1.02, -0.36, 0.78)), ((0.82, 0.42, 1.02), (0.86, -0.42, 1.02)), ((1.3, 1.0, 0.2), (1.26, -0.2, 0.2)))):
-        sinew(B, (m * a[0], a[1], a[2]), (m * b[0], b[1] + low, b[2]), 0.055, 0.0, 70 + i + side, 6)
+        sinew(B, (m * (a[0] - 0.12), a[1] + 0.08, a[2] - 0.06), (m * b[0], b[1] + low, b[2]), 0.05, 0.0, 70 + i + side, 6)
     B.mat = FLESH
     B.tube([(m * 1.2, -0.3 + low, 0.24), (m * 0.9, -0.52 + low, 0.7), (m * 0.3, -0.6 + low, 1.25)], [0.12, 0.13, 0.12], 0.08)  # the floor of the mouth
     return B
 
 
 def cowl(h):
-    """The mason's hood in stone, the mantle over the neck, the sockets the tusks sit in, the nails and candle ends of its worshippers."""
+    """The hood: a hide that was never its own, grown to the skull, its torn mantle over the neck; spines; the sockets the tusks sit in."""
     B = Vol((-2.75, -2.35, -3.15), (2.75, 4.35, 2.35), h)
     f = Frame((0, 1.2, -0.22), 1.86)
 
@@ -408,7 +512,7 @@ def cowl(h):
         inn = smax(ellipsoid(x, y, z, (0.33, 0.02, 0.15), (1.23, 1.28, 1.62)), ellipsoid(x, y, z, (-0.33, 0.02, 0.15), (1.23, 1.28, 1.62)), 0.08)
         return smax(smax(out, -inn, 0.05), z - zr, 0.05) * 0.8
 
-    B.mat = STONE
+    B.mat = SKIN
     B.add(lambda x, y, z: hood(*f.inv(x, y, z)) * f.s, (-2.75, -1.9, -3.1), (2.75, 4.3, 2.3))
 
     def mantle(x, y, z):
@@ -422,22 +526,23 @@ def cowl(h):
         return smax(d, -(y + 1.25 + 0.4 * (fbm(x, y, z, 1.4, 16, 2) - 0.5)) - 0.25 * np.abs(x), 0.05) * 0.75
 
     B.add(mantle, (-2.3, -2.3, -3.1), (2.3, 2.4, 0.4), 0.12)
-    # iron: the band that holds the hood shut over the brow, and the nails that hold the band
-    B.mat = IRON
-    for i in range(9):
-        a = (i - 4) * 0.33
+    hide(B, 17, 1.25, band=0.1, scale=0.8)
+    # spines: they came up through the hide, no two alike, most of them on one side
+    rng = np.random.RandomState(21)
+    for i in range(13):
+        a = rng.normal(0.25, 0.85)
+        zz = rng.uniform(-0.75, 0.42)
         n = np.array([math.sin(a), math.cos(a) * 1.12, 0])
-        c = f.p(n[0] * 1.03, 0.08 + n[1] * 1.02, 0.42 - 0.1 * abs(a))
-        c = np.array(c)
-        d = np.array([n[0], n[1], 0.5 + 0.1 * (i % 3)])
+        c = np.array(f.p(n[0] * 1.0, 0.08 + n[1] * 1.0, zz))
+        d = np.array([n[0], n[1], -0.5 + 0.5 * rng.rand()]) + rng.normal(0, 0.16, 3)
         d /= np.linalg.norm(d)
-        L = (0.5, 0.75, 0.42, 0.95, 0.62, 0.36, 0.85, 0.55, 0.7)[i]
-        bend = np.array([0.1 * ((i * 7) % 3 - 1), 0, 0.12])
-        B.tube([c - d * 0.25, c + d * L * 0.6, c + d * L + bend * L], [0.066, 0.055, 0.045], 0.015, 0.01, 6)
-        e, q = c + d * L + bend * L, d + bend * 0.6
-        q /= np.linalg.norm(q)
-        R = rot_between((0, 0, 1), q)
-        B.add(lambda x, y, z, e=e, R=R: box(*(R[0, j] * (x - e[0]) + R[1, j] * (y - e[1]) + R[2, j] * (z - e[2]) for j in range(3)), (0, 0, 0), (0.095, 0.095, 0.03), 0.02), e - 0.16, e + 0.16, 0.03)
+        L = float(np.clip(rng.lognormal(-0.75, 0.5), 0.2, 1.25))
+        w = rng.normal(0, 0.3, 3) * L
+        q = 0.05 + 0.055 * L
+        B.mat = BONE
+        B.tube([c - d * 0.3, c + d * L * 0.4 + w * 0.25, c + d * L * 0.75 + w * 0.6, c + d * L + w], [q * 1.3, q, q * 0.6, q * 0.1], 0.02, 0.01, 12)
+        B.mat = FLESH
+        B.ell(tuple(c + d * 0.02), (q * 2.1, q * 2.1, q * 2.1), 0.12)
     # the sockets of the tusks: a ring of bone pushed out of the cheek through the stone, gum round the root
     for m in (-1, 1):
         r = np.array([m * TUSK_ROOT[0], TUSK_ROOT[1], TUSK_ROOT[2]])
@@ -447,40 +552,18 @@ def cowl(h):
         B.mat = FLESH
         ax = np.array([m * 0.86, 0.02, 0.5])
         ax /= np.linalg.norm(ax)
-        for t, q in ((0.18, 0.47), (0.3, 0.43)):
-            c = r + ax * t
-            u = np.cross(ax, [0, 1, 0])
-            u /= np.linalg.norm(u)
-            v = np.cross(u, ax)
-            ring = [tuple(c + (u * math.cos(k * TAU / 16) + v * math.sin(k * TAU / 16)) * q * 0.94) for k in range(17)]
-            B.chain(ring, [0.085] * 17, 0.05, 0.03)
+        u = np.cross(ax, [0, 1, 0])
+        u /= np.linalg.norm(u)
+        v = np.cross(u, ax)
+        rg = np.random.RandomState(26 + m)
+        for k in range(22):  # swollen flesh, pushed out by the root in lumps and rags
+            a = TAU * (k + 0.6 * rg.rand()) / 22
+            o = lambda q, t: r + (u * math.cos(a) + v * math.sin(a)) * q + ax * t
+            t1 = rg.uniform(0.12, 0.42)
+            rg.rand()
+            B.tube([o(0.5, -0.32), o(0.5 + 0.05 * rg.rand(), -0.02), o(0.45, t1 * 0.7), o(0.4, t1)], [0.08, rg.uniform(0.08, 0.14), 0.08, 0.02], 0.09, 0.0, 10)
+        B.mat = FLESH
         B.cutm(lambda x, y, z, r=r, ax=ax: cone(x, y, z, r - ax * 0.05, r + ax * 0.6, 0.37, 0.4), np.minimum(r, r + ax * 0.6) - 0.42, np.maximum(r, r + ax * 0.6) + 0.42, 0.03, FLESH)
-    # wax: candle ends on the hood's shoulders and brow, run down the folds
-    B.mat = WAX
-    rng = np.random.RandomState(5)
-    for x, z, H, r in ((0.95, -0.7, 0.34, 0.12), (1.25, -0.95, 0.2, 0.1), (0.72, -1.05, 0.46, 0.11), (-0.82, -0.85, 0.26, 0.12), (-1.15, -1.1, 0.4, 0.1), (-0.5, -1.35, 0.2, 0.13)):
-        s, g = B.region((x - 0.02, 1.2, z - 0.02), (x + 0.02, 4.3, z + 0.02))
-        col = B.d[s][B.d[s].shape[0] // 2, :, B.d[s].shape[2] // 2]
-        ins = np.nonzero(col < 0)[0]
-        if not len(ins):
-            continue
-        y = float(B.lo[1] + (s[1].start + ins[-1]) * h)
-        B.cone((x, y - 0.08, z), (x, y + H, z), r * 1.15, r, 0.05)
-        B.dig((x, y + H + r * 0.9, z), (r * 0.8, r * 0.55, r * 0.8), 0.02)
-        B.cone((x, y + H, z), (x + 0.01, y + H + r * 1.2, z), 0.014, 0.012, 0.01)
-        for j in range(5):
-            a = rng.rand() * TAU
-            p0 = np.array([x + math.cos(a) * r * 1.02, y + H * rng.uniform(0.5, 1.0) + 0.05, z + math.sin(a) * r * 1.02])
-            L = rng.uniform(0.25, 0.7)
-            q = [tuple(p0)]
-            for _ in range(4):
-                p0 = p0 + [math.cos(a) * L * 0.12, -L * 0.25, math.sin(a) * L * 0.12]
-                # stay on the stone
-                i, jx, kx = [int(np.clip((p0[n] - B.lo[n]) / h, 0, B.n[n] - 1)) for n in range(3)]
-                q.append(tuple(p0))
-            B.chain(q, [0.03, 0.036, 0.034, 0.03, 0.045], 0.03, 0.01)
-    B.mat = STONE
-    weathered(B, 17, 1.0, band=0.1)
     # the neck: a rope of muscle from the skull's base back into the column (weighted to the first blocks by the builder)
     B.mat = FLESH
     B.tube([(0, 0.9, -0.2), (0, 0.4, -1.0), (0, 0.05, -1.55), (0, 0.0, -1.85)], [0.95, 0.86, 0.78, 0.76], 0.12, 0.15)
@@ -490,70 +573,84 @@ def cowl(h):
         B.tube([(c * 0.95, 0.75 + q * 0.95, -0.25), (c * 0.86 + 0.1 * q, 0.35 + q * 0.84, -1.05), (c * 0.74, q * 0.76, -1.85)], [0.1, 0.17, 0.12], 0.06, 0.05, 8)
     B.cutm(lambda x, y, z: length(x, y - 0.55 - 0.3 * z) - 0.72 + 0.1 * np.maximum(-z, 0), (-0.8, -0.6, -1.4), (0.8, 1.7, 0.6), 0.05, FLESH)  # the mouth of the throat
     s, g = B.region((-1.6, -1.6, -0.9), (1.6, 2.6, 0.9))
-    lining = np.broadcast_to(ellipsoid(*g, (0, 1.25, 0.2), (1.62, 2.0, 1.4)), B.d[s].shape)
-    B.m[s] = np.where((lining < 0) & (B.m[s] == STONE), FLESH, B.m[s])
+    lining = np.broadcast_to(ellipsoid(*g, (0, 1.25, 0.2), (1.62, 2.0, 1.4)), B.d[s].shape)  # inside it is raw
+    B.m[s] = np.where((lining < 0) & (B.m[s] == SKIN), FLESH, B.m[s])
     return B
 
 
+def hair_paths():
+    """The strands: (points, root radius) in sculpt space. They lie on the hood, then hang; some fall over the face."""
+    rng = np.random.RandomState(33)
+    C, R = np.array([0, 1.25, -0.2]), np.array([1.98, 2.02, 2.05])
+    out = []
+    # azimuth (0 = over the face, + = the creature's left), how high up the scalp it grows, its length
+    spec = [(-0.36, 0.5, 3.0), (-0.52, 0.6, 3.5), (-0.2, 0.42, 2.3), (-0.7, 0.5, 2.9), (0.08, 0.4, 1.5), (0.26, 0.45, 2.5), (0.62, 0.55, 3.1), (0.84, 0.6, 3.6)]
+    spec += [(s * a, e, L) for s in (-1, 1) for a, e, L in ((1.05, 0.62, 3.5), (1.3, 0.75, 3.0), (1.55, 0.6, 3.8), (1.85, 0.7, 3.2), (2.2, 0.62, 3.6), (2.6, 0.7, 3.0))]
+    for az, e, L in spec:
+        az += rng.normal(0, 0.07)
+        L *= rng.uniform(0.85, 1.12)
+        p = np.array([math.sin(az) * e * 0.8, math.sqrt(max(0.0, 1 - (e * 0.8) ** 2)), math.cos(az) * e * 0.8])
+        q = C + p * (R + 0.02)
+        pts, step = [q.copy()], 0.13
+        v = np.array([math.sin(az), 0.0, math.cos(az)]) * 0.5
+        for _ in range(int(L / step)):
+            v = v * 0.8 + np.array([0, -0.45, 0]) + rng.normal(0, 0.035, 3)
+            n = pts[-1] + v / np.linalg.norm(v) * step
+            u = (n - C) / (R + 0.05)
+            l = np.linalg.norm(u)
+            if l < 1:
+                n = C + u / l * (R + 0.05)
+            pts.append(n)
+        out.append((np.array(pts), rng.uniform(0.065, 0.12)))
+    return out
+
+
 def nimbus(h):
-    """The saint's halo: a broken iron ring with rays, wrought and rusted, on struts out of the hood's back."""
-    R, cy, cz = 2.55, 1.5, -0.95
-    B = Vol((-3.75, -2.15, -1.75), (3.75, 5.65, -0.3), h)
-    B.mat = IRON
-    gap = (0.42, 0.98)  # the angle (from +x, counter-clockwise) where it is gone
+    """Hair, long and wet, matted into ropes (the part keeps the bone the old halo had: it swings on it)."""
+    paths = hair_paths()
+    lo = np.min([p.min(0) for p, _ in paths], 0) - 0.3
+    hi = np.max([p.max(0) for p, _ in paths], 0) + 0.3
+    B = Vol(tuple(lo), tuple(hi), h)
+    B.mat = HAIR
+    rng = np.random.RandomState(34)
+    for P, r in paths:
+        n = len(P) * 2
+        C = curve(P, n)
+        t = np.linspace(0, 1, n + 1)
+        T = np.gradient(C, axis=0)
+        T /= np.linalg.norm(T, axis=1, keepdims=True)
+        A = np.cross(T, [0.3, 0.1, 1.0])
+        A /= np.linalg.norm(A, axis=1, keepdims=True)
+        D = np.cross(T, A)
+        ph = rng.uniform(0, TAU)
+        for k in range(2 + (r > 0.09)):  # tresses wound loosely, parting at the end
+            a = ph + TAU * k / (2 + (r > 0.09)) + t * rng.uniform(3, 6)
+            o = r * (0.55 + 1.1 * t**2.5)
+            q = C + (A * np.cos(a)[:, None] + D * np.sin(a)[:, None]) * o[:, None]
+            w = r * 0.86 * np.interp(t, [0, 0.12, 0.6, 1], [0.6, 1.0, 0.72, 0.1]) * rng.uniform(0.8, 1.1)
+            B.chain([tuple(v) for v in q], [float(v) for v in w], 0.03)
+    B.displace(lambda x, y, z: 0.012 * np.sin(38 * x + 30 * z + 7 * fbm(x, y * 0.5, z, 2.0, 35, 2)), band=0.04)
+    return B
 
-    def ring(rr, w, t, zoff=0.0):
-        def fn(x, y, z):
-            a = np.arctan2(y - cy, x)
-            q = length(x, y - cy) - rr - 0.035 * np.sin(a * 3 + 1) - 0.02 * np.sin(a * 7)
-            d = box(q, 0 * q, z - cz - zoff - 0.05 * np.sin(a * 2), (0, 0, 0), (w, 1, t), 0.03)
-            o = np.maximum(gap[0] - a, a - gap[1])  # < 0 inside the gap
-            return np.maximum(d, -o * rr)
 
-        return fn
+def strings_spec():
+    """What still ties the two halves of the face together: (left end, right end, radius)."""
+    rng = np.random.RandomState(61)
+    out = []
+    for i in range(15):
+        y = 0.18 + 2.25 * (i + 0.6 * rng.rand()) / 15
+        z = 1.34 - 0.3 * max(0.0, y - 1.5) ** 1.5 - 0.35 * rng.rand()
+        out.append((np.array([0.33, y + rng.normal(0, 0.12), z]), np.array([-0.33, y + rng.normal(0, 0.12), z + rng.normal(0, 0.06)]), float(np.clip(rng.lognormal(-3.35, 0.45), 0.018, 0.075))))
+    return out
 
-    B.add(ring(R, 0.1, 0.075), (-2.8, -1.3, -1.3), (2.8, 4.3, -0.6))
-    B.add(ring(R - 0.34, 0.035, 0.04), (-2.4, -0.9, -1.3), (2.4, 3.95, -0.6))
-    n = 26
-    lens = (1.5, 0.45, 0.9, 0.4, 1.25, 0.5, 0.75, 0.42)
-    for i in range(n):
-        a = TAU * (i + 0.5) / n
-        ang = math.atan2(math.sin(a), math.cos(a))
-        if gap[0] - 0.06 < ang < gap[1] + 0.06:
-            continue
-        c, s = math.cos(a), math.sin(a)
-        L = lens[i % 8] * (0.62 if abs(c) > 0.75 else 1.0) * (0.5 if s < -0.4 else 1.0)
-        if i in (7, 15, 20):
-            L *= 0.35  # snapped off
-        z0 = cz + 0.05 * math.sin(a * 2)
-        p = [np.array([c * (R - 0.36), cy + s * (R - 0.36), z0]), np.array([c * (R + 0.02), cy + s * (R + 0.02), z0]), np.array([c * (R + L * 0.55), cy + s * (R + L * 0.55), z0 - 0.08 * L]), np.array([c * (R + L), cy + s * (R + L), z0 + 0.16 * L])]
-        side = np.array([-s, c, 0]) * (0.07 if i % 2 else -0.07) * min(L, 1.0)
-        p[2] = p[2] + side
-        long_ = L > 0.55
-        B.tube(p, [0.035, 0.06 if long_ else 0.045, 0.055 if long_ else 0.035, 0.012 if i not in (7, 15, 20) else 0.05], 0.04, 0.02, 9)
-        if long_ and L > 0.7:  # barbs
-            for t, sg in ((0.35, 1), (0.55, -1)):
-                q = np.array([c * (R + L * t), cy + s * (R + L * t), z0])
-                e = q + np.array([-s, c, 0]) * sg * 0.17 + np.array([c, s, 0]) * -0.1
-                B.cone(tuple(q), tuple(e), 0.04, 0.008, 0.03)
-        if i % 2 == 0:
-            B.ell((c * R, cy + s * R, z0 + 0.06), (0.085, 0.085, 0.06), 0.02)  # rivets
-    # struts to the hood
-    for a in (0.15, 1.35, 1.95, 2.95, 3.9, 5.5):
-        c, s = math.cos(a), math.sin(a)
-        B.tube([(c * R, cy + s * R, cz), (c * (R - 0.45), cy + s * (R - 0.45), cz + 0.12), (c * 1.15, cy + s * 1.2, cz - 0.1)], [0.05, 0.045, 0.06], 0.03, 0.02, 8)
-    # chain ends that hang from it
-    rng = np.random.RandomState(3)
-    for a, n_l in ((3.5, 5), (5.95, 4), (4.2, 3)):
-        p = np.array([math.cos(a) * R, cy + math.sin(a) * R - 0.06, cz])
-        for j in range(n_l):
-            q = p + [0.02 * rng.normal(), -0.17, 0.02 * rng.normal()]
-            turn = j % 2
-            e = np.array([0.045, 0, 0]) if turn else np.array([0, 0, 0.045])
-            loop = [p + e * 0.3, p + e, q + e, q + e * 0.3, q - e * 0.3, q - e, p - e, p - e * 0.3, p + e * 0.3]
-            B.chain([tuple(v) for v in loop], [0.02] * 9, 0.004, 0.01)
-            p = q
-    B.displace(lambda x, y, z: 0.014 * (fbm(x, y, z, 7, 33, 3) - 0.45) + 0.012 * sstep(0.4, 0.1, cells(x, y, z, 9, 34)), band=0.05)
+
+def strings(h):
+    """Strings of flesh and slime across the split: skinned to both halves, they draw out thin when the face opens (build_mason_sculpt.py)."""
+    B = Vol((-0.5, -0.15, 0.55), (0.5, 2.9, 1.6), h)
+    B.mat = FLESH
+    for a, b, r in strings_spec():
+        m = (a + b) / 2 + [0, -0.05 - r, 0]
+        B.tube([a, a * 0.7 + b * 0.3 + [0, -0.03, 0], m, a * 0.3 + b * 0.7 + [0, -0.03, 0], b], [r * 2.6, r * 1.0, r * 0.6, r * 1.0, r * 2.6], 0.02, 0.0, 14)
     return B
 
 
@@ -566,9 +663,9 @@ def fangs(h):
     pts = [(math.cos(TAU * i / n) * (0.93 + 0.03 * math.sin(5 * TAU * i / n)), math.sin(TAU * i / n) * 0.93, -0.12 + 0.04 * math.sin(3 * TAU * i / n)) for i in range(n + 1)]
     B.chain(pts, [0.16] * (n + 1), 0.0, 0.04)
     for i in range(17):
-        a = TAU * (i + 0.25 * rng.uniform(-1, 1)) / 17
+        a = TAU * (i + 0.8 * rng.uniform(-1, 1)) / 17
         c, s = math.cos(a), math.sin(a)
-        L = (0.62 if i % 3 == 0 else 0.42) * rng.uniform(0.85, 1.15)
+        L = float(np.clip(rng.lognormal(-0.78, 0.4), 0.16, 0.85))
         r0 = 0.9
         p = [(c * r0, s * r0, -0.05), (c * (r0 - 0.08), s * (r0 - 0.08), L * 0.55), (c * (r0 - 0.08 - L * 0.55), s * (r0 - 0.08 - L * 0.55), L * 0.95)]
         B.mat = TOOTH
@@ -609,41 +706,32 @@ def arm(h):
     B.mat = FLESH
     # the muscles that are left: strips from joint to joint
     for pts, r in (
-        ([(0.03, 0.02, -0.12), (0.1, 0.05, 0.45), (0.06, 0.3, 1.05)], [0.15, 0.12, 0.03]),
-        ([(-0.05, 0.05, -0.1), (-0.11, 0.2, 0.5), (-0.05, 0.42, 1.08)], [0.14, 0.09, 0.03]),
-        ([(0.0, -0.08, -0.05), (0.0, 0.0, 0.6), (0.02, 0.24, 1.2)], [0.13, 0.11, 0.035]),
-        ([(0.05, 0.38, 1.24), (0.1, 0.24, 1.58), (0.06, 0.03, 2.35)], [0.05, 0.1, 0.03]),
-        ([(-0.03, 0.34, 1.24), (-0.1, 0.24, 1.65), (-0.05, 0.02, 2.35)], [0.05, 0.085, 0.028]),
-        ([(0.02, 0.2, 1.28), (0.02, 0.1, 1.7), (0.0, -0.05, 2.36)], [0.05, 0.075, 0.026]),
+        ([(0.03, 0.02, -0.12), (0.1, 0.05, 0.45), (0.06, 0.3, 1.05)], [0.19, 0.16, 0.05]),
+        ([(-0.05, 0.05, -0.1), (-0.11, 0.2, 0.5), (-0.05, 0.42, 1.08)], [0.18, 0.12, 0.045]),
+        ([(0.0, -0.08, -0.05), (0.0, 0.0, 0.6), (0.02, 0.24, 1.2)], [0.17, 0.15, 0.05]),
+        ([(0.05, 0.38, 1.24), (0.1, 0.24, 1.58), (0.06, 0.03, 2.35)], [0.07, 0.13, 0.045]),
+        ([(-0.03, 0.34, 1.24), (-0.1, 0.24, 1.65), (-0.05, 0.02, 2.35)], [0.065, 0.11, 0.04]),
+        ([(0.02, 0.2, 1.28), (0.02, 0.1, 1.7), (0.0, -0.05, 2.36)], [0.06, 0.1, 0.036]),
     ):
         B.tube(pts, r, 0.03, 0.02, 10)
     B.displace(lambda x, y, z: 0.014 * np.sin(length(x, y - 0.3) * 0 + np.arctan2(x, y - 0.2) * 16 + 5 * fbm(x, y, z, 1.6, 4, 2)) * sstep(0.02, 0.1, 0.2 + 0 * x), band=0.05)  # fibres
-    # rags of skin, a sleeve of wrappings at the wrist, an iron cuff on the shoulder
+    # the skin is still on most of it, split along the muscles, hanging off the elbow in strips
     B.mat = SKIN
-    for i in range(7):
-        z = 1.95 + i * 0.075
-        a = i * 1.3
-        c = curve([(0.05, 0.22, 1.8), (0.0, 0.0, 2.45)], 10)
-        yy = float(np.interp(z, c[:, 2], c[:, 1]))
-        ring = [(math.cos(k * TAU / 14 + a) * 0.145, yy + math.sin(k * TAU / 14 + a) * 0.115, z + 0.04 * math.sin(k * TAU / 14 + i)) for k in range(15)]
-        B.chain(ring, [0.034] * 15, 0.012, 0.01)
-    B.tube([(0.1, 0.3, 1.2), (0.2, 0.05, 1.32), (0.17, -0.22, 1.38)], [0.03, 0.05, 0.012], 0.03, 0.01, 8)  # a hanging strip
-    B.tube([(-0.08, 0.1, 0.62), (-0.18, -0.12, 0.72), (-0.15, -0.34, 0.7)], [0.03, 0.045, 0.01], 0.03, 0.01, 8)
-    B.mat = IRON
-    ring = [(math.cos(k * TAU / 18) * 0.25, 0.1 + math.sin(k * TAU / 18) * 0.25, 0.3) for k in range(19)]
-    B.chain(ring, [0.05] * 19, 0.0, 0.01)
-    B.chain([(p[0], p[1] - 0.01, p[2] + 0.09) for p in ring], [0.035] * 19, 0.02, 0.01)
+    for pts, r in (
+        ([(0.1, 0.3, 1.2), (0.2, 0.05, 1.32), (0.17, -0.3, 1.4)], [0.05, 0.05, 0.008]),
+        ([(-0.08, 0.1, 0.62), (-0.18, -0.12, 0.72), (-0.15, -0.42, 0.7)], [0.05, 0.045, 0.008]),
+        ([(0.02, -0.02, 1.9), (0.05, -0.2, 1.96), (0.02, -0.46, 1.9)], [0.045, 0.035, 0.008]),
+    ):
+        B.tube(pts, r, 0.05, 0.01, 10)
+    flay(B, 71, 2.2, 0.62, 0.022, (FLESH, BONE))
+    hide(B, 73, 0.4, band=0.05, scale=2.4)
     B.splat(9, 0.012, 6.0, band=0.05)
     return B
 
 
-def claw(h):
-    """The hand at the end of an arm: a skeleton hand with too long fingers. Wrist at the origin, fingers to +z, palm down (-y), thumb to +x."""
-    B = Vol((-0.75, -1.05, -0.2), (0.8, 0.35, 1.5), h)
-    B.mat = BONE
-    for i in range(7):  # the wrist's pebbles
-        a = i * 2.4
-        B.ell((0.085 * math.cos(a) * (i % 3 + 1) / 2, 0.03 * math.sin(a), 0.02 + 0.045 * (i % 4)), (0.07, 0.055, 0.06), 0.03)
+def finger_chains():
+    """The joints of a hand (part space): four fingers (wrist, knuckle, two joints, tip), then the thumb (wrist, its root, joint, tip). The rig's too."""
+    out = []
     L = (0.86, 1.0, 0.94, 0.76)
     for i in range(4):
         x = (i - 1.5) * 0.14
@@ -654,10 +742,26 @@ def claw(h):
             ang += bend
             q = pts[-1]
             pts.append(q + np.array([s * l, -math.sin(ang) * l, math.cos(ang) * l]) * L[i] * 1.12)
+        out.append(pts)
+    out.append([np.array(p) for p in ((0.06, -0.02, 0.08), (0.24, -0.06, 0.3), (0.42, -0.16, 0.56), (0.46, -0.32, 0.8))])
+    return out
+
+
+def claw(h):
+    """The hand at the end of an arm: a skeleton hand with too long fingers. Wrist at the origin, fingers to +z, palm down (-y), thumb to +x."""
+    B = Vol((-0.75, -1.05, -0.2), (0.8, 0.35, 1.5), h)
+    B.mat = BONE
+    for i in range(7):  # the wrist's pebbles
+        a = i * 2.4
+        B.ell((0.085 * math.cos(a) * (i % 3 + 1) / 2, 0.03 * math.sin(a), 0.02 + 0.045 * (i % 4)), (0.07, 0.055, 0.06), 0.03)
+    chains = finger_chains()
+    for i in range(4):
+        x = (i - 1.5) * 0.14
+        pts = chains[i]
         B.mat = BONE
         for j in range(4):
             B.cone(tuple(pts[j]), tuple(pts[j + 1]), 0.045 if j else 0.05, 0.04 if j < 3 else 0.03, 0.02)
-            B.ell(tuple(pts[j + 1]), (0.062 - 0.006 * j,) * 3, 0.03)
+            B.ell(tuple(pts[j + 1]), (0.056 - 0.006 * j, 0.05 - 0.005 * j, 0.062 - 0.006 * j), 0.05)
         B.mat = TOOTH  # a nail like a chisel
         d = pts[4] - pts[3]
         d /= np.linalg.norm(d)
@@ -666,17 +770,18 @@ def claw(h):
         B.tube([(x * 0.35, 0.07, 0.0), (x * 0.8, 0.11, 0.35), tuple(pts[1] + [0, 0.05, 0.04]), tuple(pts[2] + [0, 0.045, 0])], [0.028, 0.022, 0.026, 0.012], 0.03, 0.01, 10)
         if i < 3:
             B.ell((x + 0.07, -0.0, 0.42), (0.06, 0.035, 0.12), 0.05)
-    pts = [np.array(p) for p in ((0.06, -0.02, 0.08), (0.24, -0.06, 0.3), (0.42, -0.16, 0.56), (0.46, -0.32, 0.8))]
+    pts = chains[4]
     B.mat = BONE
     for j in range(3):
         B.cone(tuple(pts[j]), tuple(pts[j + 1]), 0.055, 0.044, 0.02)
-        B.ell(tuple(pts[j + 1]), (0.064 - 0.006 * j,) * 3, 0.03)
+        B.ell(tuple(pts[j + 1]), (0.058 - 0.006 * j,) * 3, 0.05)
     B.mat = TOOTH
     B.tube([pts[3], pts[3] + [0.0, -0.12, 0.09], pts[3] + [-0.03, -0.24, 0.13]], [0.048, 0.036, 0.006], 0.02, 0.01, 6)
     B.mat = FLESH
     B.ell((0.02, -0.03, 0.3), (0.2, 0.06, 0.24), 0.06)
     B.ell((0.18, -0.06, 0.25), (0.09, 0.07, 0.14), 0.06)
-    B.splat(19, 0.01, 8.0, band=0.05)
+    flay(B, 75, 2.6, 0.7, 0.02, (FLESH, BONE))
+    hide(B, 77, 0.4, band=0.05, scale=2.6)
     return B
 
 
@@ -714,24 +819,18 @@ def tusk(h):
         up /= np.maximum(np.linalg.norm(up, axis=1, keepdims=True), 1e-6)
         si = np.cross(T[i], up)
         a = np.arctan2((v * up).sum(1), (v * si).sum(1))
-        rings = 0.012 * np.abs(np.sin(u * 58 + 1.6 * fbm(x, y, z, 1.5, 3, 2))) ** 0.5 * sstep(0.95, 0.4, u)
+        rings = 0.02 * (fbm(u * 26, a * 0.35, 0 * u, 1.0, 3, 3) - 0.5) * sstep(0.95, 0.4, u) + 0.03 * sstep(0.56, 0.62, fbm(x, y, z, 2.2, 4, 3)) * sstep(0.7, 0.2, u)
         split = (1 - sstep(0.0, 0.07, np.abs(np.sin(a * 2.0 + 1.3 * fbm(u * 9, 0 * u, 0 * u, 1.0, 5, 2) + 0.4)))) * 0.05 * sstep(0.5, 0.58, fbm(u * 7, a, 0 * u, 1.0, 6, 2)) * sstep(0.9, 0.6, u)
         groove = 0.01 * np.sin(a * 9 + 3 * fbm(x, y, z, 1.0, 7, 2))
         return rings + split + groove
 
     B.displace(grain, band=0.09)
-    # two iron hoops hold a split together near the root
-    B.mat = IRON
-    for u0 in (0.27, 0.335):
-        i = int(u0 * 400)
-        c, ax = fine[i], T[i]
-        u = np.cross(ax, [0, 1, 0])
-        u /= np.linalg.norm(u)
-        v = np.cross(u, ax)
-        rr = float(np.interp(u0, t, r)) + 0.015
-        ring = [tuple(c + (u * math.cos(k * TAU / 20) + v * math.sin(k * TAU / 20)) * rr) for k in range(21)]
-        B.chain(ring, [0.05] * 21, 0.0, 0.01)
-        B.ell(tuple(c + (u * 0.4 + v * 0.9) * rr), (0.08, 0.08, 0.08), 0.02)
+    # gum and hide have crept up the root
+    B.mat = FLESH
+    for k in range(9):
+        a = TAU * k / 9
+        c = [fine[int(400 * u)] + (np.array([0, math.cos(a), 0]) + np.cross(T[int(400 * u)], [0, 1, 0]) * math.sin(a)) * (float(np.interp(u, t, r)) - 0.01) for u in (0.04, 0.1, 0.13 + 0.09 * abs(math.sin(k * 2.3)))]
+        B.tube(c, [0.13, 0.09, 0.012], 0.06, 0.0, 10)
     B.displace(lambda x, y, z: sstep(0.56, 0.6, fbm(x, y, z, 3.0, 8, 3)) * 0.014, band=0.05)
     return B
 
@@ -784,156 +883,122 @@ def dead_hand(B, o, s, yaw, pitch, roll=0.0):
     B.chain([f.p(0.12, 0, 0.1), f.p(0.45, -0.05, 0.5), f.p(0.6, -0.12, 0.9)], [0.08 * s, 0.07 * s, 0.05 * s], 0.02 * s, 0.02 * s)
 
 
-def headstone(B, kind, lean, seed):
-    """The crest: a grave marker let into the block's top, leaning back (toward -z)."""
-    f = Frame((0.0, 0.72, -0.05), 1.0, 0.0, 0.0, 0.0)
-    ca, sa = math.cos(lean), math.sin(lean)
 
-    def loc(x, y, z):
-        y, z = y - 0.7, z + 0.05
-        return x, y * ca - z * sa, y * sa + z * ca  # leans to -z
+def crest(B, kind, seed):
+    """The back: the spine has grown out through the skin. Long crooked processes that lean to the tail, torn skin still hung between them."""
+    rng = np.random.RandomState(seed)
+    # (z at the root, x at the root, height, lean back, lean sideways)
+    spec = {
+        0: ((0.3, 0.02, 1.15, 0.55, 0.12), (-0.05, -0.03, 1.75, 0.75, -0.1), (-0.4, 0.03, 0.85, 0.5, 0.2)),
+        1: ((0.28, -0.04, 0.75, 0.4, -0.28), (-0.08, 0.02, 1.3, 0.7, 0.16), (-0.42, 0.0, 1.55, 0.65, -0.05)),
+        2: ((0.26, 0.0, 1.5, 0.8, -0.16), (-0.12, 0.05, 0.6, 0.35, 0.35), (-0.44, -0.02, 1.2, 0.5, 0.1)),
+    }[kind]
+    tips = []
+    for i, (z, x, H, back, sidew) in enumerate(spec):
+        a = np.array([x, 0.72, z])
+        b = a + [sidew * 0.15, H * 0.45, -back * 0.16]
+        c = a + [sidew * 0.6 + rng.normal(0, 0.03), H * 0.82, -back * 0.62]
+        d = a + [sidew + rng.normal(0, 0.05), H * 1.02, -back * 1.15]
+        q = 0.1 + 0.035 * H
+        B.mat = BONE
+        snapped = (kind, i) in ((0, 2), (2, 1))
+        B.tube([a, b, c, d], [q * 1.35, q * 0.9, q * 0.62, q * (0.4 if snapped else 0.06)], 0.06, 0.03, 16)
+        for m in (-1, 1):  # the vertebra's wings, breaking the skin on either side
+            B.tube([a + [0, 0.05, 0], a + [m * 0.28, 0.16, -0.04], a + [m * (0.46 + 0.08 * rng.rand()), 0.1 + 0.16 * rng.rand(), -0.16]], [q, q * 0.72, q * 0.25], 0.06, 0.02, 8)
+        B.mat = FLESH
+        B.ell(tuple(a + [0, 0.06, 0]), (q * 1.9, q * 1.4, q * 1.7), 0.14)
+        tips.append((a, c))
+    # the web between them, rotted through
+    (a0, c0), (a1, c1), (a2, c2) = tips
 
-    lo, hi = (-0.75, 0.6, -1.5), (0.75, 2.75, 0.5)
-    if kind == 0:  # a round-headed slab with a sunk panel, a skull and crossed bones on it
-        B.mat = STONE
+    def web(x, y, z):
+        d = np.full(np.broadcast(x, y, z).shape, 1.0, F)
+        for (a, c), (b, e) in ((tips[0], tips[1]), (tips[1], tips[2])):
+            u = np.clip((a[2] - z - (y - 0.72) * 0.35) / max(a[2] - b[2], 0.05), -0.2, 1.2)
+            top = (c[1] + (e[1] - c[1]) * u) - 0.62 * np.sin(np.clip(u, 0, 1) * math.pi) ** 0.7 * (0.55 * (min(c[1], e[1]) - 0.7) + 0.2)
+            bx = a[0] + (b[0] - a[0]) * u + 0.05 * np.sin(z * 9 + y * 5) + (c[0] - a[0]) * np.clip((y - 0.72) / max(c[1] - 0.72, 0.1), 0, 1)
+            hole = 0.12 * sstep(0.53, 0.6, fbm(x * 0.3, y, z, 2.6, seed + 7, 3))
+            q = np.maximum(np.abs(x - bx) - 0.02 + hole, np.maximum(y - top, np.maximum(-u, u - 1) * 0.3))
+            d = np.minimum(d, q)
+        return d * 0.7
 
-        def slab(x, y, z):
-            u, v, w = loc(x, y, z)
-            o = np.maximum(np.where(v > 1.05, length(u, v - 1.05) - 0.5, np.abs(u) - 0.5), -0.2 - v)
-            i = np.where(v > 1.02, length(u, v - 1.02) - 0.38, np.abs(u) - 0.38)
-            d = np.maximum(o, np.abs(w) - 0.13)
-            sunk = np.maximum(np.maximum(i, 0.28 - v), 0.09 - np.abs(w))
-            return smax(d, -sunk, 0.02) * 0.95
-
-        B.add(slab, lo, hi, 0.05)
-        for q in (1, -1):
-            f = Frame((0, 0.7 + 0.98 * ca + 0.0, -0.05 - 0.98 * sa), 0.27, lean * -1 if q > 0 else lean, 0.0 if q > 0 else math.pi)
-            for c, r in (((0, 0.2, 0.32), (0.62, 0.62, 0.42)), ((0, -0.4, 0.34), (0.38, 0.34, 0.34))):
-                B.add(f.fn(lambda x, y, z, c=c, r=r: ellipsoid(x, y, z, c, r)), *_bx(f, c, r), 0.02)
-            for m in (-1, 1):
-                B.cut(f.fn(lambda x, y, z, m=m: ellipsoid(x, y, z, (m * 0.25, 0.1, 0.7), (0.17, 0.16, 0.22))), *_bx(f, (m * 0.25, 0.1, 0.7), (0.17, 0.16, 0.22)), 0.01)
-                B.cone(f.p(-0.95 * m, -1.35, 0.34), f.p(0.95 * m, -0.75, 0.34), 0.13 * f.s, 0.13 * f.s, 0.01)
-    elif kind == 1:  # a pointed gothic slab, its tip snapped, a blind trefoil window in it
-        B.mat = STONE
-        import statue_sculpt as S
-
-        def slab(x, y, z):
-            u, v, w = loc(x, y, z)
-            o = np.maximum(S.arch_dist(u, v, 0.46, 0.85, 0.85), -0.2 - v)
-            i = np.maximum(S.arch_dist(u, v, 0.31, 0.6, 0.8), 0.2 - v)
-            d = np.maximum(o, np.abs(w) - 0.14)
-            d = smax(d, -np.maximum(i, 0.075 - np.abs(w)), 0.02)
-            mull = np.maximum(np.maximum(np.abs(u) - 0.045, np.abs(w) - 0.11), v - 1.0)
-            d = np.minimum(d, np.maximum(mull, 0.15 - v))
-            tre = np.minimum(np.minimum(length(u, v - 1.12), length(u - 0.12, v - 0.92)), length(u + 0.12, v - 0.92)) - 0.1
-            d = np.maximum(d, -np.maximum(tre, np.abs(w) - 0.3))
-            brk = v - 1.42 - 0.5 * u - 0.25 * (fbm(u, v, w, 3.0, seed, 3) - 0.5)
-            return smax(d, brk, 0.015) * 0.9
-
-        B.add(slab, lo, hi, 0.05)
-        B.mat = IRON
-        for v, u in ((0.35, 0.3), (0.62, -0.3)):
-            c = np.array([u, 0.7 + v * ca, -0.05 - v * sa + 0.12])
-            B.cone(tuple(c), tuple(c + [0, 0.05, 0.12]), 0.035, 0.03, 0.01)
-    else:  # an iron grave cross with a ring, wrought ends, wound with thorn wire
-        B.mat = IRON
-        g = lambda u, v, w: (u, 0.7 + v * ca - w * sa * 0, -0.05 - v * sa + w)
-        B.cone(g(0, -0.1, 0), g(0, 1.75, 0), 0.085, 0.06, 0.03)
-        B.cone(g(-0.62, 1.12, 0), g(0.62, 1.12, 0), 0.06, 0.06, 0.03)
-        for a, b in ((-0.62, 1.12), (0.62, 1.12), (0, 1.78)):
-            for dx, dy in ((0.09, 0), (-0.09, 0), (0, 0.1)):
-                B.ell(g(a + dx, b + dy, 0), (0.07, 0.07, 0.055), 0.03)
-        ring = [g(math.cos(i * TAU / 24) * 0.36, 1.12 + math.sin(i * TAU / 24) * 0.36, 0) for i in range(25)]
-        B.chain(ring, [0.036] * 25, 0.01, 0.01)
-        w = [g(math.cos(i * 0.75) * 0.13, 0.05 + 0.055 * i, math.sin(i * 0.75) * 0.13) for i in range(26)]
-        B.chain(w, [0.018] * 26, 0.0, 0.01)
-        for i in range(1, 26, 2):
-            a = np.array(w[i])
-            d = np.array([math.cos(i * 0.75), 0.25, math.sin(i * 0.75)])
-            B.cone(tuple(a - d * 0.03), tuple(a + d * 0.11), 0.017, 0.004, 0.0)
+    B.mat = SKIN
+    B.add(web, (-0.45, 0.66, -1.35), (0.45, 2.4, 0.5), 0.05)
 
 
 def segment(kind, h):
+    """A length of the body: a man's ribcage grown too wide, its spine through the skin, the ones it has taken still pressed into its sides."""
     B = Vol((-1.42, -1.42, -1.3), (1.42, 2.75, 0.82), h)
     seed = 100 + 20 * kind
-    # the block: courses of dressed stone with rusticated edges, a moulding round its front
-    B.mat = STONE
-
-    def blk(x, y, z):
-        w = 0.94 - 0.1 * sstep(0.3, 1.0, y) - 0.2 * sstep(-0.35, -0.95, y)
-        d = box(x, y, z, (0, 0, 0.02), (0.96, 0.9, 0.46), 0.1)
-        d = smax(d, (np.abs(x) - w) * 0.98, 0.1)
-        # joints between the courses and up the courses
-        jy = np.minimum(np.abs(y - 0.3 - 0.03 * np.sin(3 * x)), np.abs(y + 0.32 + 0.03 * np.sin(4 * x + 1)))
-        jx = np.where(y > 0.3, np.abs(x - 0.1), np.where(y > -0.32, np.minimum(np.abs(x - 0.52), np.abs(x + 0.42)), np.abs(x + 0.05)))
-        jz = np.where(y > 0.3, np.abs(z + 0.02), np.where(y > -0.32, np.abs(z - 0.12), np.abs(z + 0.1)))
-        g = np.minimum(np.minimum(jy, jx), jz)
-        return d + 0.05 * (1 - sstep(0.012, 0.05, g)) * sstep(-0.2, -0.02, d)
-
-    B.add(blk, (-1.0, -0.95, -0.5), (1.0, 0.95, 0.52))
-    B.add(lambda x, y, z: np.maximum(length(box(x, y, 0 * z, (0, 0.0, 0), (0.86, 0.8, 1), 0.18), z - 0.45) - 0.09, 0 * x - 1), (-1.0, -0.95, 0.3), (1.0, 0.95, 0.6), 0.05)  # torus moulding
-    headstone(B, kind, (0.5, 0.42, 0.55)[kind], seed)
-    # chips out of the arrises
     rng = np.random.RandomState(seed)
-    for i in range(7):
-        c = np.array([rng.choice((-1, 1)) * rng.uniform(0.7, 0.98), rng.uniform(-0.8, 0.85), rng.choice((-0.44, 0.48))])
-        r = rng.uniform(0.12, 0.26)
-        B.cut(lambda x, y, z, c=c, r=r, i=i: length(x - c[0], (y - c[1]) * 0.8, z - c[2]) - r * (0.7 + 0.7 * fbm(x, y, z, 4, seed + i, 2)), c - r * 1.5, c + r * 1.5, 0.02)
-    weathered(B, seed, 0.9)
-    # the ribs of the dead the block was laid over: from the spine's groove down the flanks, their ends free underneath
+    # the meat: a barrel that sags, not the same on both sides
+    B.mat = FLESH
+    sag = (0.06, -0.05, 0.03)[kind]
+
+    def core(x, y, z):
+        w = fbm(x, y, z, 1.1, seed + 1, 2) - 0.5
+        a = np.arctan2(x, y)
+        d = ellipsoid(x - sag, y, z, (0, 0.04, 0.0), (0.92, 0.83, 0.66))
+        belly = ellipsoid(x + sag, y, z, (0, -0.42, 0.05), (0.62, 0.5, 0.5))
+        d = smin(d, belly, 0.2)
+        return d + 0.16 * w + 0.02 * np.sin(a * 13 + 5 * w) * sstep(0.2, -0.5, z)
+
+    B.add(core, (-1.15, -1.1, -0.85), (1.15, 1.05, 0.8))
+    # ribs: uneven, some of them snapped, their ends loose under the belly
+    snap = {0: ((1, 1), (-1, 3)), 1: ((-1, 0), (-1, 1), (1, 3)), 2: ((1, 2), (-1, 0))}[kind]
     B.mat = BONE
-    # where a skull sits high on a flank the ribs come out under it; where one sits low they are snapped off over it
-    high, low = {0: (1, -1), 1: (-1, 1), 2: (1, -1)}[kind]
     for m in (-1, 1):
-        for i in range(3):
-            z = 0.32 - 0.31 * i
-            z1 = z - 0.12
-            full = [(m * 0.2, 0.92, z), (m * 0.74, 0.92, z - 0.02), (m * 1.12, 0.45, z - 0.06), (m * 1.17, -0.15, z1), (m * 0.98, -0.7, z1 - 0.02), (m * 0.55, -1.05, z1 + 0.04)]
-            if m == high and i < 2:
-                p, r = [(m * 0.98, 0.16, z - 0.05), (m * 1.15, -0.05, z - 0.07), (m * 1.12, -0.42, z1), (m * 0.93, -0.78, z1 - 0.02), (m * 0.5, -1.06, z1 + 0.04)], [0.06, 0.08, 0.075, 0.066, 0.03]
-            elif m == low and i < 2:
-                p, r = [(m * 0.2, 0.92, z), (m * 0.74, 0.92, z - 0.02), (m * 1.1, 0.5, z - 0.06), (m * 1.17, 0.02 + 0.12 * i, z1)], [0.07, 0.085, 0.082, 0.05]
+        for i in range(5):
+            z = 0.47 - 0.245 * i + rng.uniform(-0.03, 0.03)
+            f = 1 - 0.09 * (i - 1.5) ** 2 / 2
+            dz = 0.12 + 0.05 * i
+            p = [(m * 0.12, 0.86, z), (m * 0.62 * f, 0.88 * f, z + 0.03), (m * 1.04 * f, 0.46, z - dz * 0.3), (m * 1.12 * f, -0.1, z - dz * 0.6), (m * 0.96 * f, -0.64, z - dz * 0.75), (m * (0.5 + 0.1 * rng.rand()), -0.98 - 0.06 * rng.rand(), z - dz * 0.5)]
+            p = [tuple(np.array(v) + rng.normal(0, 0.018, 3) + [sag * 0.6, 0, 0]) for v in p]
+            q = rng.uniform(0.9, 1.15)
+            r = [0.075 * q, 0.088 * q, 0.08 * q, 0.074 * q, 0.062 * q, 0.03]
+            if (m, i) in snap:
+                e = np.array(p[2]) * 0.55 + np.array(p[3]) * 0.45 + [m * 0.2, 0.03, 0.03]
+                B.tube(p[:3] + [tuple(e)], r[:3] + [0.03], 0.03, 0.0, 18)
+                B.tube([tuple(np.array(p[3]) + [m * 0.05, -0.05, 0]), p[4], p[5]], [0.045, r[4], r[5]], 0.03, 0.0, 14)
             else:
-                p, r = full, [0.07, 0.085, 0.08, 0.075, 0.066, 0.035]
-            B.tube(p, r, 0.02, 0.0, 24)
-    # the faces walled in
+                B.tube(p, r, 0.03, 0.0, 26)
+    # the ones it has taken: faces and hands that press out from inside
     if kind == 0:
-        dead_face(B, (0.72, 0.56, 0.12), 0.45, 1.15, -0.4, 0.15, 0.45)
-        dead_face(B, (-0.82, -0.42, 0.1), 0.42, -1.35, 0.3, -0.35, 0.25)
-        dead_hand(B, (-0.35, 0.93, 0.05), 0.3, -1.5, -0.1, 0.0)
+        dead_face(B, (0.74, 0.44, 0.14), 0.45, 1.15, -0.35, 0.15, 0.55)
+        dead_face(B, (-0.8, -0.4, 0.08), 0.42, -1.35, 0.3, -0.35, 0.35)
+        dead_hand(B, (-0.94, 0.42, 0.16), 0.3, -1.35, 0.35, 0.3)
     elif kind == 1:
-        dead_face(B, (-0.72, 0.56, 0.08), 0.47, -1.1, -0.35, -0.2, 0.6)
-        dead_face(B, (0.82, -0.44, 0.12), 0.4, 1.4, 0.35, 0.4, 0.3)
+        dead_face(B, (-0.72, 0.46, 0.06), 0.47, -1.1, -0.35, -0.2, 0.7)
+        dead_face(B, (0.82, -0.42, 0.12), 0.4, 1.4, 0.35, 0.4, 0.4)
+        dead_hand(B, (0.98, 0.3, -0.06), 0.28, 1.5, 0.5, -0.4)
     else:
-        dead_face(B, (0.72, 0.57, 0.14), 0.42, 1.0, -0.4, -0.25, 0.5)
-        dead_face(B, (-0.8, -0.38, 0.16), 0.37, -1.3, 0.2, 0.2, 0.4)
-        dead_face(B, (-0.72, -0.74, -0.14), 0.31, -1.55, 0.6, -0.4, 0.2)
-    # an iron strap round the block, bolted
-    B.mat = IRON
-    zs = (-0.28, 0.02, -0.1)[kind]
-
-    def strap(x, y, z):
-        q = box(x, y, 0 * z, (0, -0.02, 0), (1.0 - 0.16 * sstep(-0.35, -0.95, y) * 1.0, 0.95, 1), 0.16)
-        return np.maximum(np.abs(q - 0.01) - 0.028, np.abs(z - zs - 0.03 * np.sin(3 * x + y)) - 0.075) * 0.9
-
-    B.add(strap, (-1.1, -1.05, zs - 0.15), (1.1, 1.0, zs + 0.15), 0.012)
-    for m in (-1, 1):
-        for y in (0.68, 0.18, -0.4):
-            B.ell((m * (1.03 if y > -0.3 else 0.97), y, zs), (0.045, 0.06, 0.06), 0.01)
-    # mortar of flesh: the disc to the next block (behind), cords along the flanks and under the belly that tie the column together
+        dead_face(B, (0.74, 0.46, 0.14), 0.42, 1.0, -0.4, -0.25, 0.6)
+        dead_face(B, (-0.82, -0.3, 0.16), 0.38, -1.3, 0.2, 0.2, 0.5)
+        dead_face(B, (-0.68, -0.7, -0.14), 0.31, -1.55, 0.6, -0.4, 0.3)
+        dead_hand(B, (-0.9, 0.5, 0.0), 0.27, -1.2, 0.6, 0.0)
+    # what ties it to the next length: a waist of muscle, cords along the flanks and under the belly
     B.mat = FLESH
-    B.add(lambda x, y, z: smax(ellipsoid(x, y, z, (0, -0.02, -0.62), (0.88, 0.84, 0.36)), -0.3 - (z + 0.62), 0.05) + 0.05 * np.sin(np.arctan2(x, y) * 13 + 3 * fbm(x, y, z, 1.5, seed + 9, 2)), (-0.95, -0.95, -1.0), (0.95, 0.95, -0.2), 0.06)
-    for i, (x, y, r) in enumerate(((0.62, 0.62, 0.1), (-0.66, 0.55, 0.11), (0.84, -0.02, 0.09), (-0.82, -0.1, 0.1), (0.45, -0.86, 0.13), (-0.4, -0.88, 0.14), (0.05, -0.95, 0.12))):
-        B.tube([(x, y, 0.38), (x * 1.06, y * 1.06, -0.05), (x * 0.95, y * 0.95, -0.62), (x, y, -1.2)], [r * 0.5, r, r * 0.8, r * 0.55], 0.06, 0.03, 12)
-    B.displace(lambda x, y, z: 0.012 * np.sin(np.arctan2(x, y) * 60 + 8 * fbm(x, y, z, 1.6, seed + 12, 2)) * sstep(-0.4, -0.52, z), (-1.4, -1.4, -1.3), (1.4, 1.1, -0.3), 0.05, FLESH)
-    # hips: the sockets the legs swing in
-    B.mat = IRON
+    B.add(lambda x, y, z: smax(ellipsoid(x, y, z, (0, -0.02, -0.62), (0.8, 0.76, 0.5)), -0.42 - (z + 0.62), 0.05) + 0.05 * np.sin(np.arctan2(x, y) * 13 + 3 * fbm(x, y, z, 1.5, seed + 9, 2)), (-0.95, -0.95, -1.15), (0.95, 0.95, -0.05), 0.14)
+    for i, (x, y, r) in enumerate(((0.6, 0.6, 0.11), (-0.64, 0.53, 0.12), (0.8, -0.02, 0.1), (-0.78, -0.1, 0.11), (0.42, -0.8, 0.14), (-0.38, -0.82, 0.15), (0.05, -0.9, 0.13), (0.2, 0.78, 0.1), (-0.26, 0.76, 0.09))):
+        B.tube([(x * 0.9, y * 0.9, 0.38), (x * 1.04, y * 1.04, -0.15), (x * 0.95, y * 0.95, -0.62), (x, y, -1.2)], [r * 0.5, r, r * 0.8, r * 0.55], 0.08, 0.03, 12)
+    # hips: a swelling the leg comes out of
     for m in (-1, 1):
-        ring = [(m * 1.02, 0.15 + math.cos(i * TAU / 18) * 0.3, math.sin(i * TAU / 18) * 0.3) for i in range(19)]
-        B.chain(ring, [0.06] * 19, 0.03, 0.01)
-    B.mat = FLESH
-    for m in (-1, 1):
-        B.ell((m * 0.98, 0.15, 0.0), (0.2, 0.27, 0.27), 0.06)
+        B.ell((m * 0.92, 0.15, 0.0), (0.3, 0.34, 0.36), 0.16)
+        for a in range(5):
+            t = a * TAU / 5 + 0.4
+            B.tube([(m * 0.72, 0.15 + 0.5 * math.cos(t), 0.5 * math.sin(t)), (m * 1.0, 0.15 + 0.28 * math.cos(t), 0.28 * math.sin(t)), (m * 1.14, 0.15 + 0.12 * math.cos(t), 0.12 * math.sin(t))], [0.05, 0.1, 0.05], 0.06, 0.0, 8)
+    # the skin, what is left of it: drawn tight over ribs and faces, gone in places
+    flay(B, seed + 21, 1.25, (0.62, 0.5, 0.56)[kind], 0.034, (FLESH, BONE))
+    hide(B, seed + 23, 0.75, band=0.08, scale=1.3)
+    B.displace(lambda x, y, z: 0.012 * np.sin(np.arctan2(x, y) * 60 + 8 * fbm(x, y, z, 1.6, seed + 12, 2)), (-1.4, -1.4, -1.3), (1.4, 1.1, 0.8), 0.05, FLESH)
+    crest(B, kind, seed + 11)
+    # rags of it hang under the belly
+    B.mat = SKIN
+    for i in range(5):
+        x, z = rng.uniform(-0.7, 0.7), rng.uniform(-0.5, 0.4)
+        L = rng.uniform(0.12, 0.34)
+        y = -0.85 + 0.35 * x * x
+        B.tube([(x, y, z), (x + rng.normal(0, 0.04), max(y - L * 0.6, -1.36), z + 0.03), (x + rng.normal(0, 0.06), max(y - L, -1.4), z)], [0.1, 0.05, 0.01], 0.08, 0.0, 8)
     return B
 
 
@@ -943,15 +1008,13 @@ def sting_curve(n):
 
 
 def sting(h):
-    """The tail's end: a last block, vertebrae that shrink, a venom bulb and an iron-hard needle (origin: the tail bone)."""
+    """The tail's end: a last knot of meat, vertebrae that shrink, a venom bulb and a needle of bone (origin: the tail bone)."""
     P = sting_curve(60)
     B = Vol((-1.1, -1.05, float(P[:, 2].min()) - 0.4), (1.1, float(P[:, 1].max()) + 0.4, 1.35), h)
     t = np.linspace(0, 1, 61)
     r = np.interp(t, [0, 0.12, 0.3, 0.5, 0.6, 0.68, 0.76, 0.86, 1], [0.74, 0.68, 0.46, 0.36, 0.4, 0.42, 0.26, 0.12, 0.01])
-    B.mat = STONE
-    B.box((0, 0, 0.72), (0.86, 0.8, 0.42), 0.16)
-    weathered(B, 210, 0.9)
     B.mat = FLESH
+    B.ell((0.0, 0.0, 0.66), (0.84, 0.78, 0.6), 0.0)
     B.chain([tuple(p) for p in P[:47]], [float(v) * 0.82 for v in r[:47]], 0.1, 0.06)
     for i in range(6):
         a = TAU * i / 6
@@ -974,6 +1037,8 @@ def sting(h):
             B.tube([p + u * m * q * 0.9, p + u * m * q * 1.35 + d * 0.12, p + u * m * q * 1.6 + d * 0.3], [0.11 * q + 0.04, 0.08 * q + 0.03, 0.012], 0.06, 0.02, 6)
     B.mat = TOOTH
     B.chain([tuple(p) for p in P[44:]], [float(v) for v in r[44:]], 0.06, 0.02)
+    flay(B, 215, 1.1, 0.55, 0.05, (FLESH, BONE))
+    hide(B, 217, 0.9, band=0.1, scale=1.0)
     B.displace(lambda x, y, z: 0.018 * (fbm(x, y, z, 3, 211, 3) - 0.5), band=0.08)
     return B
 
@@ -1005,13 +1070,16 @@ def thigh(h):
     for u, w, r, e in ((0.12, 0.08, 0.17, 0.72), (0.02, -0.15, 0.16, 0.8), (-0.12, 0.02, 0.17, 0.68), (0.13, -0.1, 0.12, 0.9), (-0.06, 0.15, 0.13, 0.86)):
         B.tube([at(0.04, u * 0.6, w * 0.6), at(0.3, u, w), at(e, u * 0.55, w * 0.55)], [r * 0.7, r, r * 0.22], 0.04, 0.03, 12)
     B.displace(lambda x, y, zz: 0.014 * np.sin(np.arctan2((x - a[0]) * out[0] + (y - a[1]) * out[1], zz - a[2]) * 14 + 6 * fbm(x, y, zz, 1.4, 41, 2)), band=0.05)
-    B.mat = IRON  # a splint bolted down the outside, two hoops, a spiked cap on the knee
-    for t, r in ((0.2, 0.31), (0.62, 0.24)):
-        ring = [tuple(np.array(at(t)) + (out * math.cos(k * TAU / 18) + z * math.sin(k * TAU / 18)) * r) for k in range(19)]
-        B.chain(ring, [0.05] * 19, 0.015, 0.01)
-    B.tube([at(0.12, 0.3), at(0.5, 0.29), at(0.86, 0.25)], [0.05, 0.05, 0.04], 0.02, 0.02, 8)
-    B.ell(at(1.02, 0.1), (0.25, 0.25, 0.25), 0.05)
-    B.tube([at(1.02, 0.15), at(1.12, 0.22), at(1.24, 0.24)], [0.14, 0.08, 0.012], 0.06, 0.02, 6)
+    # the kneecap has come through the skin and grown to a hook
+    B.mat = BONE
+    B.ell(at(1.0, 0.12), (0.2, 0.2, 0.19), 0.08)
+    B.tube([at(0.98, 0.16), at(1.08, 0.25), at(1.2, 0.27)], [0.13, 0.075, 0.01], 0.06, 0.02, 8)
+    B.mat = FLESH
+    for k in range(6):
+        t = k * TAU / 6
+        B.tube([at(0.8, 0.14 * math.cos(t), 0.14 * math.sin(t)), at(0.95, 0.2 * math.cos(t), 0.2 * math.sin(t)), at(1.04, 0.16 * math.cos(t), 0.16 * math.sin(t))], [0.03, 0.055, 0.04], 0.05, 0.0, 8)
+    flay(B, 142, 1.5, 0.62, 0.026, (FLESH, BONE))
+    hide(B, 143, 0.6, band=0.06, scale=1.9)
     B.splat(42, 0.015, 4.0, band=0.05)
     return B
 
@@ -1039,40 +1107,45 @@ def shin(h):
         ([a + [-0.14, 0.05, 0], (a * 0.7 + t * 0.3) + [-0.2, 0, 0], (a * 0.3 + t * 0.7) + [-0.14, 0, 0]], [0.06, 0.05, 0.025]),
     ):
         B.tube(p, r, 0.035, 0.02, 12)
-    B.mat = SKIN  # rags wound round the shank
-    for i in range(6):
-        c = a * (0.62 - 0.045 * i) + t * (0.38 + 0.045 * i) + np.array([-0.12, 0, 0])
-        ring = [tuple(c + [math.cos(j * TAU / 14 + i) * 0.17, 0.05 * math.sin(j * TAU / 14 + i * 2), math.sin(j * TAU / 14 + i) * 0.17]) for j in range(15)]
-        B.chain(ring, [0.045] * 15, 0.015, 0.01)
-    B.tube([a * 0.4 + t * 0.6 + [0.05, 0, 0.12], a * 0.33 + t * 0.67 + [0.12, 0, 0.2], a * 0.26 + t * 0.74 + [0.08, 0, 0.18]], [0.04, 0.05, 0.01], 0.03, 0.01, 6)
-    B.mat = IRON  # the ferrule the tool sits in
-    B.tube([t + [0, 0.62, 0], t + [0, 0.3, 0], t + [0, 0.0, 0]], [0.135, 0.165, 0.18], 0.02, 0.02, 6)
-    for y in (0.52, 0.12):
-        ring = [tuple(t + [math.cos(j * TAU / 16) * 0.18, y, math.sin(j * TAU / 16) * 0.18]) for j in range(17)]
-        B.chain(ring, [0.04] * 17, 0.01, 0.01)
-    ring = [tuple(a + [math.cos(j * TAU / 16) * 0.05, math.sin(j * TAU / 16) * 0.24, 0.0] + zz * 0.0) for j in range(17)]
-    B.cone(tuple(a - zz * 0.26), tuple(a + zz * 0.26), 0.07, 0.07, 0.02)  # the pin through the ankle
-    for q in (-1, 1):
-        B.ell(tuple(a + zz * 0.27 * q), (0.1, 0.1, 0.05), 0.02)
+    # the ankle, the foot drawn out to a shank, the skin on it split down the front
+    B.mat = FLESH
+    B.tube([a * 0.3 + t * 0.7 + [-0.1, 0, 0], t + [-0.03, 0.62, 0], t + [0, 0.25, 0], t + [0, 0.02, 0]], [0.12, 0.16, 0.2, 0.17], 0.08, 0.03, 12)
+    B.mat = BONE
+    for q in (-1, 1):  # the ankle's knobs, a spur
+        B.ell(tuple(a + zz * 0.17 * q), (0.12, 0.13, 0.09), 0.06)
+    B.tube([a + [-0.1, 0.05, 0], a + [-0.3, 0.16, 0.03], a + [-0.46, 0.34, 0.02]], [0.11, 0.065, 0.01], 0.06, 0.02, 8)
+    flay(B, 144, 1.5, 0.6, 0.026, (FLESH, BONE))
+    hide(B, 145, 0.6, band=0.06, scale=1.9)
+    B.mat = SKIN
+    for u, dx, L in ((0.35, 0.1, 0.34), (0.62, -0.12, 0.26), (0.8, 0.08, 0.4)):
+        p = a * (1 - u) + t * u + [dx - 0.1 * (1 - u), 0, 0.09]
+        B.tube([p, p + [0.03, -L * 0.5, 0.05], p + [0.0, -L, 0.03]], [0.05, 0.04, 0.008], 0.05, 0.01, 8)
     B.splat(43, 0.015, 4.0, band=0.05)
     return B
 
 
 def pick(h):
-    """The foot: a mason's pick, one long point down, a short broad chisel turned back."""
+    """The foot: the toes have grown together into one long spike of nail and bone; two that did not are bent back beside it."""
     t, e = J["toe"], J["tip"]
     B = Vol(tuple(np.minimum(t, e) - 0.62), tuple(np.maximum(t, e) + 0.62), h)
-    B.mat = IRON
-    B.ell(tuple(t + [0, 0.02, 0]), (0.2, 0.17, 0.2), 0.0)
-    B.tube([t + [0, 0.05, 0], t + [-0.12, -0.4, 0], t * 0.25 + e * 0.75 + [-0.05, 0, 0], e], [0.17, 0.14, 0.08, 0.012], 0.03, 0.03, 14)
-    B.tube([t, t + [0.22, -0.18, 0], t + [0.42, -0.42, 0]], [0.13, 0.1, 0.05], 0.05, 0.02, 8)
+    B.mat = FLESH
+    B.ell(tuple(t + [0, 0.02, 0]), (0.2, 0.18, 0.2), 0.0)
+    B.mat = BONE
+    B.tube([t + [0, 0.05, 0], t + [-0.13, -0.4, 0], t * 0.25 + e * 0.75 + [-0.06, 0, 0], e], [0.17, 0.145, 0.085, 0.01], 0.05, 0.03, 18)
+    for q, L in ((-1, 0.62), (1, 0.44)):
+        B.tube([t + [0.05, 0.0, 0.1 * q], t + [0.2, -0.16, 0.18 * q], t + [0.27, -0.16 - L * 0.5, 0.24 * q], t + [0.16, -0.16 - L, 0.22 * q]], [0.1, 0.075, 0.05, 0.006], 0.05, 0.02, 12)
+    B.mat = FLESH
+    for k in range(7):  # the quick, where the nail grows out of the meat
+        a = k * TAU / 7
+        B.tube([t + [0.15 * math.cos(a), 0.08, 0.15 * math.sin(a)], t + [0.15 * math.cos(a) - 0.05, -0.16, 0.14 * math.sin(a)], t + [0.1 * math.cos(a) - 0.1, -0.3 - 0.12 * (k % 3), 0.1 * math.sin(a)]], [0.07, 0.05, 0.01], 0.05, 0.0, 8)
+    flay(B, 146, 2.0, 0.45, 0.022, (FLESH,))
 
-    def edge(x, y, z):  # the chisel's edge
-        c = t + np.array([0.43, -0.44, 0])
-        return box(x, y, z, tuple(c), (0.035, 0.06, 0.16), 0.02)
+    def grain(x, y, z):  # a nail's long ridges, split near the point
+        a = np.arctan2(z - t[2], x - t[0] + 0.08)
+        n = fbm(np.cos(a) * 1.5, y * 0.35, np.sin(a) * 1.5, 4.0, 44, 3)
+        return 0.05 * (n - 0.5) + 0.035 * np.clip(1 - np.abs(n - 0.5) * 14, 0, 1)
 
-    B.add(edge, tuple(t + [0.3, -0.6, -0.25]), tuple(t + [0.55, -0.3, 0.25]), 0.08)
-    B.displace(lambda x, y, z: 0.022 * (fbm(x, y, z, 4, 44, 3) - 0.5) + 0.01 * sstep(0.4, 0.1, cells(x, y, z, 9, 45)), band=0.05)
+    B.displace(grain, band=0.06, only=BONE)
     return B
 
 
@@ -1085,7 +1158,8 @@ PARTS = {
     "rowR": (lambda h: row(-1, h), 0.01),
     "jawL": (lambda h: jaw(1, h), 0.0115),
     "jawR": (lambda h: jaw(-1, h), 0.0115),
-    "nimbus": (nimbus, 0.016),
+    "nimbus": (nimbus, 0.018),
+    "strings": (strings, 0.009),
     "fangs": (fangs, 0.011),
     "gullet": (gullet, 0.016),
     "arm": (arm, 0.01),

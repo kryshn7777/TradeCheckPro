@@ -4,7 +4,7 @@
  * camera), setTextures, info, dispose) plus bindBus(bus) and isRig. game.js loads it asynchronously and keeps the kit CreatureView
  * as the automatic fallback: any error while constructing or updating this view hands the creature back to the kit.
  *
- *   - Skeleton: 170 bones: neck, spine_00..17 (one per sim block), tail_0/1, the crown subtree (crown, portal archivolts, combs,
+ *   - Skeleton: 221 bones: neck, spine_00..17 (one per sim block), tail_0/1, the crown subtree (crown, portal archivolts, combs,
  *     ventral hinges, gullet rings, 7 pits, 5 stone arms x 2) and 36 legs (10 lead, 26 follower). LOD0 (<= 60 k tris) and LOD1
  *     (<= 25 k) share the skeleton and the two atlases; 4 draw calls per LOD.
  *   - Procedural layers (zero allocation): the spine follows the sim's body (one bone per block, per-bone scale from the link
@@ -850,6 +850,7 @@ export class MasonRigView {
     a.tusk[1] = this.mandibles.pivots[1].rotation.y;
     a.aim = this._focus;
     a.t = this._time;
+    a.dist = this._camD;
     a.snake = sn || null;
     a.jitter = B.jitter || 0;
     a.reduced = !!this.opts.reducedEffects;
@@ -863,6 +864,7 @@ export class MasonRigView {
       this.uniforms.uThroat.value = open < 0 ? 0 : open > 1 ? 1 : open;
     }
     this.uniforms.uEye.value.set(this.eyes.glow, this._camD, hs, this._time % 1000);
+    this.uniforms.uLife.value.set(this.app.breath, a.reduced ? 0.4 : 1, this.app.blink, this.app.rouse);
   }
 
   /** Once per frame after the pose: the halos of the two big eyes, on their bones (the doors carry them apart when the face opens), and the sting's chain. */

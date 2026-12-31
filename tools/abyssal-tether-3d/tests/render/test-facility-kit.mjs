@@ -362,9 +362,10 @@ ok('materials: the lit kit material is the shared patched MeshStandard path + an
     for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'lightMap', 'bumpMap', 'displacementMap', 'envMap'])
       assert.equal(m[k], null, `${m.name}.${k}`);
     const s = shaderOf(m);
-    assert.equal(count(s.fragmentShader) + count(s.vertexShader), count(rs.fragmentShader) + count(rs.vertexShader), 'no sampler beyond the shared patch');
+    assert.equal(count(s.fragmentShader) + count(s.vertexShader), count(rs.fragmentShader) + count(rs.vertexShader) + 1, 'one sampler beyond the shared patch');
+    assert.equal((s.fragmentShader.match(/uniform sampler2DArray uRelief;/g) || []).length, 1, 'and it is the relief array');
     assert.ok(s.fragmentShader.includes('roughnessFactor *= vFkRM.x') && s.vertexShader.includes('attribute vec2 aRM'), 'the aRM patch applied');
-    assert.ok(String(m.customProgramCacheKey()).endsWith('|fk-rm'), 'its own program key');
+    assert.ok(String(m.customProgramCacheKey()).includes('|fk-rm|rel:'), 'its own program key, the relief\'s after it');
   }
   // the only texture in the kit is the cradle screen's canvas, on an unlit material
   for (const root of [d0, d1, co.group]) root.traverse((o) => o.isMesh && assert.equal(o.material.map || null, null));

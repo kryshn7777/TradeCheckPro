@@ -48,6 +48,7 @@ ok('the rig says what it is: tusks, jaw, sting and nimbus are bones; seven eyes,
   assert.equal(meta.jaw.length, 2);
   assert.equal(meta.pits.length, 7);
   assert.equal(meta.pits.filter((p) => p.r > 0.2).length, 2);
+  assert.equal(meta.pits.filter((p) => p.blind).length, 1, 'one of the big ones is blind');
 });
 
 ok('the skin has baked maps for all of it: albedo, normal, ORM on both atlases', () => {
@@ -77,10 +78,11 @@ ok('every shader anchor is found (a renamed three.js chunk would silently drop t
     assert.ok(sh.vertexShader.includes('vMasonMask = _mask;'), mat.name + ' mask');
     assert.ok(sh.fragmentShader.includes('uNear.x'), mat.name + ' near dissolve');
     assert.ok(sh.fragmentShader.includes('uFogCap )'), mat.name + ' fog cap');
-    if (eye) assert.ok(sh.fragmentShader.includes('eSlit') && sh.vertexShader.includes('vEyeUv ='), 'the iris');
+    if (eye) assert.ok(sh.fragmentShader.includes('float ePup') && sh.fragmentShader.includes('totalEmissiveRadiance = eRed') && sh.vertexShader.includes('vEyeUv ='), 'the iris and its glow');
     else {
       assert.ok(sh.fragmentShader.includes('uAmb * mAo'), 'ambient');
-      assert.ok(sh.fragmentShader.includes('vMasonMask.r * uWet'), 'wet film');
+      assert.ok(sh.fragmentShader.includes('* uWet ), 0.16 );'), 'wet film');
+      assert.ok(sh.vertexShader.includes('uLife.y * mSoft'), 'it breathes');
       assert.ok(sh.fragmentShader.includes('uThroat * mPulse;'), 'throat');
       assert.ok(sh.vertexShader.includes('vRest = position * uRest.w'), 'rest position');
       assert.equal(mat.metalness, 1);
@@ -107,14 +109,103 @@ const run = (o, secs, F = frames()) => {
   }
 };
 
-ok('a held pose does not pile up: ten seconds on the same clip frame leaves every bone where it was', () => {
+ok('it is never still, and what moves it never piles up: a minute on one held clip frame stays inside its bounds', () => {
   view.app.reset();
   const o = base();
-  run(o, 2);
-  const names = ['arm_0_0', 'arm_2_1', 'pit_0', 'pit_3'];
-  const before = names.map((k) => view.bones[k].quaternion.clone());
-  run(o, 10);
-  names.forEach((k, i) => assert.ok(before[i].angleTo(view.bones[k].quaternion) * D < 0.5, k));
+  const lim = { crown: 30, arm_0_0: 40, arm_2_1: 45, pit_0: 30, pit_3: 30, nimbus: 60 };
+  const rest = {};
+  for (const k in lim) rest[k] = view.bones[k].quaternion.clone();
+  const lo = {};
+  const hi = {};
+  for (let i = 0; i < 60; i++) {
+    run(o, 1);
+    for (const k in lim) {
+      const a = rest[k].angleTo(view.bones[k].quaternion) * D;
+      assert.ok(a < lim[k], k + ' ' + a);
+      lo[k] = Math.min(lo[k] == null ? 999 : lo[k], a);
+      hi[k] = Math.max(hi[k] || 0, a);
+    }
+  }
+  assert.ok(hi.crown - lo.crown > 6, 'the head cocks ' + (hi.crown - lo.crown));
+  assert.ok(hi.arm_0_0 - lo.arm_0_0 > 2, 'the arms feel about');
+});
+
+ok('it blinks now and then, never while it is about to strike; the breath quickens when it hunts', () => {
+  view.app.reset();
+  const o = base();
+  let shut = 0;
+  let b = view.app.breath;
+  for (let i = 0; i < 60 * 40; i++) {
+    run(o, 1 / 72);
+    if (view.app.blink > 0.95) shut++;
+    assert.ok(view.app.blink >= 0 && view.app.blink <= 1);
+  }
+  assert.ok(shut > 5 && shut < 60 * 40 * 0.06, 'closed for ' + shut + ' frames');
+  b = view.app.breath;
+  run(o, 1);
+  const calm = view.app.breath - b;
+  o.snake = { coil: 1, stretch: 0 };
+  run(o, 3);
+  b = view.app.breath;
+  for (let i = 0; i < 72 * 12; i++) {
+    run(o, 1 / 72);
+    assert.equal(view.app.blink, 0, 'it does not take its eye off you');
+  }
+  assert.ok((view.app.breath - b) / 12 > calm * 1.8, 'quicker');
+});
+
+ok('five hands with four fingers and a thumb each; a turn about `curl` closes them toward the palm', () => {
+  assert.equal(meta.arms.length, 5);
+  view.app.reset();
+  view.root.updateMatrixWorld(true);
+  for (const a of meta.arms) {
+    assert.equal(a.fingers.length, 5);
+    const hand = view.bones[a.bones[1]];
+    for (const f of a.fingers.slice(0, 4)) {
+      assert.equal(f.bones.length, 2);
+      assert.ok(Math.abs(Math.hypot(...f.curl) - 1) < 1e-3 && Math.abs(Math.hypot(...f.side) - 1) < 1e-3);
+      const k = view.bones[f.bones[0]];
+      const j = view.bones[f.bones[1]];
+      assert.equal(k.parent, hand);
+      assert.equal(j.parent, k);
+      // the joint after the knuckle comes nearer to the wrist when the finger closes
+      const away = (deg) => j.position.clone().applyAxisAngle(new THREE.Vector3(...f.curl), deg / D).add(k.position).length();
+      assert.ok(away(60) < away(0) - 0.05 * j.position.length() && away(-20) > away(60), f.bones[0]);
+    }
+  }
+});
+
+ok('the hands live: fingers move apart from each other, open while it coils, all close with the strike, rest beyond sight', () => {
+  view.app.reset();
+  const o = base();
+  const F = view.app.fingers;
+  assert.equal(F.length, 25);
+  const mn = F.map(() => 999);
+  const mx = F.map(() => -999);
+  let apart = 0;
+  for (let i = 0; i < 72 * 14; i++) {
+    run(o, 1 / 72);
+    F.forEach((f, n) => {
+      mn[n] = Math.min(mn[n], f.s.x);
+      mx[n] = Math.max(mx[n], f.s.x);
+    });
+    apart = Math.max(apart, Math.abs(F[0].s.x - F[3].s.x));
+  }
+  F.forEach((f, n) => assert.ok(mx[n] - mn[n] > 20, 'finger ' + n + ' ' + (mx[n] - mn[n])));
+  assert.ok(apart > 15, 'not in step ' + apart);
+  o.snake = { coil: 1, stretch: 0, phase: 'lock' };
+  o.target = [0, 0, -7];
+  run(o, 1);
+  assert.ok(F.every((f) => f.s.x < -8), 'spread');
+  o.snake = { coil: 0.2, stretch: 1, phase: 'strike' };
+  run(o, 0.3);
+  assert.ok(F.every((f) => f.s.x > 40), 'shut');
+  assert.ok(view.app.arms.every((a) => Math.hypot(a.rx, a.ry, a.rz) * D > 8), 'the arms go for you');
+  o.snake = null;
+  o.dist = 60;
+  const q = F[7].a.quaternion.clone();
+  run(o, 1);
+  assert.deepEqual(F[7].a.quaternion.toArray(), q.toArray(), 'nobody sees a finger from 60 m');
 });
 
 ok('the jaw follows the gape both ways, snaps shut faster than it opens, and the teeth stop it', () => {
@@ -158,7 +249,7 @@ ok('the head turns, the arms arrive late and settle; the sting arches with the c
   }
   assert.ok(peak > 2, 'arms lag ' + peak);
   run(o, 3, frames(0.9));
-  assert.ok(Math.abs(view.app.arms[0].yaw.x) < 0.3, 'and settle');
+  assert.ok(Math.abs(view.app.arms[0].yaw.x) < 6, 'and settle');
   const rest = view.app.st[2][1].x;
   o.snake = { coil: 1, stretch: 0 };
   run(o, 1.5, frames(0.9));

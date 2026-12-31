@@ -103,14 +103,14 @@ ok('shader patches: bevel, puddles, parallax-corrected probe, near octave retune
   const fs_ = shader.fragmentShader;
   const vs_ = shader.vertexShader;
   for (const s of ['uBevelK', 'vAtBp', 'vAtBh', 'vAtFN', 'atBev', 'atPud', 'uPudK', 'uProbeC', 'uProbeH', 'atIBLRadiance', 'nonPerturbedNormal, atPud']) assert.ok(fs_.includes(s) || s === 'nonPerturbedNormal, atPud', `fragment shader has ${s}`);
-  assert.ok(/mix\( normal, nonPerturbedNormal, atPud/.test(fs_), 'puddle flattening of the normal');
+  assert.ok(/mix\( normal, nonPerturbedNormal, max\( atPud \* mix\( 0\.92, 1\.0, uNzK\.x \), .*atWet/.test(fs_), 'a puddle flattens the normal, in Chapter I a wet film fills the grain too');
   assert.ok(vs_.includes('vAtBp = position * atS'), 'vertex shader writes the box-local position');
   // the box helper functions come after the env map declarations they use
   assert.ok(fs_.indexOf('vec3 atIBLRadiance(') > fs_.indexOf('#include <envmap_common_pars_fragment>') && fs_.indexOf('vec3 atIBLRadiance(') > fs_.indexOf('#include <envmap_physical_pars_fragment>'), 'atIBLRadiance declared after the envmap uniforms / cube-uv functions');
   for (const u of ['uBevelK', 'uProbeC', 'uProbeH', 'uPudK']) assert.ok(u in shader.uniforms && u in LOOK, `LOOK uniform ${u} bound`);
   // the order inside the normal pipeline: stock normal map -> aniso grain -> puddle flatten -> bevel
   const iAniso = fs_.indexOf('atG * ');
-  const iFlat = fs_.indexOf('mix( normal, nonPerturbedNormal, atPud');
+  const iFlat = fs_.indexOf('mix( normal, nonPerturbedNormal, max( atPud');
   const iBev = fs_.indexOf('float atBev');
   assert.ok(iAniso > 0 && iFlat > iAniso && iBev > iFlat, 'normal edits in order');
   assert.ok(fs_.includes('0.24 * atNear') && fs_.includes('uDetailScale * 2.4'), 'near-field octave retuned (0.24, 2.4x)');

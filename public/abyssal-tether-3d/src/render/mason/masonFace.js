@@ -197,7 +197,8 @@ export class Eyes {
     }
     at.needsUpdate = true;
     const s = b0Scale(bones[this.pits[0].bone]);
-    this.fade = 0.16 + 0.84 * smooth(5, 22, distance);
+    // near, what is seen is the eye itself, wet and dark: only the rage before a strike lights it from inside
+    this.fade = Math.max(0.03 + 0.97 * smooth(7, 24, distance), 0.4 * smooth(1.15, 1.8, this.glow));
     this.haloMaterial.opacity = clamp(0.4 + 0.45 * this.glow, 0, 1) * this.fade;
     this.haloMaterial.size = this.size * s * (0.85 + 0.3 * this.glow) * (1 + 1.1 * smooth(10, 45, distance));
   }

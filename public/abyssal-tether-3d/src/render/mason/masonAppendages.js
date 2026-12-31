@@ -8,8 +8,13 @@
  *   tusks    the pincers' angles (masonMandibles.js) turn the bones in their sockets.
  *   eyes     both big eyes hold on the player inside what a socket allows, a step behind the head and then exactly on you; the small ones wander
  *            (the clip's saccades stay underneath).
- *   arms     lag the head's turns and overshoot when it stops, each by its own weight.
- *   nimbus   the iron halo is loose on its struts: it lags less and rings longer.
+ *   arms     lag the head's turns and overshoot when it stops, each by its own weight; they reach for you when you are near.
+ *   fingers  two joints each and a thumb, on every hand: they feel about in the air, drum, jerk, now and then a fist closes; spread wide while it
+ *            coils; snap shut on what was in front of it with the strike; one alone taps while it listens.
+ *   nimbus   the hair (the bone is named after what it used to carry): it hangs to the ground whichever way the head is held, trails the turns.
+ *   crown    it is alive: the head cocks to one side and stays there, too long; it jerks, for no reason, two or three times and is still again.
+ *   breath   one slow clock for the whole of it (quicker when it hunts): the arms rise, the jaw drops a little, the ribs swell (uBreath, masonMaterial.js).
+ *   blink    the big eyes: seldom, both at once, never while it is about to strike.
  *   sting    three joints: a slow sway that travels to the tip, a lag behind the tail's swing, and the scorpion's arch through a wind-up that
  *            whips down with the strike.
  */
@@ -24,6 +29,11 @@ export const APPENDAGES = Object.freeze({
   eyeYaw: 24,
   eyePitch: 16,
   stingArch: 17, // deg per joint through the wind-up
+  tilt: 15, // deg the head cocks
+  reach: 34, // deg an arm bends toward whoever is near
+  grip: 66, // deg a finger's joint closes in a fist
+  handsFar: 34, // m: beyond this nobody sees a finger
+  beat: 0.42, // s: the grid the twitches fall on
 });
 
 /** q = q * rotation about a unit axis (local), in place on a {x,y,z,w}. */
@@ -54,6 +64,11 @@ export function spring(s, want, w, z, dt) {
   return s.x;
 }
 const S = () => ({ x: 0, v: 0 });
+/** 0..1 from two integers, the same every time. */
+const hash = (i, k) => {
+  const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
 
 /**
  * A bone the clips key as well. The mixer writes a value only when it CHANGED, so what this module adds must be taken off again before the next
@@ -100,12 +115,31 @@ export class Appendages {
     this.jaw = meta.jaw.map(get);
     this.tusks = meta.tusks.bones.map(get); // [+x, -x], the order of Mandibles' pivots
     this.nimbus = get(meta.nimbus);
+    this.crown = get(meta.crown);
     this.sting = meta.sting.map(get);
-    this.arms = meta.arms.map((a) => ({ b: get(a.bones[0]), hand: get(a.bones[1]), yaw: S(), pitch: S(), w: 9 - 0.7 * a.n, z: 0.3 + 0.03 * a.n, k: 1.15 - 0.09 * a.n }));
+    this.arms = meta.arms.map((a) => ({ b: get(a.bones[0]), hand: get(a.bones[1]), yaw: S(), pitch: S(), w: 9 - 0.7 * a.n, z: 0.3 + 0.03 * a.n, k: 1.15 - 0.09 * a.n, rx: 0, ry: 0, rz: 0 }));
+    // the way an arm lies at rest (every bone's rest frame is the head's own)
+    for (const a of this.arms) {
+      const p = a.hand.position || { x: 0, y: -1, z: 0 };
+      const l = Math.hypot(p.x, p.y, p.z) || 1;
+      a.d = [p.x / l, p.y / l, p.z / l];
+    }
+    this.fingers = [];
+    for (const a of meta.arms) {
+      (a.fingers || []).forEach((f, i) => {
+        this.fingers.push({ a: get(f.bones[0]), b: f.bones[1] ? get(f.bones[1]) : null, curl: f.curl, side: f.side, out: f.out, hand: a.n, i, s: S(), w: S() });
+      });
+    }
     this.eyes = meta.pits.map((p) => ({ b: get(p.bone), c: p.c, dir: p.dir, big: (p.r || 0) > 0.2, yaw: 0, pitch: 0 }));
-    this.keyed = [...this.jaw, ...this.arms.map((a) => a.b), ...this.arms.map((a) => a.hand), ...this.eyes.map((e) => e.b)].map((b) => new Keyed(b));
+    this.keyed = [this.crown, ...this.jaw, ...this.arms.map((a) => a.b), ...this.arms.map((a) => a.hand), ...this.eyes.map((e) => e.b)].map((b) => new Keyed(b));
     this.jawS = [S(), S()];
-    this.nim = [S(), S()];
+    this.nim = [S(), S(), S()];
+    this.tilt = [S(), S()]; // roll and pitch of the head on the neck, deg
+    this.beat = -1;
+    this.breath = 0; // phase, rad
+    this.rouse = 0; // 0 calm .. 1 hunting
+    this.shake = 0; // the hands' tremble
+    this.blink = 0; // 0 open .. 1 shut
     this.st = this.sting.map(() => [S(), S()]);
     this.prev = new Float64Array(6); // the head's forward and up, last frame
     this.tprev = new Float64Array(3);
@@ -118,8 +152,11 @@ export class Appendages {
 
   reset() {
     this.has = false;
-    for (const s of [...this.jawS, ...this.nim]) s.x = s.v = 0;
-    for (const a of this.arms) a.yaw.x = a.yaw.v = a.pitch.x = a.pitch.v = 0;
+    for (const s of [...this.jawS, ...this.nim, ...this.tilt]) s.x = s.v = 0;
+    this.beat = -1;
+    this.blink = this.rouse = this.shake = 0;
+    for (const a of this.arms) a.yaw.x = a.yaw.v = a.pitch.x = a.pitch.v = a.rx = a.ry = a.rz = 0;
+    for (const f of this.fingers) f.s.x = f.s.v = f.w.x = f.w.v = 0;
     for (const j of this.st) for (const s of j) s.x = s.v = 0;
     this.w[0] = this.w[1] = this.tw[0] = this.tw[1] = 0;
   }
@@ -139,11 +176,108 @@ export class Appendages {
     prev[2] = F[o + 5];
   }
 
+  /** An arm leans toward whoever is near: a little when it has seen you, all it has while it coils and strikes. Written over the clip's own pose. */
+  _reach(a, T, sn, striking, dt, live) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    if (T && T[2] < 1) {
+      const p = a.b.position;
+      const dx = T[0] - p.x;
+      const dy = T[1] - p.y;
+      const dz = T[2] - p.z;
+      const l = Math.hypot(dx, dy, dz);
+      const near = clamp((15 - l) / 9, 0, 1);
+      const g = Math.max(near * 0.42, sn ? clamp(sn.coil, 0, 1) * 0.65 : 0, striking ? 1 : 0);
+      if (l > 0.5 && g > 0.001) {
+        const d = a.d;
+        // the axis that turns the arm to you, as long as the angle it may turn
+        const cx = (d[1] * dz - d[2] * dy) / l;
+        const cy = (d[2] * dx - d[0] * dz) / l;
+        const cz = (d[0] * dy - d[1] * dx) / l;
+        const sn1 = Math.hypot(cx, cy, cz);
+        if (sn1 > 0.02) {
+          const ang = Math.min(Math.atan2(sn1, (d[0] * dx + d[1] * dy + d[2] * dz) / l), APPENDAGES.reach * D) * g * (0.55 + 0.45 * live);
+          x = (cx / sn1) * ang;
+          y = (cy / sn1) * ang;
+          z = (cz / sn1) * ang;
+        }
+      }
+    }
+    const k = dt > 0 ? 1 - Math.exp(-dt * (striking ? 13 : 3.2)) : 0;
+    a.rx += (x - a.rx) * k;
+    a.ry += (y - a.ry) * k;
+    a.rz += (z - a.rz) * k;
+    const n = Math.hypot(a.rx, a.ry, a.rz);
+    if (n > 1e-4) turn(a.b.quaternion, a.rx / n, a.ry / n, a.rz / n, n);
+  }
+
+  /** Every finger's own will (deg): what it wants, on a quick spring, the outer joint always a little more bent than the inner one. */
+  _fingers(dt, t, c, live, sn, striking, ph) {
+    const grip = APPENDAGES.grip;
+    const coil = sn ? clamp(sn.coil, 0, 1) : ph === 'windup' ? 1 : 0;
+    const listening = !!(c.snap && c.snap.listening);
+    const recoil = ph === 'recoil' || !!(sn && sn.phase === 'recoil');
+    const lock = !!(sn && sn.phase === 'lock') || (!sn && ph === 'windup');
+    this.shake += ((lock ? 1 : 0.12 * this.rouse) - this.shake) * (dt > 0 ? 1 - Math.exp(-dt * 9) : 0);
+    for (let n = 0; n < this.fingers.length; n++) {
+      const f = this.fingers[n];
+      const h = f.hand;
+      const thumb = !f.b;
+      // idle: a wave runs over the fingers from the smallest to the first, like something walking; every hand at its own pace
+      const w = t * (1.7 + 0.28 * h) - f.i * 0.85 + h * 2.3;
+      let want = 11 + 17 * Math.sin(w) + 6 * Math.sin(w * 2.3 + h);
+      let wide = 4 * Math.sin(t * 0.7 + h * 1.9 + f.i);
+      // now and then a hand makes a fist, holds it, lets go
+      const e = Math.floor(t / 3.1 + h * 0.37);
+      const u = t / 3.1 + h * 0.37 - e;
+      if (hash(e, 20 + h) < 0.34 && u > 0.15 && u < 0.62) want = grip * (thumb ? 0.7 : 1) - 5 * f.i;
+      // a finger jerks
+      const k = Math.floor(t / 0.23);
+      if (hash(k, 40 + n) < 0.035) want -= 34;
+      if (listening) {
+        want = 24 + 3 * f.i;
+        wide = 0;
+        if (f.i === 1 && h === 1) want += 22 * Math.max(0, Math.sin(t * 5.2)); // tap. tap. tap.
+      }
+      if (coil > 0.02) {
+        // it has you in front of it: the hands open, and the long fingers crawl, as if they were already on you; then, the moment before, they
+        // stand spread like a cat's paw
+        const open = lock ? -20 : 4 + 20 * Math.sin(w * 0.62) + (thumb ? -6 : 0);
+        want += (open - want) * coil * (lock ? 1 : 0.8);
+        wide += ((lock ? 20 : 9 + 5 * Math.sin(t * 0.9 + h)) - wide) * coil;
+      }
+      if (striking) {
+        want = grip * (thumb ? 0.8 : 1.05);
+        wide = -4;
+      } else if (recoil) want = 34;
+      want = want > 0 ? want * (0.6 + 0.4 * live) : want * live;
+      if (dt > 0) {
+        spring(f.s, want, striking ? 36 - 4.5 * f.i : 13 - 0.7 * f.i, striking ? 0.75 : 0.55, dt); // one finger after the other
+        spring(f.w, wide * f.out * live, 10, 0.7, dt);
+      }
+      const x = clamp(f.s.x + 3.2 * this.shake * live * Math.sin(t * 47 + n * 1.7), -26, 80);
+      const q = f.a.quaternion;
+      const a = f.curl;
+      const o = f.side;
+      q.x = q.y = q.z = 0;
+      q.w = 1;
+      turn(q, o[0], o[1], o[2], clamp(f.w.x, -20, 24) * D);
+      turn(q, a[0], a[1], a[2], x * (thumb ? 0.75 : 0.85) * D);
+      if (f.b) {
+        const r = f.b.quaternion;
+        r.x = r.y = r.z = 0;
+        r.w = 1;
+        turn(r, a[0], a[1], a[2], (x > 0 ? x * 1.05 : x * 0.5) * D);
+      }
+    }
+  }
+
   /**
    * @param {number} dt
    * @param {Float32Array} F     the view's 20 frames after every procedural layer (12 floats each)
    * @param {object} c   { gape 0..1, tusk: [rad, rad], aim: {vyaw, vpitch} the crown's own swing (rad/s), target: [x,y,z]|null the eye that is
-   *                       looked at, in the head's frame, snap: the clip graph's snapshot, snake: snakePose or null, t: view time, jitter 0..1, reduced }
+   *                       looked at, in the head's frame, snap: the clip graph's snapshot, snake: snakePose or null, t: view time, jitter 0..1, dist: metres to the camera, reduced }
    */
   update(dt, F, c) {
     dt = dt > 0 ? Math.min(dt, 0.1) : 0;
@@ -164,6 +298,56 @@ export class Appendages {
     const wy = clamp((this.w[0] - (c.aim ? c.aim.vyaw : 0)) * live, -7, 7); // + = the face swings to its right
     const wp = clamp((this.w[1] + (c.aim ? c.aim.vpitch : 0)) * live, -7, 7); // + = the face swings up
 
+    // ---- what it does because it lives: breath, the cocked head, the twitches, the blink ----
+    const t = c.t || 0;
+    const sn0 = c.snake;
+    const ph = c.snap ? c.snap.phase : null;
+    const hunting = ph === 'windup' || (sn0 && sn0.coil > 0.05) || (c.snap && c.snap.state === 'BURST') ? 1 : 0;
+    const striking = ph === 'strike' || (sn0 && sn0.stretch > 0.05);
+    this.rouse += (hunting - this.rouse) * (dt > 0 ? 1 - Math.exp(-dt * 1.6) : 0);
+    this.breath = (this.breath + dt * (1.35 + 2.6 * this.rouse)) % (Math.PI * 200);
+    const still = c.snap && c.snap.listening ? 0.25 : 1; // it holds its breath to hear
+    const br = Math.sin(this.breath) * still;
+    {
+      const k = Math.floor(t / A.beat);
+      const pose = Math.floor(t / 4.7 + 0.35 * Math.sin(t * 0.21)); // a new way of holding the head every few seconds
+      const r1 = hash(pose, 1);
+      let roll = (r1 < 0.3 ? 0 : (r1 - 0.65) * 2.86) * A.tilt; // often straight, sometimes far over
+      let nod = (hash(pose, 2) - 0.5) * 9;
+      if (sn0 && sn0.coil > 0.05) {
+        roll = (r1 < 0.5 ? -1 : 1) * A.tilt * 1.15 * clamp(sn0.coil, 0, 1); // it looks at you like a dog at a sound
+        nod = -4;
+      }
+      if (striking) roll = nod = 0;
+      if (dt > 0) {
+        if (this.beat >= 0 && k !== this.beat && !striking) {
+          const p = hash(k, 3);
+          if (p < 0.17 || (p < 0.55 && hash(k - 1, 3) < 0.17)) {
+            // a jerk seldom comes alone
+            const f = live * (0.6 + 0.8 * hash(k, 4));
+            this.tilt[0].v += (hash(k, 5) < 0.5 ? -1 : 1) * 210 * f;
+            this.tilt[1].v += (hash(k, 6) - 0.5) * 190 * f;
+            const a = this.arms[(hash(k, 7) * this.arms.length) | 0];
+            a.pitch.v += (hash(k, 8) - 0.5) * 240 * f;
+            a.yaw.v += (hash(k, 9) - 0.5) * 240 * f;
+          }
+        }
+        this.beat = k;
+        spring(this.tilt[0], roll * live, 11, 0.62, dt);
+        spring(this.tilt[1], nod * live + br * 1.3, 12, 0.6, dt);
+      }
+      const q = this.crown.quaternion;
+      turn(q, 0, 0, 1, clamp(this.tilt[0].x, -26, 26) * D);
+      turn(q, 1, 0, 0, clamp(this.tilt[1].x, -12, 12) * D);
+      // the lid (a wet skin that comes across from the corner): ~0.35 s every 3 to 8 s
+      const e = Math.floor(t / 2.9);
+      const u = t - e * 2.9 - 0.4 - 1.7 * hash(e, 10);
+      const shut = hash(e, 11) < 0.62 && u > 0 && u < 0.36 && !hunting && !striking ? (u < 0.09 ? u / 0.09 : u < 0.13 ? 1 : 1 - (u - 0.13) / 0.23) : 0;
+      this.blink = shut * shut * (3 - 2 * shut);
+    }
+    // a tremor of the jaw: never quite still, worse when it is about to bite
+    const shake = (0.35 + 1.5 * this.rouse) * live * Math.sin(t * 43) * (0.5 + 0.5 * Math.sin(t * 5.3 + Math.sin(t * 1.7) * 2));
+
     // ---- the jaw: the wider of the clip and the gape, on a spring of its own ----
     for (let i = 0; i < 2; i++) {
       const q = this.jaw[i].quaternion;
@@ -172,7 +356,7 @@ export class Appendages {
       const cy = (2 * Math.asin(clamp(q.y, -1, 1))) / D;
       const slack = i ? 1.14 : 1;
       let want = Math.max(clip, clamp(c.gape, 0, 1.05) * A.jawOpen * slack);
-      want = clamp(want + wp * (i ? 3.2 : 2.4), A.jawShut, 46);
+      want = clamp(want + wp * (i ? 3.2 : 2.4) + 1.6 + 1.6 * br * live, A.jawShut, 46);
       const shutting = want < this.jawS[i].x - 4;
       if (dt > 0) spring(this.jawS[i], want, shutting ? 44 : 17 - 2.5 * i, shutting ? 0.62 : 0.5, dt);
       const s = this.jawS[i];
@@ -185,7 +369,7 @@ export class Appendages {
       q.x = q.y = q.z = 0;
       q.w = 1;
       turn(q, 0, 1, 0, side * splay * D);
-      turn(q, 1, 0, 0, -s.x * D);
+      turn(q, 1, 0, 0, -Math.max(A.jawShut, s.x + shake * (i ? -1 : 0.8)) * D);
     }
 
     // ---- the tusks in their sockets ----
@@ -198,34 +382,43 @@ export class Appendages {
       turn(q, 1, 0, 0, clamp(wp, -4, 4) * 0.35 * D); // the root gives a little
     }
 
-    // ---- the arms and the halo trail the head ----
+    // ---- the arms and the hair trail the head ----
     for (let i = 0; i < this.arms.length; i++) {
       const a = this.arms[i];
       if (dt > 0) {
         spring(a.yaw, wy * 5.5 * a.k, a.w, a.z, dt);
         spring(a.pitch, -wp * 5.5 * a.k, a.w * 1.1, a.z, dt);
       }
-      const y = clamp(a.yaw.x, -26, 26) * D;
-      const p = clamp(a.pitch.x, -24, 24) * D;
+      // and they are never at rest: each feels about in the air, slowly, on a clock of its own
+      const y = (clamp(a.yaw.x, -26, 26) + live * 4.5 * Math.sin(t * (0.43 + 0.07 * i) + i * 2.1)) * D;
+      const p = (clamp(a.pitch.x, -24, 24) + live * (3.5 * Math.sin(t * (0.57 - 0.05 * i) + i * 1.3) + 1.8 * br)) * D;
       turn(a.b.quaternion, 0, 1, 0, y);
       turn(a.b.quaternion, 1, 0, 0, p);
+      this._reach(a, c.target, sn0, striking, dt, live);
       // the hands arrive last
-      turn(a.hand.quaternion, 0, 1, 0, clamp(a.yaw.x * 0.5 - a.yaw.v * 0.02, -20, 20) * D);
-      turn(a.hand.quaternion, 1, 0, 0, clamp(a.pitch.x * 0.6 - a.pitch.v * 0.03, -22, 22) * D);
+      turn(a.hand.quaternion, 0, 1, 0, (clamp(a.yaw.x * 0.5 - a.yaw.v * 0.02, -20, 20) + live * 6 * Math.sin(t * 0.9 + i * 1.7)) * D);
+      turn(a.hand.quaternion, 1, 0, 0, (clamp(a.pitch.x * 0.6 - a.pitch.v * 0.03, -22, 22) + live * 7 * Math.sin(t * (1.1 + 0.13 * i) + i)) * D);
     }
     if (dt > 0) {
-      spring(this.nim[0], wy * 0.9, 21, 0.07, dt);
-      spring(this.nim[1], -wp * 0.9, 24, 0.07, dt);
+      // wet hair hangs to the ground: the head's own pitch and roll are taken out of it, as far as the scalp lets it
+      const hp = -Math.asin(clamp(F[4], -1, 1)) / D - this.tilt[1].x;
+      const hr = -Math.asin(clamp(F[10], -1, 1)) / D - this.tilt[0].x;
+      spring(this.nim[0], clamp(wy * 4.2, -24, 24), 6.5, 0.2, dt);
+      spring(this.nim[1], clamp(hp * 0.8, -30, 30) - clamp(wp * 4.2, -20, 20), 7, 0.22, dt);
+      spring(this.nim[2], clamp(hr * 0.8, -26, 26) + clamp(wy * 2, -10, 10), 6, 0.2, dt);
     }
     {
       const q = this.nimbus.quaternion;
       q.x = q.y = q.z = 0;
       q.w = 1;
       const j = clamp(c.jitter || 0, 0, 1) * live;
-      turn(q, 0, 1, 0, clamp(this.nim[0].x, -5, 5) * D);
-      turn(q, 1, 0, 0, (clamp(this.nim[1].x, -5, 5) + j * 0.7 * Math.sin(c.t * 61)) * D);
-      turn(q, 0, 0, 1, (clamp(this.nim[0].x, -5, 5) * 0.6 + j * 0.8 * Math.sin(c.t * 47)) * D);
+      turn(q, 0, 1, 0, clamp(this.nim[0].x, -28, 28) * D);
+      turn(q, 1, 0, 0, (clamp(this.nim[1].x, -34, 34) + j * 0.9 * Math.sin(t * 41)) * D);
+      turn(q, 0, 0, 1, (clamp(this.nim[2].x, -30, 30) + j * 0.9 * Math.sin(t * 37)) * D);
     }
+
+    // ---- the fingers ----
+    if (this.fingers.length && !(c.dist > A.handsFar)) this._fingers(dt, t, c, live, sn0, striking, ph);
 
     // ---- the eyes ----
     const T = c.target;
