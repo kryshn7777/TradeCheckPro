@@ -153,6 +153,8 @@ try {
     const srv = await createStaticServer({ root: ROOT, prefix: SUB }).start();
     const ctx = await browser.newContext();
     const page = await newPage(ctx, { xr: false });
+    // (headless Chromium has a navigator.xr of its own by now, with no device behind it: this case is the browser that has none at all)
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'xr', { get: () => undefined, configurable: true }));
     await page.goto(srv.base + '?autovr=1');
     await until(() => booted(page), { timeout: 120000, label: 'boot without xr' });
     const r = await page.evaluate(() => ({ requested: window.AT3D.early.requested, ui: window.AT3D.debug.state().ui, boot: !!document.getElementById('boot') && !document.getElementById('boot').classList.contains('is-done') }));
