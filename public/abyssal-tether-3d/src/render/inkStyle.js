@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import { isOverlay } from './depthOfField.js';
-import { INK, INK_GLSL, INK_VR, f3, resolveStyle, setPalette } from './inkShade.js';
+import { INK, INK_GLSL, INK_LIT, INK_POOLS, INK_VR, f3, resolveStyle, setPalette } from './inkShade.js';
 import { INK_PALETTES } from '../data/areas.js';
 
 const VERT = 'varying vec2 vUv;\nvoid main() {\n  vUv = position.xy * 0.5 + 0.5;\n  gl_Position = vec4( position.xy, 0.0, 1.0 );\n}\n';
@@ -117,6 +117,8 @@ uniform vec4 uPen;  // stroke distance (px), haze distance (m), show the ink alo
 uniform mat4 uRay;  // clip -> world, of the camera
 uniform vec3 uEye;
 uniform vec4 uInkVR[ 6 ];
+uniform vec4 uInkLit[ ${2 * (INK_POOLS + 1)} ];
+#define AT_LITS ${INK_POOLS + 1}
 varying vec2 vUv;
 ${DIO}
 ${INK_GLSL}void main() {
@@ -131,7 +133,9 @@ ${INK_GLSL}void main() {
   vec4 q = uRay * vec4( vUv * 2.0 - 1.0, 1.0, 1.0 );
   vec3 w = q.xyz / q.w - uEye;
   vec3 P = uEye + w * dist; // (uRay's far point is one metre deep: see render())
-  vec3 N = abs( cross( dFdx( P ), dFdy( P ) ) );
+  vec3 n = cross( dFdx( P ), dFdy( P ) );
+  n *= sign( - dot( n, w ) ) / max( length( n ), 1e-9 );
+  vec3 N = abs( n );
   if ( uPen.w > 0.0 && dist < uPen.y ) {
     vec2 s = N.y > max( N.x, N.z ) ? P.xz : N.x > N.z ? P.zy : P.xy;
     h = atStrokes( s, uPen.x, uPx1 * dist ) * uPen.w * ( 1.0 - smoothstep( uPen.y * 0.35, uPen.y, dist ) );
@@ -139,15 +143,15 @@ ${INK_GLSL}void main() {
   bool open = dist > 300.0 && uInkVR[ 3 ].a > 0.0; // the sky dome brings its picture with it (inkShade.js patchVoid)
   float tag = texture2D( tScene, vUv ).a;
   float me = 1.0 - smoothstep( 0.1, 0.3, tag ); // the Mason: it is drawn already
-  if ( ! open ) c = mix( atPress( c, h, dist, atSide( N / max( max( N.x, N.y ), max( N.z, 1e-9 ) ) ) ), c, me );
+  if ( ! open ) c = mix( atPress( c, h, dist, atSide( N ), atPools( P, n ) ), c, me );
   c = mix( c, ${f3(INK.color)}, ink );
   if ( abs( tag - ${INK.mark.toFixed(2)} ) < 0.012 && dist < ${INK.goldFar[1].toFixed(1)} ) { // something to take or to use: gold along the inside of its outline
-    float n = 0.0; // how many of its neighbours are it too (a lone one is a blend of two other things)
+    float g = 0.0; // how many of its neighbours are it too (a lone one is a blend of two other things)
     for ( int i = 0; i < 8; i ++ ) {
       vec2 o = floor( vec2( cos( 0.7853982 * float( i ) ), sin( 0.7853982 * float( i ) ) ) * uGold + 0.5 );
-      n += step( abs( textureLod( tScene, vUv + o * uTexel, 0.0 ).a - ${INK.mark.toFixed(2)} ), 0.012 );
+      g += step( abs( textureLod( tScene, vUv + o * uTexel, 0.0 ).a - ${INK.mark.toFixed(2)} ), 0.012 );
     }
-    if ( n > 1.5 ) c = mix( c, ${f3(INK.gold)}, clamp( ( 8.0 - n ) * 0.6, 0.0, 1.0 ) * ( 1.0 - smoothstep( ${INK.goldFar[0].toFixed(1)}, ${INK.goldFar[1].toFixed(1)}, dist ) ) );
+    if ( g > 1.5 ) c = mix( c, ${f3(INK.gold)}, clamp( ( 8.0 - g ) * 0.6, 0.0, 1.0 ) * ( 1.0 - smoothstep( ${INK.goldFar[0].toFixed(1)}, ${INK.goldFar[1].toFixed(1)}, dist ) ) );
   }
   if ( ! open ) c = mix( c, atFar( c, dist, w.y * dist ), 1.0 - 0.5 * me );
   if ( uPen.z > 0.5 ) c = vec3( 1.0 - ink );
@@ -161,6 +165,7 @@ export class InkStyle {
     this.r = renderer;
     this.gain = 1; // 0: a failing pass switched itself off
     this.on = false; // the style is chosen (flat or headset)
+    this.drawn = false; // ... and the place has its own colours, so it draws light too (level 1; drawnLight.js)
     this.active = false; // this frame goes through the pass
     this.show = false; // debug: the ink alone
     this.forceVR = false; // debug: the headset's version on the flat screen
@@ -183,6 +188,7 @@ export class InkStyle {
     INK_VR[2] = 2.2;
     INK_VR[3] = this.active ? 1 : 0;
     const pal = place && INK_PALETTES[place.chapter];
+    this.drawn = this.on && !!pal;
     setPalette(pal && pal[place.ia], pal && pal[place.ib], place ? place.w : 0, 1 - nv);
     const t = lite ? 'low' : tier;
     if (this._built && (!this.active || this._tier !== t)) this._free();
@@ -208,7 +214,7 @@ export class InkStyle {
     const make = (name, frag, uniforms, defines) => new THREE.ShaderMaterial({ name, vertexShader: VERT, fragmentShader: frag, uniforms, defines: defines || {}, depthTest: false, depthWrite: false, toneMapped: false, fog: false, blending: THREE.NoBlending });
     this.mats = {
       paint: make('ink.paint', PAINT_FRAG, { tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPx: this.u.px }, brush),
-      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uGold: this.u.gold, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR } }),
+      press: make('ink.press', PRESS_FRAG, { tPaint: { value: this.rtPaint.texture }, tScene: { value: this.rtScene.texture }, tDepth, uNF: nf, uTexel: texel, uPen: this.u.pen, uGold: this.u.gold, uPx1: this.u.px1, uRay: this.u.ray, uEye: this.u.eye, uInkVR: { value: INK_VR }, uInkLit: { value: INK_LIT } }),
     };
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));

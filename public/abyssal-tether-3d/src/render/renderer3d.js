@@ -71,6 +71,7 @@ import { driveRelief } from './reliefMaps.js';
 import { driveSubsurface } from './subsurface.js';
 import { DepthOfField } from './depthOfField.js'; // the lens on the flat screen (DEPTH_OF_FIELD.md)
 import { InkStyle } from './inkStyle.js'; // the stylized look: outlines, paint, light in steps (INK_STYLE.md)
+import { DrawnLight, LANTERN_CIRCLE } from './drawnLight.js'; // ... and the light it draws: the lantern's circle, the pools beside the ways
 import { createLanternMood, lanternMood, lanternMoodInputs, applyLanternHue } from './lanternMood.js'; // the living flame
 
 /** What Chapter II gets on top of the look: the player found it "very dark". Shares added to the exposure and to the least fill light;
@@ -984,7 +985,7 @@ export class Renderer3D {
     const flick =
       (1 + 0.05 * Math.sin(t * 11.3) * Math.sin(t * 2.9 + 0.7) + 0.035 * Math.sin(t * 23.7 + Math.sin(t * 1.3) * 2) - (Math.sin(t * 0.61) > 0.992 ? 0.18 : 0) - 1) * (1 - m.still) + 1;
     const dead = game && game.player && game.player.alive === false;
-    this.lantern.intensity = this.lanternBase * flick * m.intensityMul * (dead ? 0.35 : 1);
+    this.lantern.intensity = this.lanternBase * flick * m.intensityMul * (dead ? 0.35 : 1) * (this.ink.drawn ? 1 + (LANTERN_CIRCLE.gain - 1) * (1 - cine) : 1);
     this.lanternFlare.material.opacity = 0.26 * flick * m.intensityMul * (dead ? 0.3 : 1);
     this.lantern.position.set(Math.sin(t * 7.1) * 0.006 * (1 - m.still) + m.jx, Math.sin(t * 5.3) * 0.006 * (1 - m.still) + m.jy, 0);
     this.lanternBulb.scale.setScalar(m.scale);
@@ -1017,11 +1018,20 @@ export class Renderer3D {
     const place = this._themeTarget;
     place.chapter = (game && game.chapter) || 1;
     this.ink.update(this.settings, this.lighting.tier, this.governor.level >= 2, place, THREE.MathUtils.clamp(num(game && game.nv && game.nv.k, 0), 0, 1));
+    this._drawLight(d, game, head, dead ? 0.35 : flick * m.intensityMul, (1 - nvK) * (1 - cine));
     this.dof.held = this.ink.active;
     this.dof.update(d, game, this.lighting.tier, this.governor.level >= 2);
 
     // Pulse the glyph of an anchor the moment a tether bites.
     if (game && game.bus && game.bus !== this._bus) this._bindBus(game.bus);
+  }
+
+  /** The light the stylized look draws itself (drawnLight.js). `lanternLevel` is game.js's: what charge and hood leave of the flame. */
+  _drawLight(d, game, head, flame, k) {
+    const pools = (game && game.level && game.level.wayPools) || null;
+    if (!this.drawnLight || (pools && this.drawnLight.pools !== pools)) this.drawnLight = new DrawnLight(pools || []);
+    const at = this.lanternGroup.visible ? this.lantern.getWorldPosition((this._lanternAt = this._lanternAt || new THREE.Vector3())) : null;
+    this.drawnLight.update(d, this.time, head, at, (this.lanternLevel >= 0 ? this.lanternLevel : 1) * flame, this.ink.drawn ? k : 0, this.camera.getWorldDirection((this._lookDir = this._lookDir || new THREE.Vector3())));
   }
 
   _bindBus(bus) {
