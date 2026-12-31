@@ -10,6 +10,7 @@ import { RopeView } from './rope.js';
 import { unpack } from './cave.js';
 import { CaveMason, CaveNav } from './mason-sim.js';
 import { Glow, loadMason } from './mason-view.js';
+import { Hands } from './hands.js';
 
 const q = new URLSearchParams(location.search);
 const store = {
@@ -75,6 +76,8 @@ class Game {
     this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
       .then((v) => (this.view = v))
       .catch((e) => console.warn('[pitch] mason', e));
+    this.hands = new Hands(s.scene);
+    if (tier !== 'low') this.handsReady = this.masonReady.then(() => this.hands.load(s.renderer, OLD)).catch((e) => console.warn('[pitch] hands', e));
     this.look();
     s.frame(0.016);
     s.frame(3);
@@ -468,7 +471,8 @@ class Game {
     s.lamp.level = near > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - near * 1.5 ? 0.35 : 1;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
-    this.rope.update(dt, p, s.camera, s.amb);
+    this.hands.update(dt, s.camera, p, this.state === 'play', s.lamp.on);
+    this.rope.update(dt, p, s.camera, s.amb, this.hands.o.visible ? this.hands.muzzle : null);
     s.frame(dt, m);
     if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares);
   }

@@ -10,6 +10,7 @@ from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 from skimage.measure import marching_cubes
 import field as F
+from PIL import Image
 from cave import ROOMS, SUN, SPAWN, GOAL
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,6 +22,7 @@ HF = .4  # m: the lattice of the distance field
 HUG = 1.12  # m: how far the Mason's head rides above the rock (see src/mason.js)
 C, A = F.prims(ROOMS, 'carve'), F.prims(ROOMS, 'add')
 SKY = 5.6
+SKIN = .23  # of the triangles of the fine lattice, the ones that matter
 sun = np.array(SUN) / np.linalg.norm(SUN)
 clock = time.time()
 
@@ -80,6 +82,27 @@ def seg(P, a, b):
     return np.linalg.norm(P - a - t[:, None] * d, axis=1)
 
 
+CLIFFS = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'marble_cliff_04']
+
+
+def reliefs():
+    """the heights of the scanned cliffs, in standard deviations"""
+    o = []
+    for n in CLIFFS:
+        h = np.asarray(Image.open(f'{W}/tex/{n}_disp.png')).astype(np.float64)
+        h = h if h.ndim == 2 else h[..., 0]
+        k = h.shape[0] // 1024
+        h = h.reshape(1024, k, 1024, k).mean((1, 3))
+        o.append(np.clip((h - h.mean()) / h.std(), -2.6, 2.4))
+    return np.array(o, np.float32)
+
+
+def looks(i):
+    """second stone, shared stones at the two ends, flowstone: what field.skin() wants to know"""
+    k = ROOMS[i]['look']
+    return np.array([k['a'], k['b'], ROOMS[max(0, i - 1)]['look']['b'], k['b'], k['flow']], np.float64)
+
+
 def way(i, P):
     """distance to the ways through this room and its neighbours"""
     d = np.full(len(P), 1e9)
@@ -128,22 +151,27 @@ def cones(g, lo, h, Q):
                         g[i, j, k] = d
 
 
-def revolve(p, d, L, R, rng, thin=False):
+def revolve(p, d, L, R, rng, thin=False, column=False):
     """a stalactite (d -1) or a stalagmite (d +1), grown drop by drop: knuckles, ribs, a tip or a round head; from .2 m inside the rock at p"""
-    sides = 5 if thin else int(np.clip(6 + R * 26, 7, 18))
-    rings = 4 if thin else int(np.clip(L / max(.1, R * .55), 6, 18))
+    sides = 6 if thin else int(np.clip(9 + R * 52, 10, 38))
+    rings = 4 if thin else int(np.clip(L / max(.07, R * .32), 10, 54))
     t = np.linspace(0, 1, rings)
     t = t ** .9 if d < 0 else 1 - (1 - t) ** 1.7
-    if d < 0:
+    if column:
+        t = np.linspace(0, 1, rings)
+        prof = .56 + .62 * np.abs(2 * t - 1) ** 2.6 + .5 * np.exp(-(1 - t) * 11) + .35 * np.exp(-t * 12)
+    elif d < 0:
         prof = (1 - t) ** .8 * .78 + .34 * np.exp(-t * 8)
     else:
         prof = np.sqrt(np.clip(1 - t ** 7, 0, 1)) * (.84 - .40 * t) + .5 * np.exp(-t * 7)
     a = np.linspace(0, 2 * np.pi, sides, endpoint=False) + rng.random() * 6
     if not thin:  # knuckles where it grew faster for a while
         k = np.cumsum(rng.uniform(.5, 1.5, rings)); k = k / k[-1] * max(2, L / max(.16, R * 1.1))
-        prof = prof * (1 + .10 * np.sin(k * 6.283) + rng.normal(0, .03, rings))
-    prof[-1] = .05 if d < 0 else 0
-    bend = np.cumsum(rng.normal(0, .012 * L + .05 * R, (rings, 2)), 0) * t[:, None]
+        prof = prof * (1 + .11 * np.sin(k * 6.283) + rng.normal(0, .012, rings))
+    if not column:
+        prof[-1] = .05 if d < 0 else 0
+    bend = np.cumsum(rng.normal(0, (.012 * L + .05 * R) * (9 / rings) ** .5, (rings, 2)), 0)
+    bend = np.stack([np.convolve(np.pad(bend[:, a], 4, 'edge'), np.ones(9) / 9, 'valid') for a in (0, 1)], 1) * t[:, None]
     r = R * np.repeat(prof[:, None], sides, 1) * (1 + .14 * np.cos(a * 2 + rng.random() * 6))[None]
     y = np.repeat(-d * .2 + d * t[:, None] * (L + .2), sides, 1)
     P = np.stack([p[0] + bend[:, :1] + np.cos(a) * r, p[1] + y, p[2] + bend[:, 1:] + np.sin(a) * r], -1).reshape(-1, 3)
@@ -151,7 +179,8 @@ def revolve(p, d, L, R, rng, thin=False):
         out = np.stack([np.tile(np.cos(a), rings), np.zeros(rings * sides), np.tile(np.sin(a), rings)], 1)
         f = np.minimum(1, r.reshape(-1) / (R * .3))
         q = P / max(R, .1)
-        m = .20 * noise(q * [1.6, .22, 1.6], 1.0, rng.random() * 50) + .10 * noise(q * [3.4, .9, 3.4], 1.0) + .06 * noise(P, 9.0)
+        o_ = rng.random() * 50
+        m = .26 * noise(q * [1.5, .2, 1.5], 1.0, o_) + .17 * (.4 - np.abs(noise(q * [2.7, .17, 2.7], 1.0, o_ + 9)) * 2.2) + .07 * noise(q * [6, .9, 6], 1.0) + .035 * noise(P, 9.0)
         P = P + out * (m * R * f)[:, None]
     i = np.arange((rings - 1) * sides).reshape(rings - 1, sides)
     j = np.roll(i, -1, 1)
@@ -160,6 +189,15 @@ def revolve(p, d, L, R, rng, thin=False):
         T = T[:, ::-1]
     th = np.repeat(np.clip(1.1 - r.mean(1) / .3, .12, 1), sides)
     tip = (p[0] + bend[-1, 0], p[1] + d * L, p[2] + bend[-1, 1])
+    if len(T) > 260:  # many corners where it is ribbed, few where it is plain
+        s = pyfqmr.Simplify()
+        s.setMesh(P, T.astype(np.int32))
+        s.simplify_mesh(target_count=int(len(T) * .3), aggressiveness=7, preserve_border=True, verbose=False)
+        q, T, _ = s.getMesh()
+        q, T = np.asarray(q, np.float64), np.asarray(T, np.int64)
+        th = th[cKDTree(P).query(q)[1]]; P = q
+    if column:
+        th = th * .35
     return P, T, th, tip
 
 
@@ -186,26 +224,54 @@ def curtain(p, dr, L, D, rng):
 
 
 def beam(p, d, L, R, rng):
-    """a crystal: six sides, a slanted tip, every face with its own corners (flat)"""
+    """a crystal of selenite: a flat six-sided bar, its long edges broken off a hair, a slanted chisel of a tip; every face has its own corners"""
     t = np.cross(d, rng.normal(size=3)); t /= np.linalg.norm(t); b = np.cross(d, t)
-    a = np.linspace(0, 2 * np.pi, 6, endpoint=False) + rng.random()
-    w = 1 + rng.normal(0, .16, 6)
-    ring = (np.cos(a) * w)[:, None] * t + (np.sin(a) * w)[:, None] * b
-    lo_, hi_ = p - d * .3 + ring * R, p + d * L + ring * R * .92
-    apex = p + d * (L + R * rng.uniform(.7, 1.6)) + t * R * .2
+    a = np.linspace(0, 2 * np.pi, 6, endpoint=False) + rng.random() * .3
+    flat = rng.uniform(.55, .95)
+    w = 1 + rng.normal(0, .12, 6)
+    c = (np.cos(a) * w)[:, None] * t + (np.sin(a) * w * flat)[:, None] * b
+    e = min(.12, .012 / R + .04)
+    ring = np.stack([c + (np.roll(c, 1, 0) - c) * e, c + (np.roll(c, -1, 0) - c) * e], 1).reshape(-1, 3) * R  # twelve corners: wide faces and thin bevels
+    n = len(ring)
+    slope = rng.normal(0, .55, 2)
+    up = (ring @ t) * slope[0] + (ring @ b) * slope[1]
+    lo_, hi_ = p - d * .3 + ring, p + ring * .97 + d * (L + up)[:, None]
+    k = rng.uniform(.25, .7)
+    ridge = p + d * (L + R * rng.uniform(.5, 1.1)) + t * R * slope[0] * .3
+    top = ridge + (ring @ t)[:, None] * t * k + d * (up * .4)[:, None]
     P, T = [], []
-    for i in range(6):
-        j = (i + 1) % 6
-        o = len(P) * 1
-        P += [lo_[i], lo_[j], hi_[j], hi_[i]]; T += [[o, o + 1, o + 2], [o, o + 2, o + 3]]
+
+    def face(*q):
         o = len(P)
-        P += [hi_[i], hi_[j], apex]; T += [[o, o + 1, o + 2]]
+        P.extend(q)
+        T.extend([[o, o + j, o + j + 1] for j in range(1, len(q) - 1)])
+    for i in range(n):
+        j = (i + 1) % n
+        face(lo_[i], lo_[j], hi_[j], hi_[i])
+        face(hi_[i], hi_[j], top[j], top[i])
     P, T = np.array(P), np.array(T)
     c = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
-    mid = P[T].mean(1) - (p + d * ((P[T].mean(1) - p) @ d)[:, None])
+    mid = P[T].mean(1) - (p + d * np.minimum((P[T].mean(1) - p) @ d, L * .9)[:, None])
     flip = (c * mid).sum(1) < 0
     T[flip] = T[flip][:, ::-1]
     return P, T
+
+
+SCANS = {}
+
+
+def scan(R, nm, lod):
+    """a scanned rock at a level of detail; the fourth is for pebbles"""
+    if (nm, lod) not in SCANS:
+        q, f = R[f'{nm}/p{min(lod, 2)}'].astype(np.float64), R[f'{nm}/f{min(lod, 2)}'].astype(np.int64)
+        if lod == 3:
+            s = pyfqmr.Simplify()
+            s.setMesh(q, f.astype(np.int32))
+            s.simplify_mesh(target_count=64, aggressiveness=4, preserve_border=False, verbose=False)
+            q, f, _ = s.getMesh()
+            q, f = np.asarray(q, np.float64), np.asarray(f, np.int64)
+        SCANS[nm, lod] = q, f
+    return SCANS[nm, lod]
 
 
 def build(i, only_field=False):
@@ -214,6 +280,9 @@ def build(i, only_field=False):
     rng = np.random.default_rng(100 + i)
     lo, n = box(i)
     g = F.grid(C, A, lo, n, H)
+    lk = looks(i)
+    fine = F.carve(reliefs(), C, A, i, lk, g, lo, H)  # the lattice again at half the step, with the relief of the real cliffs
+    g = fine[::2, ::2, ::2].copy()
     say(room['id'], 'lattice', n, f'{(g > 0).mean() * g.size * H ** 3:.0f} m3 of air')
     P, T, _, _ = marching_cubes(g, 0.0, spacing=(H, H, H), gradient_direction='ascent')
     P = P + lo
@@ -229,8 +298,19 @@ def build(i, only_field=False):
     if i == 0:
         own &= cen[:, 1] < SKY + 1.6
     P0, T0, N0 = compact(P, T[own], nn)
+    PF, TF, _, _ = marching_cubes(fine, 0.0, spacing=(H / 2, H / 2, H / 2), gradient_direction='ascent')
+    PF, TF = PF.astype(np.float64) + lo, TF.astype(np.int64)
+    if np.median(F.sample(fine, lo, H / 2, PF + normals(PF, TF) * .1)) < 0:
+        TF = TF[:, ::-1]
+    cen = PF[TF].mean(1)
+    own = F.owners(C, cen) == i
+    if i == 0:
+        own &= cen[:, 1] < SKY + 1.6
+    PF, TF = compact(PF, TF[own])
+    say('  fine skin', len(TF))
     area = np.linalg.norm(np.cross(P0[T0[:, 1]] - P0[T0[:, 0]], P0[T0[:, 2]] - P0[T0[:, 0]]), axis=1) / 2
     say('  skin', len(T0), f'{area.sum():.0f} m2')
+    axes = []  # which way each crystal grew
     parts = []  # (P, T, kind 0 rock 1 scan 2 dripstone 3 crystal, thin)
 
     # ---- scanned rocks
@@ -255,7 +335,7 @@ def build(i, only_field=False):
                 break
             nm = name[rng.integers(len(name))]
             s = rng.uniform(*size) if size[1] < 1.4 else size[0] * (size[1] / size[0]) ** (rng.random() ** 1.5)
-            q, f = R[f'{nm}/p{lod}'].astype(np.float64), R[f'{nm}/f{lod}'].astype(np.int64)
+            q, f = scan(R, nm, lod)
             cr = np.cross(q[f[:, 1]] - q[f[:, 0]], q[f[:, 2]] - q[f[:, 0]])
             front = cr.sum(0) / np.linalg.norm(cr, axis=1).sum()
             wall = np.linalg.norm(front) > .15
@@ -273,11 +353,13 @@ def build(i, only_field=False):
             parts.append((q, f, 1, None))
             got += 1
 
-    if not only_field or True:
-        put(panels, 0, (3.4, 6.2), wl & (area > 0), int(round(7 * k ** .5 * area.sum() / 1200)), .66, 1.35, .33)
+    scree = noise(cenT, .42, 5.0) + .5 * noise(cenT, 1.1) > .02  # rubble lies in heaps
+    if True:
         put(boulders + spires, 0, (1.0, 2.7), fl, int(round(9 * k)), .34, .85, .34)
-        put(boulders, 1, (.35, .95), fl, int(round(34 * k)), .3, .5, .3)
-        put(boulders, 2, (.1, .34), fl, int(round(130 * k)), .25, .25, .2)
+        put(boulders, 1, (.35, .95), fl & scree, int(round(40 * k)), .3, .5, .3)
+        put(boulders, 2, (.16, .36), fl & scree, int(round(120 * k ** .5)), .25, .2, .12)
+        put(boulders, 3, (.05, .17), fl & scree, int(round(330 * k ** .5)), .25, .2, .12)
+        put(boulders, 3, (.04, .12), fl, int(round(120 * k ** .5)), .25, .2, .12)
         put(boulders, 1, (.6, 1.7), wl | ce, int(round(16 * k)), .55, 1.2, .4)
     say('  rocks', len(placed))
     base = g
@@ -322,7 +404,7 @@ def build(i, only_field=False):
             big = rng.random()
             L = min((.18 + 3.4 * big ** 3.2) * min(1.6, .5 + drip * .35), .8 * h)
             thin = big < .55
-            rad = rng.uniform(.012, .03) if thin else .035 + L * rng.uniform(.06, .12)
+            rad = rng.uniform(.012, .03) if thin else .04 + L * rng.uniform(.07, .15)
             p = cenT[t]
             under = p - np.array([0, L, 0])
             if way(i, np.array([under]))[0] < (.9 + rad if L > .5 else .5):
@@ -339,36 +421,76 @@ def build(i, only_field=False):
                     q, f, th, tp = revolve(b, 1, lm, rad * rng.uniform(1.1, 1.8), rng)
                     parts.append((q, f, 2, th * .8))
                     solid.append([*b, *tp, rad * 1.5, .05])
-        ids = np.flatnonzero((nT[:, 1] < -.35) & (nT[:, 1] > -.93) & (cenT[:, 1] < SKY - 3))
+        if drip > 3:  # where the two have met
+            ids = np.flatnonzero(ce & (cenT[:, 1] < SKY - 3)); m = 0
+            for t in rng.choice(ids, 400):
+                p = cenT[t]
+                h = F.rays(g2, lo, H, (p - [0, .3, 0])[None], np.array([[0, -1.0, 0]]), 30.0)[0]
+                rad = rng.uniform(.28, .72)
+                if h < 2.2 or h > 13 or m >= 9:
+                    continue
+                b = p - np.array([0, h + .3, 0])
+                e = F.sample(g2, lo, H, b + np.array([[.4, .25, 0], [-.4, .25, 0], [0, .25, .4], [0, .25, -.4]]))
+                if e.max() - e.min() > .75 or way(i, b + (p - b) * np.linspace(0, 1, 12)[:, None]).min() < rad * 1.5 + .75:
+                    continue
+                if any(k[6] > .2 and np.hypot(k[0] - b[0], k[2] - b[2]) < 2.2 for k in solid):
+                    continue
+                q, f, th, tp = revolve(b, 1, h + .5, rad, rng, column=True)
+                parts.append((q, f, 2, th)); solid.append([*b, *tp, rad * .8, rad * .8]); m += 1
+            say('  columns', m)
+        ids = np.flatnonzero((drip >= 1) & (nT[:, 1] < -.35) & (nT[:, 1] > -.93) & (cenT[:, 1] < SKY - 3))
         for t in rng.choice(ids, min(len(ids), int(drip * 9)), replace=False):
             d = np.cross(nT[t], [0, 1.0, 0]); d = np.cross(d, nT[t]); d /= np.linalg.norm(d)
             L, D = rng.uniform(.8, 2.6), rng.uniform(.35, 1.5)
             if way(i, np.array([cenT[t] - [0, D, 0], cenT[t] + d * L - [0, D, 0]])).min() < 1.1:
                 continue
             q, f = curtain(cenT[t], np.array([d[0], d[1], d[2]]), L, D, rng)
-            parts.append((q, f, 2, np.ones(len(q))))
+            parts.append((q, f, 2, np.full(len(q), .62)))
         say('  dripstone', sum(p[2] == 2 for p in parts), 'solid', len(solid))
 
     # ---- crystals
     if room.get('crystals'):
-        c0 = np.array(room['carve'][0][1])
-        ids = np.flatnonzero((nT[:, 1] < .95))
-        m = 0
-        for t in rng.choice(ids, 900):
-            if m > 120:
+        ids = np.flatnonzero((nT[:, 1] < .97) & (area > 0))
+        m = c = 0
+
+        def grow(p, d, L, rad):
+            q, f = beam(p, d, L, rad, rng)
+            q0 = p + d * np.linspace(0, L, 24)[:, None]
+            if min(way(i, q0).min(), way(i, q0 - [0, 1.2, 0]).min()) < rad + 1.35:
+                return 0
+            parts.append((q, f, 3, np.full(len(q), .9)))
+            axes.append(np.tile(d, (len(q), 1)))
+            if rad > .09:
+                solid.append([*p, *(p + d * L), rad, rad * .9])
+            return 1
+        seats = []
+        for t in rng.choice(ids, 1500):  # clusters: a few great bars, and round their feet a crust of small ones
+            if c >= 46:
                 break
-            grp = rng.integers(1, 5)
-            for _ in range(grp):
-                d = nT[t] + rng.normal(0, .55, 3); d /= np.linalg.norm(d)
-                L = .3 + 6.5 * rng.random() ** 3.4; rad = .03 + L * rng.uniform(.035, .075)
-                p = cenT[t] + rng.normal(0, .12 + rad, 3)
-                q, f = beam(p, d, L, rad, rng)
-                if way(i, p + d * np.linspace(0, L, 24)[:, None]).min() < rad + .95:
+            p, n0 = cenT[t], nT[t]
+            if any(np.linalg.norm(p - e) < 1.7 for e in seats):
+                continue
+            size = [1.3, .8, .42, .3][c % 4] * rng.uniform(.8, 1.2)
+            got = 0
+            for _ in range(16):
+                d = n0 + rng.normal(0, .55, 3); d /= np.linalg.norm(d)
+                if d @ n0 < .2 or got > 4:
                     continue
-                parts.append((q, f, 3, np.full(len(q), .9)))
-                if rad > .09:
-                    solid.append([*p, *(p + d * L), rad, rad * .9])
-                m += 1
+                L = size * rng.uniform(1.6, 6.6); rad = np.clip(L * rng.uniform(.055, .095), .05, .55)
+                q0 = p + rng.normal(0, .16 + rad * .6, 3) - n0 * .15
+                got += grow(q0, d, L, rad) or grow(q0, d, L * .6, rad * .8)
+            if not got:
+                continue
+            seats.append(p); c += 1; m += got
+            for _ in range(int(26 * size) + 10):
+                o = rng.normal(0, .55 * size + .15, 3); o -= n0 * (o @ n0)
+                q0 = p + o + n0 * .5
+                h = F.rays(g2, lo, H, q0[None], -n0[None], 1.4)[0]
+                if h < 0:
+                    continue
+                d = n0 + o * .7 + rng.normal(0, .35, 3); d /= np.linalg.norm(d)
+                L = rng.uniform(.10, .55) * (.6 + size * .6)
+                m += grow(q0 - n0 * (h + .04), d, L, L * rng.uniform(.09, .16))
         say('  crystals', m)
     if solid:
         cones(g2, lo, H, np.array(solid, np.float64))
@@ -387,8 +509,8 @@ def build(i, only_field=False):
 
     # ---- the skin: finer where it bends. All of it is kept, behind the boulders too: a cut there is a hole into nothing sooner or later
     s = pyfqmr.Simplify()
-    s.setMesh(P0, T0.astype(np.int32))
-    s.simplify_mesh(target_count=int(len(T0) * .5), aggressiveness=3, preserve_border=True, verbose=False)
+    s.setMesh(PF, TF.astype(np.int32))
+    s.simplify_mesh(target_count=int(len(TF) * room.get('skin', SKIN)), aggressiveness=3, preserve_border=True, verbose=False)
     q, f, _ = s.getMesh()
     q, f = np.asarray(q, np.float64), np.asarray(f, np.int64)
     allP, allT, allK, allH, off = [q], [f], [np.zeros(len(q), np.uint8)], [np.full(len(q), .12)], len(q)
@@ -407,10 +529,10 @@ def build(i, only_field=False):
     N = normals(P, T)
     # the skin's own normals come from the shape, not from its triangles
     sk = K == 0
-    e = .07
-    D = np.stack([F.at(C, A, P[sk] + np.eye(3)[a] * e) - F.at(C, A, P[sk] - np.eye(3)[a] * e) for a in range(3)], 1)
+    e = .09
+    D = np.stack([F.sample(fine, lo, H / 2, P[sk] + np.eye(3)[a] * e) - F.sample(fine, lo, H / 2, P[sk] - np.eye(3)[a] * e) for a in range(3)], 1)
     D /= np.linalg.norm(D, axis=1, keepdims=True) + 1e-9
-    N[sk] = D * .7 + N[sk] * .3
+    N[sk] = D * .55 + N[sk] * .45
     N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9
     a = np.linalg.norm(np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]), axis=1)
     T = T[a > 1e-7]
@@ -442,32 +564,49 @@ def build(i, only_field=False):
     Ls = np.array(Ls, np.float64).reshape(-1, 7)
     sky = 1.5 if i <= 1 else 0.0
     tint = np.array(look['tint'])
-    ao, E = F.light(g2, lo, H, P, N, Ls, sun, sky, SKY, 72, tint * np.array([.36, .33, .29]), 2)
-    # even out the grain of the tracing over the neighbours on the mesh
-    ed = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [0, 2]]]), 1), axis=0)
-    for _ in range(3):
-        sE, sA, ct = E.copy(), ao.copy(), np.ones(len(P))
-        for a, b in ((0, 1), (1, 0)):
-            np.add.at(sE, ed[:, a], E[ed[:, b]]); np.add.at(sA, ed[:, a], ao[ed[:, b]]); np.add.at(ct, ed[:, a], 1)
-        E = sE / ct[:, None]
-        ao = ao * .4 + .6 * sA / ct
+    # traced for one place in every 22 cm (and side), then shared out among the corners round it
+    ky = np.floor(P / .22).astype(np.int64)
+    side = np.argmax(np.abs(N), 1) * 2 + (N[np.arange(len(N)), np.argmax(np.abs(N), 1)] > 0)
+    kk = ((ky[:, 0] + 4096) << 40) | ((ky[:, 1] + 4096) << 24) | ((ky[:, 2] + 4096) << 8) | side
+    _, inv = np.unique(kk, return_inverse=True)
+    m = inv.max() + 1
+    ct = np.bincount(inv, minlength=m)
+    Q = np.stack([np.bincount(inv, P[:, a], m) / ct for a in range(3)], 1)
+    M = np.stack([np.bincount(inv, N[:, a], m) / ct for a in range(3)], 1)
+    M /= np.linalg.norm(M, axis=1, keepdims=True) + 1e-9
+    qa, qE = F.light(g2, lo, H, Q, M, Ls, sun, sky, SKY, 72, tint * np.array([.34, .33, .31]), 2)
+    d, j = cKDTree(Q).query(P, k=9)
+    w = np.exp(-(d / .21) ** 2) * np.maximum((M[j] * N[:, None]).sum(-1), .02) ** 2 + 1e-6
+    w /= w.sum(1, keepdims=True)
+    E = (qE[j] * w[..., None]).sum(1); ao = (qa[j] * w).sum(1)
+    # small hollows and edges, from the shape at hand
+    near = np.clip(F.sample(fine, lo, H / 2, P + N * .16) / .16, 0, 1.35)
+    near = np.where(sk, near, 1)
+    ao = np.clip(ao * (.35 + .65 * near), 0, 1)
+    E = E * (.5 + .5 * np.minimum(near, 1.1))[:, None]
+    say('  light for', m, 'places')
     say('  light: mean', np.round(E.mean(0), 4), 'max', np.round(E.max(0), 2), 'occlusion', round(float(ao.mean()), 2))
 
     # ---- what lies on it
-    wb = smooth(noise(P, .13, 2.0) + .35 * noise(P, .5, 8.0), -.06, .22)
+    ly = F.lies(C, i, lk, P, N)
+    wb = ly[:, 0]
     gr = smooth(N[:, 1] + .3 * noise(P, .9, 1.0) + .1 * noise(P, 3.1), .62, .9) * np.where(K == 0, 1, np.where(K == 1, .55, 0))
     if room.get('water'):
         wy = room['water']['y']
         wetline = smooth(-(P[:, 1] - wy), -.7, .1)
     else:
         wetline = np.zeros(len(P))
-    if look['extra'] == 6:
+    if look['flow'] > 0:
+        ex = np.where(K == 0, ly[:, 1], 0)
+    elif look['extra'] == 5:
         ex = smooth(np.log2(E.sum(1) + 1e-4) + 1.4 * noise(P, .8, 3.0) + N[:, 1] * 1.4, -1.6, 1.2) * smooth(P[:, 1], -21, -6)
         ex = np.clip(ex, 0, .92)
     else:
         ex = np.maximum(smooth(noise(P, .22, 6.0), .1, .35) * .8, wetline)
     wet = np.clip(look['wet'] * (.55 + .9 * smooth(noise(P * [1, .09, 1], .75, 3.0) + .3 * noise(P, 1.7), -.05, .35)) + wetline, 0, 1)
     wet = np.where(K == 2, np.maximum(wet, .85), wet)
+    if look['flow'] > 0:
+        wet = np.maximum(wet, ex * .8)
 
     # ---- packed: position (16 bit, in the room's box), wall B | floor | extra | wet, normal + thin, light (square root) + occlusion + kind
     lo_, hi_ = P.min(0), P.max(0)
@@ -477,10 +616,18 @@ def build(i, only_field=False):
     kind = (K.astype(int) * 64).astype(np.uint8)
     V = np.zeros(len(P), np.dtype([('p', '<u2', 3), ('k', '<u2'), ('n', 'i1', 4), ('l', 'u1', 4), ('m', 'u1', 4)]))
     V['p'] = pq
-    V['k'] = kind.astype(np.uint16) * 257
+    V['k'] = kind.astype(np.uint16) + (np.round(128 + 127 * np.where(K <= 1, ly[:, 2], 0)).astype(np.uint16) << 8)
     V['n'][:, :3] = np.round(N * 127); V['n'][:, 3] = np.round(TH * 127)
     V['l'][:, :3] = np.round(lt * 255); V['l'][:, 3] = np.round(np.clip(ao, 0, 1) * 255)
     V['m'] = np.round(np.stack([wb, gr, ex, wet], 1) * 255)
+    if (K == 3).any():  # a crystal's corners know which way it grew, and which one it is
+        ax = np.concatenate(axes)
+        q = np.round((ax * .5 + .5) * 255)
+        rest = np.round((ax - (q / 255 * 2 - 1)) * 255 * 127).clip(-127, 127)  # (eight bits are too few for lines that run for metres: what is left over goes where a crystal has no use for the numbers)
+        V['m'][K == 3, :3] = q
+        V['m'][K == 3, 3] = rest[:, 2] + 128
+        V['k'][K == 3] = kind[K == 3].astype(np.uint16) + ((rest[:, 0] + 128).astype(np.uint16) << 8)
+        V['n'][K == 3, 3] = rest[:, 1]
     # order: crystals apart (their own material), then by cells of 7 m, so what is not looked at is not drawn
     kt = K[T[:, 0]]
     ck = np.floor(P[T].mean(1) / 7).astype(int)
@@ -643,6 +790,8 @@ def nav():
     for s in np.linspace(0, 1, 9)[1:-1]:
         ok &= field_at(P[E[:, 0]] * (1 - s) + P[E[:, 1]] * s) > .54
     E = E[ok]
+    lonely = np.bincount(E.ravel(), minlength=len(P)) < 4  # (a place with hardly a way to it is a place to get stuck in)
+    E = E[~lonely[E].any(1)]
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     k, lab = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(P), len(P))), directed=False)

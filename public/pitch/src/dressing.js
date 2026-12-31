@@ -124,10 +124,11 @@ export function waterfall(x, z, top, bottom, wide = 0.55) {
     void main(){ float k = .5 - position.y; vec4 a = modelMatrix * vec4(0., position.y, 0., 1.); vec3 f = normalize(vec3(cameraPosition.x - a.x, 0., cameraPosition.z - a.z)), s = vec3(f.z, 0., -f.x);
       float w = ${wide.toFixed(2)} * (.55 + 1.15 * k) * (.8 + modelMatrix[0][0] * .2); a.xyz += s * position.x * 2. * w + vec3(sin(k * 9. + uTime * .7), 0., cos(k * 7. + uTime * .9)) * .07 * k; vP = vec2(position.x * 2., a.y); vS = k; vW = a.xyz; gl_Position = projectionMatrix * viewMatrix * a; }`,
     fragmentShader: `varying vec2 vP; varying vec3 vW; varying float vS; uniform float uTime, uSeed; ${NOISE2} ${LIT}
-    void main(){ float v = 3.2 + 9. * sqrt(vS); float y = vP.y + uTime * v; float e = 1. - vP.x * vP.x;
-      float a = n2(vec2(vP.x * 7. + uSeed, y * .55)) * n2(vec2(vP.x * 17. + uSeed, y * 1.4)) * 2.2, b = n2(vec2(vP.x * 34., y * 3.2 + uSeed));
-      float d = smoothstep(.34, .95, a + b * .35 - .18 * vS) * e * smoothstep(0., .03, vS);
-      vec3 l = lit(vW) * (.30 + .5 * b); gl_FragColor = vec4(l * .5, d * .62); }`,
+    void main(){ float D = max(${top.toFixed(1)} - vP.y, 0.), fell = D < 4. ? sqrt(D * .204) : .903 + (D - 4.) / 9.5; // when this water left the lip: it falls free, then the air holds it
+      float t = mod(uTime, 600.) - fell, x = vP.x * (1. + .10 * sin(D * .8 + uSeed)) * ${wide.toFixed(2)} * (.55 + 1.15 * vS), e = 1. - vP.x * vP.x; e *= e;
+      float strand = n2(vec2(x * 11. + uSeed, t * 3.1)) * .6 + n2(vec2(x * 29. + uSeed, t * 7.)) * .4, drop = n2(vec2(x * 60., t * 26. + uSeed)) * .55 + n2(vec2(x * 130., t * 61.)) * .45;
+      float d = smoothstep(.42 + .12 * vS, .95, strand * .72 + drop * mix(.30, .55, vS)) * e * smoothstep(0., .01, vS);
+      vec3 l = lit(vW) * (.35 + .8 * drop * drop); gl_FragColor = vec4(l * .42, d * mix(.62, .40, vS)); }`,
   });
   const o = new THREE.Group();
   for (let i = 0; i < 3; i++) {

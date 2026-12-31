@@ -112,11 +112,10 @@ def rock(C, A, x, y, z, fine):
     s -= np.floor(s)
     f += (.36 + .5 * max(m, 0.0)) * (s * s * (1.35 - .35 * s) - .38)
     # ribs and hollows
-    a, q = .62, .31
-    for o in range(4 if fine else 3):
-        n = noise(x * q + 1.7 * o, y * q * .8, z * q - 2.3 * o)
-        f += a * ((.42 - abs(n) * 1.55) if o < 2 else n)
-        a *= .47; q *= 2.13
+    n = noise(x * .31, y * .25, z * .31)
+    f += .58 * (.42 - abs(n) * 1.55) + .2 * noise(x * .66 + 1.7, y * .53, z * .66 - 2.3)
+    # rock breaks along flat planes: blocks, a size for the big ones and one for what breaks off them, each a little further out or in than the next
+    f += joints(x, y, z)
     # clefts: thin, steep, where two sheets of noise meet
     n = abs(noise(x * .33 + 50, y * .1, z * .33))
     f += .5 * max(0.0, 1.0 - n * 13.0) * max(0.0, noise(x * .13, y * .13 + 40, z * .13) + .25)
@@ -126,9 +125,152 @@ def rock(C, A, x, y, z, fine):
         d = prim(A[i], x + gx, y + gy, z + gz)
         if d < f + 1.0:
             f = smin(f, d, .55)
-    if fine:
-        f += .055 * noise(x * 2.3, y * 2.3, z * 2.3) + .03 * noise(x * 4.7, y * 4.7, z * 4.7)
     return f
+
+
+@njit(fastmath=True, inline='always')
+def _u(i, j, k):
+    return (_h(i, j, k) & 0xffff) / 65535.0
+
+
+@njit(fastmath=True)
+def joints(x, y, z):
+    w = noise(x * .06 + 3.3, y * .06, z * .06 + 8.1)
+    w = min(1.0, max(0.0, (w + .22) / .4))
+    if w <= 0:
+        return 0.0
+    u = .927 * x + .375 * z + .16 * y + .30 * noise(x * .23, y * .23, z * .23 + 4.0)
+    v = -.375 * x + .927 * z - .11 * y + .30 * noise(x * .23 + 9.0, y * .23, z * .23)
+    t = y - .14 * x + .10 * z + .22 * noise(x * .19, y * .19 + 6.0, z * .19)
+    o = 0.0
+    for q in range(2):
+        a, b, c = (2.3, 1.25, 2.9) if q == 0 else (.83, .46, 1.02)
+        j = int(np.floor(t / b))
+        r = _u(j, 7 + q, 3)
+        i = int(np.floor(u / a + r)); k = int(np.floor(v / c + r * 1.7))
+        o += (.56 if q == 0 else .19) * (_u(i, j + 31 * q, k) - .5)
+    return o * w
+
+
+# ---- the relief of the scanned cliffs, cut into the rock itself (rockMaterial in src/rock.js lays the same pictures on in the same place)
+SPAN = np.array([10.0, 8.14, 5.0, 9.0])  # metres one picture covers
+RELIEF = np.array([.13, .17, .115, .17])  # metres, standard deviation
+
+
+@njit(fastmath=True, inline='always')
+def tap(R, l, u, v):
+    n = R.shape[1]
+    u = (u / SPAN[l] - np.floor(u / SPAN[l])) * n - .5; v = (v / SPAN[l] - np.floor(v / SPAN[l])) * n - .5
+    i, j = int(np.floor(u)), int(np.floor(v))
+    u -= i; v -= j
+    i0, i1, j0, j1 = i % n, (i + 1) % n, j % n, (j + 1) % n
+    return (R[l, j0, i0] * (1 - u) + R[l, j0, i1] * u) * (1 - v) + (R[l, j1, i0] * (1 - u) + R[l, j1, i1] * u) * v
+
+
+@njit(fastmath=True, inline='always')
+def relief(R, l, x, y, z, nx, ny, nz):
+    a, b, c = nx * nx * nx * nx, ny * ny * ny * ny, nz * nz * nz * nz
+    s = a + b + c + 1e-9
+    h = 0.0
+    if a > .02 * s:
+        h += a * tap(R, l, z, -y)
+    if b > .02 * s:
+        h += b * tap(R, l, x + 5.3, z + 5.3)
+    if c > .02 * s:
+        h += c * tap(R, l, x + 11.7, -y + 11.7)
+    return h / s * RELIEF[l]
+
+
+@njit(fastmath=True, inline='always')
+def ramp(x, a, b):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+@njit(fastmath=True, inline='always')
+def second(x, y, z):
+    """how much of a room's second stone there is"""
+    return ramp(noise(x * .13 + 2.0, y * .13 + 2.0, z * .13 + 2.0) + .35 * noise(x * .5 + 8.0, y * .5 + 8.0, z * .5 + 8.0), -.05, .13)
+
+
+@njit(fastmath=True, inline='always')
+def calcite(x, y, z, ny, q):
+    """where flowstone has run down over the rock"""
+    if q <= 0:
+        return 0.0
+    m = noise(x * .19 + 77.0, y * .035, z * .19) + .4 * noise(x * .55, y * .06 + 21.0, z * .55) + .22 * noise(x * 1.7, y * .21, z * 1.7 + 5.0) + .16 * noise(x * .9, y * 1.1, z * .9) + (q - .5) * .8
+    return ramp(m, -.04, .24) * ramp(-ny, -.8, -.5)
+
+
+@njit(fastmath=True, inline='always')
+def edge(C, i, x, y, z):
+    """0 inside a room .. 1 where it meets the next (> 0) or the one before (< 0)"""
+    o = 1e9; a = 1e9; b = 1e9
+    for k in range(len(C)):
+        r = int(C[k, 11])
+        if r < i - 1 or r > i + 1:
+            continue
+        d = prim(C[k], x, y, z)
+        if r == i: o = min(o, d)
+        elif r < i: a = min(a, d)
+        else: b = min(b, d)
+    if a < b:
+        return -(1.0 - ramp(a - o, .15, 2.6))
+    return 1.0 - ramp(b - o, .15, 2.6)
+
+
+@njit(fastmath=True)
+def skin(R, C, A, i, look, x, y, z, nx, ny, nz):
+    """how far the surface lies above or below the plain shape. look: a, b, shared with the one before, with the next, flowstone"""
+    s = edge(C, i, x, y, z)
+    m = second(x, y, z)
+    h = 0.0
+    if m < 1:
+        h += (1 - m) * relief(R, int(look[0]), x, y, z, nx, ny, nz)
+    if m > 0:
+        h += m * relief(R, int(look[1]), x, y, z, nx, ny, nz)
+    q = calcite(x, y, z, ny, look[4])
+    if q > 0:  # curtains and toes of flowstone
+        r = 1 - abs(noise(x * 1.25, y * .10, z * 1.25)) * 2.6
+        t = y * .40 + 1.5 * noise(x * .33, 3.0 + y * .12, z * .33) + .5 * noise(x * 1.1, y * .2, z * 1.1)
+        t -= np.floor(t)
+        h = h * (1 - q * .85) + q * q * (.10 + .16 * r + .20 * ramp(noise(x * .5, y * .3 + 4.0, z * .5), -.25, .3) * (1 - t) ** 1.5 * (1 - np.exp(-t * 16)) + .035 * (1 - abs(noise(x * 3.6, y * .3, z * 3.6)) * 3))
+    if s != 0:
+        a = abs(s)
+        h = h * (1 - a) + a * relief(R, int(look[3] if s > 0 else look[2]), x, y, z, nx, ny, nz)
+    return h * (1 - .72 * ramp(ny, .62, .9))
+
+
+@njit(parallel=True, fastmath=True)
+def carve(R, C, A, i, look, g, lo, h, band=.8):
+    """the room at twice the fineness, with the relief of the stone in it"""
+    nx, ny, nz = g.shape
+    f = np.empty((2 * nx - 1, 2 * ny - 1, 2 * nz - 1), np.float32)
+    inv = 1.0 / h
+    for a in prange(f.shape[0]):
+        x = lo[0] + a * h * .5
+        for b in range(f.shape[1]):
+            y = lo[1] + b * h * .5
+            for c in range(f.shape[2]):
+                z = lo[2] + c * h * .5
+                d = tri(g, lo, inv, x, y, z)
+                if abs(d) < band:
+                    d = rock(C, A, x, y, z, True)
+                    if abs(d) < band:
+                        mx, my, mz = grad(g, lo, inv, x, y, z, .3)
+                        d -= skin(R, C, A, i, look, x, y, z, mx, my, mz)
+                f[a, b, c] = d
+    return f
+
+
+@njit(parallel=True, fastmath=True)
+def lies(C, i, look, P, N):
+    """for corners of the mesh: second stone, flowstone, edge of the room"""
+    o = np.empty((len(P), 3), np.float32)
+    for k in prange(len(P)):
+        x, y, z = P[k]
+        o[k, 0] = second(x, y, z); o[k, 1] = calcite(x, y, z, N[k, 1], look[4]); o[k, 2] = edge(C, i, x, y, z)
+    return o
 
 
 @njit(parallel=True, fastmath=True)

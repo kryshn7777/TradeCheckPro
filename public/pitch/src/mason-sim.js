@@ -38,6 +38,17 @@ export class CaveNav extends SurfaceNav {
     this.ny = Float32Array.from(at(n, 1));
     this.nz = Float32Array.from(at(n, 2));
     this._link();
+    if (this.regions < 2) return;
+    // one net, no islands: a place nothing leads to is no place
+    const size = new Int32Array(this.regions);
+    for (let i = 0; i < this.count; i++) size[this.region[i]]++;
+    const big = size.indexOf(Math.max(...size));
+    const keep = Array.from({ length: this.count }, (_, i) => i).filter((i) => this.region[i] === big);
+    const of = (a) => keep.map((i) => a[i]);
+    const N6 = [this.px, this.py, this.pz, this.nx, this.ny, this.nz].map(of);
+    this._setNodes(...N6);
+    [this.nx, this.ny, this.nz] = N6.slice(3).map((a) => Float32Array.from(a));
+    this._link();
   }
 
   _free(x, y, z) {
@@ -357,21 +368,21 @@ export class CaveMason extends Creature3D {
       if (l > 30) continue;
       const out = l < 26 && !blocked(this.cave, player.x, player.y, player.z, nav.px[j], nav.py[j], nav.pz[j], 0.1);
       const k = (x * gaze.x + y * gaze.y + z * gaze.z) / (l || 1);
-      seen[j] = l < 5.5 ? -2 : out ? (k > 0.62 ? 2 : 1) : -1;
+      seen[j] = l < 4.8 ? -2 : out ? (k > 0.62 ? 2 : 1) : -1;
       if (seen[j] === -1 && l > 9) hidden.push(j);
     }
     if (hidden.length < 2) return false;
     const buf = new Int32Array(768);
     let best = null;
-    let most = 7;
-    for (let q = 0; q < 90; q++) {
+    let most = 4.5;
+    for (let q = 0; q < 240 && most < 16; q++) {
       const a = hidden[Math.floor(this._rand() * hidden.length)];
       const b = hidden[Math.floor(this._rand() * hidden.length)];
       if (a === b || Math.hypot(nav.px[a] - nav.px[b], nav.py[a] - nav.py[b], nav.pz[a] - nav.pz[b]) < 10) continue;
       const n = nav.findPath(a, b, buf);
-      if (n < 5 || n > 30) continue;
+      if (n < 5 || n > 44) continue;
       let c = 0;
-      for (let i = 0; i < n; i++) c += seen[buf[i]] === 2 ? 2 : seen[buf[i]] === 1 ? 0.6 : seen[buf[i]] === -2 ? -6 : -0.35;
+      for (let i = 0; i < n; i++) c += seen[buf[i]] === 2 ? 2 : seen[buf[i]] === 1 ? 0.6 : seen[buf[i]] === -2 ? -4 : -0.2;
       if (c > most) {
         most = c;
         best = Array.from(buf.subarray(0, n));

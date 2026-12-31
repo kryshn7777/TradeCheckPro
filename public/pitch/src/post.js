@@ -151,6 +151,10 @@ void main(){
   vec2 d = vUv - .5; float r2 = dot(d, d);
   vec3 c; vec2 ca = d * r2 * .006;
   c.r = texture2D(tIn, vUv - ca).r; c.g = texture2D(tIn, vUv).g; c.b = texture2D(tIn, vUv + ca).b;
+  { // a good lens is sharp: a little more of what the neighbours do not have, never past them
+    vec2 e = 1. / uRes; vec3 n = texture2D(tIn, vUv + vec2(0, e.y)).rgb, s = texture2D(tIn, vUv - vec2(0, e.y)).rgb, w = texture2D(tIn, vUv - vec2(e.x, 0)).rgb, o = texture2D(tIn, vUv + vec2(e.x, 0)).rgb;
+    vec3 lo = min(c, min(min(n, s), min(w, o))), hi = max(c, max(max(n, s), max(w, o))); c = clamp(c + (c * 4. - n - s - w - o) * .09, lo, hi);
+  }
   float ao = 1.;
   #ifdef HAS_AO
     ao = texture2D(tAO, vUv).r; c *= mix(1., ao, uAOk);
@@ -161,8 +165,8 @@ void main(){
     for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++){ vec2 u = (floor(vUv * uHalf - .5) + vec2(x, y) + .5) / uHalf; vec2 f = 1. - abs(vUv * uHalf - .5 - floor(vUv * uHalf - .5) - vec2(x, y)); float w = f.x * f.y / (.04 + abs(zAt(u) - z) / z) + 1e-4; A += texture2D(tAir, u) * w; W += w; }
     A /= W; c = c * A.a + A.rgb;
   #endif
-  c += texture2D(tBloom, vUv).rgb * .085;
-  c *= uExp * (1. - .62 * smoothstep(.12, .62, r2));
+  c += texture2D(tBloom, vUv).rgb * .06;
+  c *= uExp * (1. - .5 * smoothstep(.12, .6, r2));
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
   c = film(c * 1.05);
   c = pow(c, vec3(1. / 2.2));

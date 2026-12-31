@@ -18,7 +18,7 @@ function cookie() {
       const dy = (y + 0.5) / s - 0.5;
       const r = Math.hypot(dx, dy) * 2;
       const a = Math.atan2(dy, dx);
-      const hot = Math.exp(-r * r * 26) * 0.75 + Math.exp(-r * r * 9) * 0.3;
+      const hot = Math.exp(-r * r * 20) * 0.5 + Math.exp(-r * r * 7) * 0.36;
       const ring = 0.05 * Math.exp(-(((r - 0.4 - 0.012 * Math.sin(a * 5)) / 0.05) ** 2));
       const skirt = 0.13 * Math.max(0, 1 - r / 0.99) ** 1.1 * (1 + 0.1 * Math.sin(a * 9 + r * 7) * r + 0.06 * Math.sin(a * 23));
       const v = Math.min(1, hot + ring + skirt);
@@ -36,7 +36,7 @@ function cookie() {
 
 export class Lamp {
   constructor(scene, tier) {
-    const l = (this.light = new THREE.SpotLight(0xfff0dc, 0, 60, 0.92, 0.4, 2));
+    const l = (this.light = new THREE.SpotLight(0xfff6ea, 0, 60, 0.92, 0.4, 2));
     l.map = cookie();
     l.castShadow = true;
     l.shadow.mapSize.set(tier.shadow, tier.shadow);
@@ -55,13 +55,13 @@ export class Lamp {
     this.pos = new THREE.Vector3();
     this.hit = new THREE.Vector3();
     this.bounce = new THREE.Color();
-    this.tone = new THREE.Color(0.48, 0.45, 0.41);
+    this.tone = new THREE.Color(0.43, 0.43, 0.44);
     this.set = false;
   }
 
   /** the lamp follows the hand, the hand follows the eye (a little late) */
   update(dt, cam, cave, sway = 0, time = 0, beast = null) {
-    V.set(0.3, -0.24, 0.02).applyQuaternion(cam.quaternion);
+    V.set(0.235, -0.2, -0.43).applyQuaternion(cam.quaternion);
     let k = 1;
     const l = V.length();
     const free = cave.ray(cam.position.x, cam.position.y, cam.position.z, V.x / l, V.y / l, V.z / l, l + 0.12, 0.04);

@@ -40,6 +40,7 @@ export class Rooms {
         const b = v * 20;
         for (let k = 0; k < 3; k++) pos[v * 3 + k] = head.min[k] + u16[a + k] * sc[k];
         kind[v * 4] = raw[b + 6];
+        kind[v * 4 + 1] = raw[b + 7];
         thin[v] = s8[b + 11];
         for (let k = 0; k < 4; k++) {
           nor[v * 4 + k] = s8[b + 8 + k];
@@ -67,7 +68,8 @@ export class Rooms {
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r + 0.05);
         const m = new THREE.Mesh(g, cr ? this.crystal : mat);
         m.matrixAutoUpdate = false;
-        m.castShadow = m.receiveShadow = true;
+        m.castShadow = true;
+        m.receiveShadow = !cr;
         group.add(m);
       }
       if (this.live.get(i) !== slot) return;

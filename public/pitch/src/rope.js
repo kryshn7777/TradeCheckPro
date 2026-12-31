@@ -63,14 +63,15 @@ export class RopeView {
     this.swing = 0;
   }
 
-  update(dt, pl, cam, amb) {
+  update(dt, pl, cam, amb, from) {
     const R = pl.rope;
     const h = pl.hook;
     this.m.visible = this.hook.visible = !!(R || h);
     if (!R && !h) return;
     this.m.material.uniforms.uAmb.value.setRGB(...amb);
     // from the hand: low, left of the eye
-    A.set(-0.2, -0.34, -0.22).applyQuaternion(cam.quaternion).add(cam.position);
+    if (from) A.copy(from);
+    else A.set(-0.2, -0.34, -0.22).applyQuaternion(cam.quaternion).add(cam.position);
     let pts;
     let slack = 0;
     if (h) {

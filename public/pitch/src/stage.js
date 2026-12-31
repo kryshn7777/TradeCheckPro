@@ -12,8 +12,8 @@ export const OLD = '../abyssal-tether-3d/';
 
 export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
-  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true },
+  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true, fine: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true, fine: true, glass: true },
 };
 
 export class Stage {
@@ -46,12 +46,13 @@ export class Stage {
     this.cave = await Cave.load('data/');
     step?.(0.15);
     this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.45));
-    const crystal = crystalMaterial();
+    if (this.tier.fine) setTimeout(() => this.stone.finer().catch((e) => console.warn('[pitch] fine stone', e.message)), 1200); // (the small ones are good to start with)
+    const crystal = crystalMaterial(this.tier);
     this.mats = new Map();
     this.rooms = new Rooms(
       this.scene, this.cave, 'data/',
       (room) => {
-        if (!this.mats.has(room.id)) this.mats.set(room.id, rockMaterial(this.stone, room, this.tier));
+        if (!this.mats.has(room.id)) this.mats.set(room.id, rockMaterial(this.stone, room, this.tier, this.cave.rooms));
         return this.mats.get(room.id);
       },
       crystal,
@@ -88,8 +89,8 @@ export class Stage {
     const i = (this.here = this.cave.roomAt(p.x, p.y, p.z));
     const id = this.cave.rooms[i].id;
     const M = { mouth: [0.05, 0.055, 0.06], choke: [0.0016, 0.0018, 0.002], glow: [0.0006, 0.005, 0.008], sump: [0.0004, 0.0008, 0.0012] }[id] || [0.0003, 0.0003, 0.0003];
-    const fog = { mouth: 0.8, choke: 0.6, dripstone: 0.5, pitch: 0.8, glow: 0.5, crawl: 0.7, crystal: 0.3, camp: 0.6, throat: 0.9, sump: 0.55 }[id];
-    const ex = { mouth: 0.95, choke: 1.1 }[id] || 1.35;
+    const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3 }[id];
+    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.15 }[id] || 1.3;
     const k = 1 - Math.exp(-dt * 1.4);
     for (let a = 0; a < 3; a++) this.amb[a] += (M[a] - this.amb[a]) * k;
     // the eye closes a little before what is near and bright

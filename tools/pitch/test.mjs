@@ -32,7 +32,7 @@ test('ten rooms, each below the one before, each with its mesh', () => {
     const m = readPack(r.id);
     const T = m.head.chunks.reduce((a, k) => a + k[1], 0) / 3;
     all += T;
-    assert.ok(T > 40000 && T < 380000, `${r.id}: ${T} triangles`);
+    assert.ok(T > 40000 && T < 510000, `${r.id}: ${T} triangles`);
   }
   return `${(all / 1e6).toFixed(2)} million triangles`;
 });
@@ -53,8 +53,13 @@ test('start and exit are in the open', () => {
 test('the download stays small', () => {
   const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(`${d}/${e.name}`) : fs.statSync(`${d}/${e.name}`).size), 0);
   const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20;
-  assert.ok(mb < 70, `${mb.toFixed(1)} MB`);
-  return `${mb.toFixed(1)} MB`;
+  assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
+  // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
+  const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
+  const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
+  const first = tex.reduce((a, f) => a + of(`assets/tex/${f}`), 0) + ['field', 'nav', 'mouth', 'choke'].reduce((a, f) => a + of(`data/${f}.bin.gz`), 0);
+  assert.ok(first < 48, `${first.toFixed(1)} MB before one can start`);
+  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start`;
 });
 
 test('the way down can be played from top to bottom, without dying and without getting stuck', () => {

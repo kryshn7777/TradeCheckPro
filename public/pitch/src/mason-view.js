@@ -7,6 +7,7 @@ import { MasonRigView } from '../../abyssal-tether-3d/src/render/masonRigView.js
 import { MasonLegs } from '../../abyssal-tether-3d/src/render/mason/masonLegs.js';
 import { HeadFit } from '../../abyssal-tether-3d/src/render/mason/masonFit.js';
 import { SIZE } from './mason-sim.js';
+import { NOISE } from './rock.js';
 
 const N = { x: 0, y: 1, z: 0 };
 const MAX = 14;
@@ -77,6 +78,38 @@ HeadFit.prototype.update = function (dt, level, hx, hy, hz, ux, uy, uz, rx, ry, 
   this.lift += (lift - this.lift) * (1 - Math.exp(-kd * (lift < this.lift ? 3 : 2)));
 };
 
+/** what a thing looks like that has lived down here: clotted meat, skin with pores and folds and dried mud on it, wet only in places */
+function weather(mat) {
+  const was = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (s, r) => {
+    was.call(mat, s, r);
+    s.fragmentShader = s.fragmentShader
+      .replace('void main() {', /* glsl */ `${NOISE}
+float wA, wB, wC, wMud;
+vec3 wear(vec3 n, float h){ // bumps from a height, whatever the skin does
+  vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), a = cross(py, n), b = cross(n, px); float d = dot(px, a);
+  return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b)); }
+void main() {`)
+      .replace('#include <roughnessmap_fragment>', /* glsl */ `
+wA = n31(vRest * 2.7); wB = n31(vRest * 11.); wC = n31(vRest * 43.);
+{
+  float meat = vMasonMask.r, skin = vMasonMask.a, bone = vMasonMask.g;
+  wMud = smoothstep(.42, .72, wA * .62 + wB * .38) * clamp(skin + bone * .75 + meat * .25, 0., 1.);
+  float l = dot(diffuseColor.rgb, vec3(.33));
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(l), diffuseColor.rgb, .72) * mix(vec3(.13, .09, .085), vec3(.74, .50, .42), smoothstep(.25, .8, wB * .6 + wC * .4)), meat);
+  diffuseColor.rgb *= mix(1., .45 + .9 * wC, .55 * (1. - meat)) * mix(vec3(1.), mix(vec3(.72, .60, .55), vec3(1.05, 1., .9), wB), skin);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.0125, .0098, .0075) * (.6 + .8 * wC), wMud * .78);
+}
+#include <roughnessmap_fragment>
+roughnessFactor = mix(mix(max(roughnessFactor, .52), .30 + .42 * wB, vMasonMask.r), .92, wMud * .85); roughnessFactor = mix(roughnessFactor, .24, smoothstep(.62, .74, n31(vRest * vec3(3., 3., 5.) + 9.)) * .7 * (1. - wMud));`)
+      .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+{ float fold = 1. - abs(n31(vRest * vec3(17., 17., 9.)) * 2. - 1.), pore = n31(vRest * 90.);
+  normal = wear(normal, (fold * fold * .0050 + wC * .0026 + pore * .0010 * (1. - smoothstep(3., 7., length(vViewPosition))) + wMud * .004) * (1. - .55 * vMasonMask.g)); }`);
+  };
+  mat.customProgramCacheKey = () => `${key.call(mat)}-pitch`;
+}
+
 export async function loadMason(scene, renderer, old, tier = 'high') {
   const k = new KTX2Loader().setTranscoderPath(`${old}vendor/three/addons/libs/basis/`).detectSupport(renderer);
   const l = new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
@@ -92,6 +125,14 @@ export async function loadMason(scene, renderer, old, tier = 'high') {
   // its stone and bone were painted for a darker lamp: here they are old, dirty bone and dark flesh
   for (const m of v.materials) {
     m.envMapIntensity = 0;
+    if (!/Emissive/i.test(m.name)) weather(m);
+    else {
+      const was = m.onBeforeCompile;
+      m.onBeforeCompile = (s, r) => {
+        was.call(m, s, r);
+        s.fragmentShader = s.fragmentShader.replace('vec3 totalDiffuse =', 'totalEmissiveRadiance *= vec3(.42, .16, .14);\n\tvec3 totalDiffuse ='); // two coals, not two lamps
+      };
+    }
     if (m.name === 'MasonCrown') m.color.setRGB(0.088, 0.09, 0.074);
     else if (m.name === 'MasonBody') m.color.setRGB(0.082, 0.068, 0.054);
   }
@@ -108,7 +149,7 @@ export class Glow {
     const b = m.body;
     const on = b.visible && (m.inPlay || m.sighting);
     const h = b.head;
-    this.e.i = on ? 0.5 + 3.4 * (b.glow || 0) : 0;
+    this.e.i = on ? 0.25 + 1.5 * (b.glow || 0) : 0;
     if (on) this.e.p.set(h.x + h.fx * 1.1 + h.ux * 0.4, h.y + h.fy * 1.1 + h.uy * 0.4, h.z + h.fz * 1.1 + h.uz * 0.4);
   }
 }
