@@ -35,6 +35,10 @@ const smooth = (a, b, v) => {
   return t * t * (3 - 2 * t);
 };
 
+const _inv = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const b0Scale = (b) => Math.hypot(b.matrixWorld.elements[0], b.matrixWorld.elements[1], b.matrixWorld.elements[2]);
+
 /** 0..~1.8: how hard the eyes glow. A pure function of the clip graph's snapshot. */
 export function eyeGlow(snap, t, seed = 0) {
   const breathe = 0.72 + 0.12 * Math.sin(t * 1.9 + seed * 6.3);
@@ -112,19 +116,22 @@ export function eyesGeometry() {
 }
 
 export class Eyes {
-  /** @param {{variant?: boolean, seed?: number}} [opts] */
+  /** @param {{variant?: boolean, seed?: number, pits?: Array}} [opts]  pits: the rig's own eyes (design v3): only the halos are drawn here */
   constructor(opts = {}) {
     this.seed = opts.seed || 0;
-    this.geometry = eyesGeometry();
-    this.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.002, 0.001), fog: false, toneMapped: false });
-    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.pits = opts.pits ? opts.pits.filter((p) => (p.r || 0) > 0.2) : null;
+    this.size = this.pits ? 1.9 : EYES.halo;
+    this.fade = 1;
+    this.geometry = this.pits ? null : eyesGeometry();
+    this.material = this.pits ? null : new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.002, 0.001), fog: false, toneMapped: false });
+    this.mesh = this.pits ? new THREE.Object3D() : new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = 'Eyes';
     this.mesh.frustumCulled = false;
     this.haloGeometry = new THREE.BufferGeometry();
     this.haloGeometry.setAttribute('position', new THREE.Float32BufferAttribute([EYES.x, EYES.y, EYES.z - 0.1, -EYES.x, EYES.y, EYES.z - 0.1], 3));
     this.haloMap = haloTexture();
     this.haloMaterial = new THREE.PointsMaterial({
-      size: EYES.halo,
+      size: this.size,
       sizeAttenuation: true,
       map: this.haloMap,
       color: new THREE.Color(1, 0.004, 0.002),
@@ -166,28 +173,50 @@ export class Eyes {
     const g = eyeGlow(snap, t, this.seed);
     this.glow = g;
     // brighter = more red (never pink or white: the green / blue channels are ~0, so the display shows (255, ~5, ~3)), the halo swells and strengthens
-    this.material.color.setRGB(0.6 + 0.55 * g, 0.002, 0.001);
-    this.haloMaterial.opacity = clamp(0.4 + 0.45 * g, 0, 1);
-    this.haloMaterial.size = EYES.halo * (0.85 + 0.3 * g);
+    this._shine(g);
+  }
+
+  _shine(g) {
+    if (this.material) this.material.color.setRGB(0.6 + 0.55 * g, 0.002, 0.001);
+    this.haloMaterial.opacity = clamp(0.4 + 0.45 * g, 0, 1) * this.fade;
+    this.haloMaterial.size = this.size * (0.85 + 0.3 * g);
+  }
+
+  /**
+   * The rig's own eyes: the halos sit on their bones, just in front of the lids. Close up the eye itself is what is seen, so the halo thins
+   * to a faint bloom; from afar it is the two red lights in the dark.
+   */
+  ride(bones, rootWorld, distance) {
+    const at = this.haloGeometry.getAttribute('position');
+    _inv.copy(rootWorld).invert();
+    for (let i = 0; i < 2; i++) {
+      const p = this.pits[i];
+      const b = bones[p.bone];
+      _p.set(p.dir[0], p.dir[1], p.dir[2]).multiplyScalar(p.r * 1.5).applyMatrix4(b.matrixWorld).applyMatrix4(_inv);
+      at.setXYZ(i, _p.x, _p.y, _p.z);
+    }
+    at.needsUpdate = true;
+    const s = b0Scale(bones[this.pits[0].bone]);
+    this.fade = 0.16 + 0.84 * smooth(5, 22, distance);
+    this.haloMaterial.opacity = clamp(0.4 + 0.45 * this.glow, 0, 1) * this.fade;
+    this.haloMaterial.size = this.size * s * (0.85 + 0.3 * this.glow) * (1 + 1.1 * smooth(10, 45, distance));
   }
 
   /** Raises the glow to g this frame (MASON SNAKE ATTACK: the lock flare; the same red, the halo swells). */
   boost(g) {
     if (!(g > this.glow)) return;
     this.glow = g;
-    this.material.color.setRGB(0.6 + 0.55 * g, 0.002, 0.001);
-    this.haloMaterial.opacity = clamp(0.4 + 0.45 * g, 0, 1);
-    this.haloMaterial.size = EYES.halo * (0.85 + 0.3 * g);
+    this._shine(g);
   }
 
   /** Draw calls it costs right now. */
   calls() {
-    return this.group.visible ? 2 : 0;
+    return this.group.visible ? (this.pits ? 1 : 2) : 0;
   }
 
   dispose() {
-    this.geometry.dispose();
-    this.material.dispose();
+    if (this.geometry) this.geometry.dispose();
+    if (this.material) this.material.dispose();
     this.haloGeometry.dispose();
     this.haloMaterial.dispose();
     this.haloMap.dispose();
@@ -229,8 +258,16 @@ export function teethRow(dir) {
 }
 
 export class Maw {
-  /** @param {{variant?: boolean}} [opts] */
-  constructor() {
+  /** @param {{variant?: boolean, bones?: boolean}} [opts]  bones: the rig has a jaw of its own (design v3): only the gape's spring runs here */
+  constructor(opts = {}) {
+    this.gape = 0;
+    this.vel = 0;
+    this.bones = !!opts.bones;
+    if (this.bones) {
+      this.group = new THREE.Group();
+      this.group.visible = false;
+      return;
+    }
     this.upperGeometry = teethRow(-1); // the upper row points down
     this.lowerGeometry = teethRow(1); // the lower row points up
     this.teethMaterial = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.66, 0.6, 0.5), roughness: 0.45, metalness: 0.15 });
@@ -257,8 +294,6 @@ export class Maw {
     this.group = new THREE.Group();
     this.group.name = 'MawMount';
     this.group.add(this.cavity, this.upper, this.lower);
-    this.gape = 0;
-    this.vel = 0;
     this._place(0);
   }
 
@@ -305,6 +340,7 @@ export class Maw {
       }
     }
     this.gape = clamp(this.gape, 0, 1.05);
+    if (this.bones) return;
     this.group.visible = !!show;
     this._place(clamp(this.gape, 0, 1));
   }
@@ -315,6 +351,7 @@ export class Maw {
   }
 
   dispose() {
+    if (this.bones) return;
     this.upperGeometry.dispose();
     this.lowerGeometry.dispose();
     this.cavityGeometry.dispose();

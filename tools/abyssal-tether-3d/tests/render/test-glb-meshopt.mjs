@@ -37,9 +37,10 @@ const ok = async (name, fn) => {
 // player_arms and player_body were then simplified with tools/abyssal-tether-3d/simplify_glbs.mjs (error bounds of 0.12-0.16 % of the mesh
 // radius): their vertex counts are the simplified ones (27293 -> 20275; the arms + launchers are 21123 since the launcher sights and glow rings, rebuilt with bpy 5.2.2; the body was 9320 -> 7461 until the quickdraws on the harness, rebuilt with
 // bpy 5.2.2: 9498 triangles -> 8058 vertices); the bounds are the originals' (the check below).
-// mason_rig / mason_hero / mason_kit: the v2 Mason (hooded saint face, build_mason.py 2026-10-23), measured on the uncompressed exports.
+// mason_hero / mason_kit: the v2 Mason (hooded saint face, build_mason.py 2026-10-23); mason_rig: v3 (build_mason_sculpt.py), all measured on
+// the uncompressed exports.
 const EXPECT = {
-  mason_rig: { meshes: 8, verts: 151899, skinned: 8, bones: 170, anims: 18, min: [-4.7968, -3.1991, -2.6317], max: [6.7293, 7.3424, 28.5009], attrs: ['_mask'], big: true },
+  mason_rig: { meshes: 6, verts: 114015, skinned: 6, bones: 176, anims: 18, min: [-4.9132, -3.6984, -4.8398], max: [4.9132, 4.9757, 30.3879], attrs: ['_mask'], big: true },
   player_arms: { meshes: 8, verts: 21123, skinned: 6, bones: 48, anims: 8, min: [-0.0965, -0.1119, -0.2115], max: [0.0965, 0.133, 0.3717], attrs: ['tangent'] },
   mason_hero: { meshes: 139, verts: 140447, skinned: 0, bones: 0, anims: 0, min: [-13.1352, 3.1672, -1.3638], max: [8.0549, 27.0662, 11.3614], attrs: ['_mask', '_owner', '_part', '_spine_s'] },
   mason_kit: { meshes: 20, verts: 52513, skinned: 0, bones: 0, anims: 0, min: [-4.0052, -2.6659, -2.6317], max: [3.9959, 7.3424, 6.0548], attrs: ['_mask', '_owner', '_part', '_spine_s'] },
@@ -58,11 +59,13 @@ const noTextures = (l) => {
   return l;
 };
 
+// what a player downloads: the marketing hero never ships in the cache, and the kit is only the rig's fallback (game.js _loadCreature)
+const NOT_FETCHED = ['mason_hero', 'mason_kit'];
 let total = 0;
 for (const [name, E] of Object.entries(EXPECT)) {
   const file = path.join(MODELS_DIR, name + '.glb');
   const g = await readGLB(file);
-  total += g.size;
+  if (!NOT_FETCHED.includes(name)) total += g.size;
   await ok(`${name}: EXT_meshopt_compression required, every accessor decodes, custom attributes keep their types`, () => {
     assert.ok(g.meshopt, 'EXT_meshopt_compression used');
     assert.ok((g.js.extensionsRequired || []).includes('EXT_meshopt_compression'));
@@ -147,8 +150,8 @@ await ok('a bare GLTFLoader (as game.js creates it) reads the compressed kit thr
   assert.ok(gltf.scene.children.length > 0);
 });
 
-await ok('the five models together are below the old 26.9 MB + the KTX2 images (geometry meshopt-compressed; images KTX2 UASTC / ETC1S)', () => {
-  assert.ok(total < 31e6, 'total ' + total);
+await ok('the models a player downloads are together below 27 MB (geometry meshopt-compressed; images KTX2 UASTC / ETC1S)', () => {
+  assert.ok(total < 27e6, 'total ' + total);
   console.log('      total ' + (total / 1e6).toFixed(2) + ' MB (was 26.88 MB with 2048 JPEG / WebP images, 18.1 MB geometry-compressed)');
 });
 
