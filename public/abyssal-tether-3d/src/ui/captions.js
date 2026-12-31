@@ -72,6 +72,20 @@ export const RULES = Object.freeze({
   masonLock: R('[IT LOCKS ON]', 'creature', 2, 'mason-lock', 0.8, 1.6),
   masonLunge: R('[LUNGE]', 'creature', 2, 'mason-lunge', 0.8, 1.6),
   masonSurge: R('[IT SURGES]', 'creature', 2, 'surge', 2.5),
+  // MASON_PATTERN.md: the false blow, the leap, gone, back
+  masonFeint: R('[JAWS SNAP SHORT]', 'creature', 2, 'mason-feint', 0.8, 1.6),
+  masonCrouch: R('[IT PRESSES FLAT]', 'creature', 2, 'mason-crouch', 2),
+  masonLeap: R('[IT LEAPS]', 'creature', 2, 'mason-leap', 2),
+  masonGone: R('[It is gone]', 'creature', 1, 'mason-gone', 4, 4),
+  masonAmbush: R('[A SHRIEK OF STONE]', 'creature', 2, 'mason-ambush', 3),
+  // TETHERS.md: it is on a rope
+  ropePanic: R('[IT WAILS]', 'creature', 2, 'mason-rope', 1.5, 2.2),
+  ropeHeave: R('[IT SCREAMS AND PULLS]', 'creature', 2, 'mason-rope', 1.5, 2.2),
+  ropeStill: R('[It goes still. It looks at you]', 'creature', 2, 'mason-rope', 1.5, 3),
+  ropeBite: R('[It gnaws the rope]', 'creature', 2, 'mason-rope', 0.5, 2.2),
+  ropeRage: R('[A HOLLOW ROAR. THE ROPE CREAKS]', 'creature', 2, 'mason-rope', 0.5, 2.4),
+  ropeTorn: R('[THE ROPE PARTS]', 'creature', 2, 'mason-torn', 0.5, 2),
+  ropeSlam: R('[IT HITS THE WALL]', 'creature', 2, 'mason-slam', 1, 2),
   skitLunge: R('[Something small lunges]', 'creature', 2, 'skitlunge', 1.4),
   skitBite: R('[A sharp bite]', 'creature', 2, 'skitstrike', 1.2),
   skitMiss: R('[Small jaws snap, missing]', 'creature', 1, 'skitstrike', 1.2),
@@ -199,6 +213,8 @@ export function knockerCaption(head, x, z) {
   return sec < 0 ? KNOCKER_RULES.near : KNOCKER_RULES.dir[sec];
 }
 
+const ROPE_RULES = Object.freeze({ panic: RULES.ropePanic, heave: RULES.ropeHeave, still: RULES.ropeStill, bite: RULES.ropeBite, rage: RULES.ropeRage });
+export const MASON_PATTERN_RULES = { feint: RULES.masonFeint, crouch: RULES.masonCrouch, leap: RULES.masonLeap, gone: RULES.masonGone, ambush: RULES.masonAmbush };
 export const DEATH_BEAT_RULES = Object.freeze({
   drop: RULES.dthFall,
   rest: RULES.dthRing,
@@ -313,7 +329,13 @@ export function captionForEvent(type, p, head) {
     case 'creature:leash':
       return RULES.leash;
     case 'mason:attack':
-      return e.phase === 'rise' || e.phase === 'stare' ? RULES.masonRattle : e.phase === 'lock' ? RULES.masonLock : e.phase === 'strike' ? RULES.masonLunge : e.phase === 'dash' ? RULES.masonSurge : null;
+      return e.phase === 'rise' || e.phase === 'stare' ? RULES.masonRattle : e.phase === 'lock' ? RULES.masonLock : e.phase === 'strike' ? RULES.masonLunge : e.phase === 'dash' ? RULES.masonSurge : MASON_PATTERN_RULES[e.phase] || null;
+    case 'creature:rope':
+      return ROPE_RULES[e.beat] || null;
+    case 'creature:loose':
+      return e.tore ? RULES.ropeTorn : null;
+    case 'creature:slam':
+      return RULES.ropeSlam;
     case 'creature:near':
       return e.on ? RULES.noRecovery : null;
     case 'creature:step':
@@ -583,6 +605,9 @@ export const CAPTION_EVENTS = Object.freeze([
   'health:damage',
   'pickup:collect',
   'hint:wave:pass',
+  'creature:rope', // TETHERS.md
+  'creature:loose',
+  'creature:slam',
   'knocker:clack',
   'knocker:end',
   'grenade:throw',

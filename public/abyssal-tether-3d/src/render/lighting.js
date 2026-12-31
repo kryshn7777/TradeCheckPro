@@ -37,6 +37,8 @@ import * as THREE from 'three';
 import { LOOK } from './materials.js';
 import { EnvProbe, DEFAULT_ENV_SPEC } from './envProbe.js';
 import { GI_HEADER_BYTES, levelGiHash, readHeader, undelta } from './giFormat.js';
+import { AirLight } from './airLight.js';
+import { NV_LOOK } from './nightVisionLook.js';
 import { LM_INDEX_NAME, buildChartTable, levelLmHash, lmUndelta, readLmHeader, LM_HEADER_BYTES } from './lightmapFormat.js';
 import { RenderGovernor } from './renderGovernor.js';
 import { defaultTier } from '../platform/deviceProfile.js';
@@ -48,6 +50,8 @@ export const QUALITY_TIERS = Object.freeze({
   high: Object.freeze({ name: 'high', env: 1.1, envSize: 256, gi: true, lm: true, coat: 1, detail: 1.35 }),
 });
 export const GI_URL = new URL('../../assets/lighting/gi_ch1.bin', import.meta.url).href;
+export const GI_URL_2 = new URL('../../assets/lighting/gi_ch2.bin', import.meta.url).href;
+export const LIGHTING_BASE = new URL('../../assets/lighting/', import.meta.url).href;
 export const LM_BASE_URL = new URL('../../assets/lighting/', import.meta.url).href;
 /** Lightmap grading defaults: exposure multiplies the baked irradiance, floor adds a little ambient everywhere (so the darkest corners stay readable). */
 export const LM_TUNE = { exposure: 1.5, floor: 0.012, lanternGain: 1.05, lanternFalloff: 0.38 };
@@ -99,8 +103,10 @@ export class Lighting {
     this._lmPromise = null;
     this._lmForcedOff = false; // pinned / ?fx= low tier: the old volume only
     this._gi = null; // { tex, meta }
-    this._giPromise = null;
+    this._giLoads = new Map(); // chapter -> promise of { tex, meta } (each volume is loaded once)
+    this.air = new AirLight(); // the light of the haze itself (atmospheric GI)
     this._level = null;
+    this._eyeY = 0;
     this._sections = 0;
     this._sweepAt = 0;
     this._lastObjects = -1;
@@ -192,64 +198,73 @@ export class Lighting {
       this.probe.setSections(this._specs);
       this.probe.ensure(0);
     }
-    this._refreshGI();
+    // (another chapter's volume must not light this one: off until this chapter's own is here)
+    LOOK.uGI.value = null;
+    this.stats.giLoaded = false;
+    this._gi = null;
     this._refreshLM();
+    this.airReady = this.air.setLevel(level, level ? levelGiHash(level) : 0, LIGHTING_BASE);
   }
 
   // ---------------------------------------------------------------------------
   // Baked GI
   // ---------------------------------------------------------------------------
-  /** Loads the baked volume (once). Resolves true when it is usable for the current level. */
-  loadGI(url = GI_URL) {
-    if (this._giPromise) return this._giPromise;
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  /** The chapter of the current level (1 or 2): which baked files belong to it. */
+  _chapter() {
+    return this._level && this._level.data && this._level.data.c2 ? 2 : 1;
+  }
+
+  /** Loads the current chapter's baked volume (each once). Resolves true when it is usable for the current level. */
+  loadGI(url) {
+    const ch = this._chapter();
     const lmLoad = this.loadLightmaps(); // the lightmaps load in parallel with the volume, behind the same loader promise
-    this._giPromise = (async () => {
-      if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function') {
-        this.stats.giState = 'unsupported';
-        await lmLoad;
-        return false;
-      }
-      const res = await fetch(url);
-      if (!res || !res.ok) {
-        this.stats.giState = 'missing';
-        return false;
-      }
-      const buf = new Uint8Array(await res.arrayBuffer());
-      const meta = readHeader(buf);
-      if (!meta) {
-        this.stats.giState = 'bad-header';
-        return false;
-      }
-      const stream = new Blob([buf.subarray(GI_HEADER_BYTES)]).stream().pipeThrough(new DecompressionStream('deflate'));
-      const raw = new Uint8Array(await new Response(stream).arrayBuffer());
-      if (raw.length !== meta.rawLength) {
-        this.stats.giState = 'bad-length';
-        return false;
-      }
-      undelta(raw);
-      const tex = new THREE.Data3DTexture(raw, meta.dims[0], meta.dims[2], meta.dims[1]);
-      tex.format = THREE.RGBAFormat;
-      tex.type = THREE.UnsignedByteType;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
-      tex.generateMipmaps = false;
-      tex.unpackAlignment = 1;
-      tex.colorSpace = THREE.NoColorSpace;
-      tex.name = 'at3dGI';
-      tex.needsUpdate = true;
-      this._gi = { tex, meta };
-      this.stats.giBytes = buf.length;
-      this.stats.giMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
-      await lmLoad;
+    if (!this._giLoads.has(ch)) {
+      this._giLoads.set(
+        ch,
+        this._fetchGI(url || (ch === 2 ? GI_URL_2 : GI_URL)).catch((err) => {
+          this.stats.giState = 'error';
+          if (typeof console !== 'undefined') console.warn('[AT3D] baked lighting unavailable, stock ambient', err);
+          return null;
+        }),
+      );
+    }
+    return Promise.all([this._giLoads.get(ch), lmLoad]).then(([g]) => {
+      if (!g || this._chapter() !== ch) return false; // (the level changed while it loaded)
+      this._gi = g;
       return this._refreshGI();
-    })().catch((err) => {
-      this.stats.giState = 'error';
-      if (typeof console !== 'undefined') console.warn('[AT3D] baked lighting unavailable, stock ambient', err);
-      return false;
     });
-    return this._giPromise;
+  }
+
+  async _fetchGI(url) {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const fail = (why) => {
+      this.stats.giState = why;
+      return null;
+    };
+    if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function') return fail('unsupported');
+    const res = await fetch(url);
+    if (!res || !res.ok) return fail('missing');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    const meta = readHeader(buf);
+    if (!meta) return fail('bad-header');
+    const stream = new Blob([buf.subarray(GI_HEADER_BYTES)]).stream().pipeThrough(new DecompressionStream('deflate'));
+    const raw = new Uint8Array(await new Response(stream).arrayBuffer());
+    if (raw.length !== meta.rawLength) return fail('bad-length');
+    undelta(raw);
+    const tex = new THREE.Data3DTexture(raw, meta.dims[0], meta.dims[2], meta.dims[1]);
+    tex.format = THREE.RGBAFormat;
+    tex.type = THREE.UnsignedByteType;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = tex.wrapR = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = false;
+    tex.unpackAlignment = 1;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.name = 'at3dGI';
+    tex.needsUpdate = true;
+    this.stats.giBytes = buf.length;
+    this.stats.giMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+    return { tex, meta };
   }
 
   // ---------------------------------------------------------------------------
@@ -370,6 +385,7 @@ export class Lighting {
     const g = this._gi;
     if (!g) return false;
     if (this._level && levelGiHash(this._level) !== g.meta.hash) {
+      LOOK.uGIK.value.x = 0;
       this.stats.giState = 'stale';
       LOOK.uGI.value = null;
       this.stats.giLoaded = false;
@@ -463,7 +479,10 @@ export class Lighting {
     this._applyUniforms(false);
   }
 
-  /** 0..1: the night vision goggles' power-up. Lifts the baked light (exposure and the ambient floor) on top of the darkness coming off. */
+  /**
+   * 0..1: the night vision goggles' power-up. On top of the darkness coming off, the baked light and its floor rise and the goggles' own
+   * infrared lamp comes on (materials.js uNvIR): light from the eye, so a room without a single lamp still has its shapes.
+   */
   setNightVision(k) {
     const v = Math.max(0, Math.min(1, +k || 0));
     if (Math.abs(v - this.nv) < 0.002) return;
@@ -491,8 +510,9 @@ export class Lighting {
     LOOK.uEnvK.value.w = probeOk && this.tier === 'high' ? 1 : 0;
     LOOK.uGIK.value.x = e.gi && LOOK.uGI.value ? 1 : 0;
     LOOK.uLMK.value.x = e.lm && LOOK.uLM.value ? 1 : 0;
-    LOOK.uLMK.value.y = this.lmTune.exposure * (1 - 0.85 * this.dark) * (1 + 0.8 * this.nv);
-    LOOK.uLMK.value.w = this.lmTune.floor * (1 - 0.95 * this.dark) + 0.03 * this.nv;
+    LOOK.uLMK.value.y = this.lmTune.exposure * (1 - 0.85 * this.dark) * (1 + NV_LOOK.baked * this.nv);
+    LOOK.uLMK.value.w = this.lmTune.floor * (1 - 0.95 * this.dark) + NV_LOOK.floor * this.nv;
+    LOOK.uNvIR.value.set(NV_LOOK.ir * this.nv, NV_LOOK.irFall, NV_LOOK.irEdge, 0);
     LOOK.uLMLan.value.set(this.lmTune.lanternGain, this.lmTune.lanternFalloff);
     LOOK.uLanternC.value.w = e.coat * 0.9;
     if (this.r3d.levelView && typeof this.r3d.levelView.setDetailScale === 'function') this.r3d.levelView.setDetailScale(e.detail, force);
@@ -532,7 +552,7 @@ export class Lighting {
     // baked GI colours: the theme's light for the cool fill, flame for the warm one (dips with the lamps)
     LOOK.uGICool.value.copy(th.light).multiplyScalar(0.85);
     _c.copy(FLAME).lerp(th.accent, 0.25);
-    LOOK.uGIWarm.value.copy(_c).multiplyScalar(0.6 + 0.4 * lampFlick);
+    LOOK.uGIWarm.value.copy(_c).multiplyScalar((0.6 + 0.4 * lampFlick) * this.air.lampsLeftAt(this._eyeY));
     LOOK.uGIK.value.z = 1.0;
 
     // lightmaps: the flame lamps' baked direct light breathes with the pooled lamps' flicker, tinted by the section's lamps
@@ -577,6 +597,12 @@ export class Lighting {
   // ---------------------------------------------------------------------------
   // Materials
   // ---------------------------------------------------------------------------
+  /** The haze's own light around the eye (before the ambient light is set: it tints it). flat 0..1 = one even haze (goggles, the opening film). */
+  seeAir(dt, eye, blend, far, lampFlick, flat) {
+    this._eyeY = eye.y;
+    this.air.update(dt, eye, blend, far, lampFlick, flat);
+  }
+
   _assignEnv(mat) {
     if (!this.probe) {
       this._pendingMaterials.add(mat);
@@ -641,7 +667,7 @@ export class Lighting {
   dispose() {
     if (this.probe) this.probe.dispose();
     this.probe = null;
-    if (this._gi) this._gi.tex.dispose();
+    for (const p of this._giLoads.values()) p.then((g) => g && g.tex.dispose());
     LOOK.uGI.value = null;
     if (this._lm) {
       this._lm.tex.dispose();

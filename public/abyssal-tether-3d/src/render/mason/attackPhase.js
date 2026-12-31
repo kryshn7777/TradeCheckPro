@@ -1,7 +1,8 @@
 /* THE LANTERN — render/mason/attackPhase.js
  * MASON SNAKE ATTACK (plans/MASON_SNAKE_ATTACK.md): ONE attack phase per frame for the views and the sounds, whatever the sim offers.
  *
- *   idle | stalk | dash | rise | stare | lock | strike | recoil
+ *   idle | stalk | dash | rise | stare | lock | strike | recoil | feint | crouch | leap      (MASON_PATTERN.md)
+ *   panic | heave | still | bite | rage      (on a rope: TETHERS.md)
  *
  * Source, in order:
  *   1. forced   AT3D.debug.masonPhase(phase, u): held at u (captures) or played at its nominal length; 'cycle' loops the whole dance
@@ -13,7 +14,7 @@
  * Pure (no three, no DOM), deterministic, allocation-free per update (numbers and frozen strings only).
  */
 
-export const PHASES = Object.freeze(['idle', 'stalk', 'dash', 'rise', 'stare', 'lock', 'strike', 'recoil']);
+export const PHASES = Object.freeze(['idle', 'stalk', 'dash', 'rise', 'stare', 'lock', 'strike', 'recoil', 'feint', 'crouch', 'leap', 'panic', 'heave', 'still', 'bite', 'rage']);
 
 export const ATTACK_TUNE = Object.freeze({
   lockMax: 0.3, // s: the derived lock window (the dodge deadline)
@@ -27,7 +28,7 @@ export const ATTACK_TUNE = Object.freeze({
 });
 
 /** Nominal lengths (s): the forced playback and the derived t01 of the open-ended phases. */
-export const NOMINAL = Object.freeze({ idle: 2, stalk: 3, dash: 2, rise: 0.9, stare: 1.6, lock: 0.3, strike: 0.2, recoil: 0.5 });
+export const NOMINAL = Object.freeze({ idle: 2, stalk: 3, dash: 2, rise: 0.9, stare: 1.6, lock: 0.3, strike: 0.2, recoil: 0.5, feint: 0.5, crouch: 0.75, leap: 0.8, panic: 2, heave: 1.6, still: 3, bite: 2, rage: 2 });
 const CYCLE = Object.freeze(['stalk', 'dash', 'rise', 'stare', 'lock', 'strike', 'recoil', 'stare', 'lock', 'strike', 'recoil']);
 const CYCLE_LOOP = 3; // after the first pass the loop restarts at CYCLE[3] (stare -> lock -> strike -> recoil ...)
 
@@ -43,6 +44,14 @@ const SIM_MAP = Object.freeze({
   strike: 'strike',
   lunge: 'strike',
   recoil: 'recoil',
+  feint: 'feint',
+  crouch: 'crouch',
+  leap: 'leap',
+  panic: 'panic',
+  heave: 'heave',
+  still: 'still',
+  bite: 'bite',
+  rage: 'rage',
 });
 
 const fin = (v) => typeof v === 'number' && v === v && v !== Infinity && v !== -Infinity;

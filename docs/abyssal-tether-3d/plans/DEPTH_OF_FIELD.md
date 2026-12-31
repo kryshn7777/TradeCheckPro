@@ -1,7 +1,8 @@
 # Depth of field
 
 `src/render/depthOfField.js`. What you look at is sharp, what is nearer or farther goes soft, and flames out of focus open into discs of light.
-Asked for by the owner as "high depth of field", so **High** is the default on a computer.
+Asked for by the owner first as "high depth of field", then "reduce depth of field and set to Low": **Low** is the default on a computer, a hint of a
+lens (a far wall spreads over at most 5 pixels at 1080p; High is four times that). The photos below show High.
 
 | The lantern in the opening film | The Mason, with the lens on its face |
 |---|---|
@@ -11,7 +12,7 @@ Asked for by the owner as "high depth of field", so **High** is the default on a
 
 | | |
 |---|---|
-| Computer, High or Quest graphics | on: `settings.depthOfField` = `high` (default), `soft`, `off` (Settings, Display) |
+| Computer, High or Quest graphics | on: `settings.depthOfField` = `low` (default), `strong` (shown as High), `off` (Settings, Display). The first version saved its default as `high`; that word is not a mode any more, so those saves land on Low too |
 | Headset | never. Your eyes choose their own focus there, blur you did not make is uncomfortable, and the frame has no room for it |
 | Phones and tablets (Low graphics) | never |
 | Reduced effects | off |
@@ -24,14 +25,14 @@ Asked for by the owner as "high depth of field", so **High** is the default on a
   everything that is drawn (an item on the floor, the Mason, your own hands). It eases there in about 0.15 s; a warp, a respawn or a new shot is a cut.
 - **The opening film names its subjects** (`cam.focus` in `sim/openingCinematic.js`): the cradle, the lantern, the Mason. An autofocus would look
   through the cradle's bars. The aperture is wider in the film, and closes again on close subjects so that the whole subject holds.
-- **The hands and the wrist screen** blur by 0.26 % of the picture height at most; the floor at your feet at most 1 %, the background 2 %.
+- **The hands and the wrist screen** blur by 0.08 % of the picture height at most (High: 0.26 %); the floor at your feet at most 0.25 % (1 %), the background 0.45 % (2 %).
 - At speed (8 to 18 m/s) the aperture closes to 70 %, so rings stay readable in a swing.
 - **Always sharp**: captions, title, fades, health, night vision (renderOrder 850 and up) and the target marks (`userData.sharp`). They are left out of the
   picture the lens sees and drawn on top of it. A new screen overlay needs renderOrder >= 850 and must be a child of the camera or of the scene.
 
 ## How one frame works
 
-Scene into a 4x MSAA target with depth, focus (1x1), prefilter (half size), bokeh (half size, 48 taps, near and far apart), composite, overlays. The
+Scene into a 4x MSAA target with depth, focus (1x1), prefilter (half size), bokeh (half size, 24 taps on Low and 48 on High, near and far apart), composite, overlays. The
 scene target carries three.js' own flag for "the canvas' programs", so tone mapping, grade and colour are the same and no material recompiles.
 
 - Glowing outlines around sharp things were the hard part. Three causes, three cures: a texel is coloured only by pixels as soft as itself; pixels

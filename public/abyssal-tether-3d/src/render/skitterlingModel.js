@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { LOOK } from './materials.js';
 import { REL, REL_NAMES, RELIEF, reliefTexture } from './reliefMaps.js';
+import { SSS } from './subsurface.js';
 
 export const SWARM_TRIS = 27;
 
@@ -140,6 +141,7 @@ varying vec3 vRz;
 uniform highp sampler2DArray uRelief;
 uniform vec4 uRelK;
 #endif
+uniform vec4 uSssK;
 #ifdef HUNTER
 #define SPEC_K 0.42
 #else
@@ -233,6 +235,12 @@ void main() {
     Lc /= 1.0 + 0.13 * max(Lc.r, max(Lc.g, Lc.b)); // arm's length from the lamp a red shell would burn out to orange
 #endif
     col += alb * Lc * wrap * RECIPROCAL_PI;
+    // thin shell with the lantern behind it: legs, feelers and the ends of the wing cases light up amber (subsurface.js)
+    if (uSssK.x > 0.0 && smear <= 0.0) {
+      float thin = part > 1.5 ? 1.0 : part > 0.5 ? 0.25 : part > 0.05 && part < 0.15 ? mix(0.35, 0.9, smoothstep(0.1, -0.45, vObj.z)) : 0.22;
+      float thru = saturate(dot(V, -normalize(l + N * 0.3)));
+      col += Lc * vec3(0.5, 0.075, 0.016) * (thin * (0.35 * saturate(-nl) + 1.1 * thru * thru * thru) * uSssK.x * RECIPROCAL_PI);
+    }
     col += Lc * (spec * gloss * saturate(nl * 4.0) + rim * gloss * 0.25) * vec3(1.0, 0.86, 0.72) * SPEC_K;
   }
 #ifdef HUNTER
@@ -254,6 +262,7 @@ export function makeSkitterlingMaterial(hunter = false, amb = null) {
   uniforms.uLanternW = LOOK.uLanternW;
   uniforms.uLanternC = LOOK.uLanternC;
   uniforms.uLanternR = LOOK.uLanternR;
+  uniforms.uSssK = SSS.uSssK;
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: SKITTERLING_VERT, fragmentShader: SKITTERLING_FRAG, fog: true, side: THREE.DoubleSide });
   if (hunter) {
     mat.defines = { HUNTER: '' };

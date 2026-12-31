@@ -14,9 +14,11 @@
  */
 
 export const SNAKE = Object.freeze({
-  links: 7, // spine points 0..6 are reshaped, anchored at point 7
+  // MASON_PATTERN.md: only its neck leaves the stone. (7 links reared 10 m of body off the wall: from the side it hung in the open air with its legs
+  // waving at nothing.) Spine points 0..3 are reshaped, anchored at point 4; everything behind it lies on the masonry with its feet planted.
+  links: 4,
   // pitch (deg) of each link from the anchor to the head: up steeply, over, and the head tipped down at you (the cobra S)
-  pitch: Object.freeze([22, 52, 78, 84, 58, 18, -18]),
+  pitch: Object.freeze([34, 68, 30, -22]),
   yawMax: 70, // deg: how far the coil turns toward the aim off the body's forward
   swayYaw: 6, // deg at the head (stare)
   swayWeave: 3, // deg of the lateral S travelling down the neck
@@ -52,7 +54,15 @@ const P_STARE = 4;
 const P_LOCK = 5;
 const P_STRIKE = 6;
 const P_RECOIL = 7;
-const PIDX = Object.freeze({ idle: P_IDLE, stalk: P_STALK, dash: P_DASH, rise: P_RISE, stare: P_STARE, lock: P_LOCK, strike: P_STRIKE, recoil: P_RECOIL });
+const P_FEINT = 8; // MASON_PATTERN.md: the false blow, the crouch before the leap, the leap
+const P_CROUCH = 9;
+const P_LEAP = 10;
+const P_PANIC = 11; // TETHERS.md: on a rope
+const P_HEAVE = 12;
+const P_STILL = 13;
+const P_BITE = 14;
+const P_RAGE = 15;
+const PIDX = Object.freeze({ idle: P_IDLE, stalk: P_STALK, dash: P_DASH, rise: P_RISE, stare: P_STARE, lock: P_LOCK, strike: P_STRIKE, recoil: P_RECOIL, feint: P_FEINT, crouch: P_CROUCH, leap: P_LEAP, panic: P_PANIC, heave: P_HEAVE, still: P_STILL, bite: P_BITE, rage: P_RAGE });
 
 export class SnakePose {
   constructor() {
@@ -135,7 +145,16 @@ export class SnakePose {
       target = 1;
       w = 14;
       z = reduced ? 0.8 : 0.42; // the whip back overshoots (~12 %)
-    } else if (p === P_DASH) {
+    } else if (p === P_FEINT) {
+      target = u < 0.6 ? 0.35 : 1;
+      w = 24;
+    } else if (p === P_STILL) {
+      target = 0.7 * smooth(time / 0.5); // it draws itself up, and does not move
+      w = 9;
+    } else if (p >= P_PANIC) {
+      target = 0.12; // (the ropes bend it: Creature3D._bondSpine; the head keeps its eyes on you)
+      w = 8;
+    } else if (p === P_DASH || p === P_CROUCH || p === P_LEAP) {
       target = 0;
       w = 10;
     } else {
@@ -183,10 +202,12 @@ export class SnakePose {
       this.stretch = st; // driven directly: the strike is too short for a filter
     } else {
       if (p === P_RECOIL) st = 1 - smooth(time / 0.2);
+      else if (p === P_FEINT) st = u < 0.6 ? 0.45 : 0;
+      else if (p === P_LEAP) st = 0.5 * Math.sin(Math.PI * u);
       this.stretch += (st - this.stretch) * (1 - Math.exp(-dt * 22));
     }
     // ---- the dash: low and drawn forward ----
-    const dT = p === P_DASH ? 1 : 0;
+    const dT = p === P_DASH ? 1 : p === P_CROUCH ? 1.25 : 0;
     this.dash += (dT - this.dash) * (1 - Math.exp(-dt * (dT > this.dash ? 9 : 5)));
     // ---- face ----
     if (p === P_LOCK) {
@@ -204,6 +225,28 @@ export class SnakePose {
     } else if (p === P_STARE) {
       this.jaw = 0.6 + 0.04 * Math.sin(this.swayPh * 2);
       this.eyes = 1.3;
+    } else if (p === P_FEINT) {
+      this.jaw = u < 0.65 ? 1.35 : 0.7; // a hiss in your face
+      this.eyes = 2.2;
+    } else if (p === P_CROUCH) {
+      this.jaw = 0.2 + 0.5 * u;
+      this.eyes = 1.2 + 1.2 * u;
+    } else if (p === P_LEAP) {
+      this.jaw = 1.3;
+      this.eyes = 2.4;
+    } else if (p === P_PANIC) {
+      this.jaw = 0.95 + 0.4 * Math.sin(time * 11);
+      this.eyes = 1.5 + 0.7 * Math.sin(time * 17) * Math.sin(time * 5.3); // it does not know where to look
+    } else if (p === P_HEAVE || p === P_RAGE) {
+      const k = p === P_RAGE ? 1.15 : 0.62;
+      this.jaw = 0.55 + 0.85 * Math.pow((time * k) % 1, 1.5);
+      this.eyes = p === P_RAGE ? 2.8 : 2;
+    } else if (p === P_STILL) {
+      this.jaw = 0.05 + 1.1 * smooth((time - 0.6) / 3.2); // the mouth comes open by itself, very slowly
+      this.eyes = 1 + 2.2 * smooth(time / 2.5);
+    } else if (p === P_BITE) {
+      this.jaw = 0.55 + 0.6 * Math.sin(time * 19);
+      this.eyes = 2.3;
     } else if (p === P_DASH) {
       this.jaw = -1; // the clip graph's BURST chomp
       this.eyes = 1.4;
@@ -217,10 +260,16 @@ export class SnakePose {
     else if (p === P_STRIKE) lf = 1.2;
     else if (p === P_RECOIL) lf = 1.2 * (1 - smooth(time / 0.35));
     else if (p === P_DASH) lf = 0.2;
+    else if (p === P_FEINT) lf = 0.6 * (1 - u);
+    else if (p === P_LEAP) lf = 0.9;
+    else if (p === P_STILL) lf = 0.9 * smooth(time / 2.5);
+    else if (p === P_HEAVE || p === P_BITE) lf = 0.45;
+    else if (p === P_RAGE) lf = 1.1;
+    else if (p === P_PANIC) lf = 0.25;
     if (reduced && lf > 0.3) lf = 0.3;
     this.lightFlare = p === P_LOCK || p === P_STRIKE ? lf : this.lightFlare + (lf - this.lightFlare) * (1 - Math.exp(-dt * 12));
     // ---- the rattle's tension ----
-    this.tension = p === P_RISE ? 0.25 * u : p === P_STARE ? 0.3 + 0.7 * u : p === P_RECOIL ? 0.15 : 0;
+    this.tension = p === P_RISE ? 0.25 * u : p === P_STARE ? 0.3 + 0.7 * u : p === P_RECOIL ? 0.15 : p === P_CROUCH ? 0.5 + 0.5 * u : p === P_STILL ? 0.2 + 0.8 * smooth(time / 3) : 0;
     // ---- the aim (smoothed; frozen on the lock) ----
     if (ph && fin(ph.aimX) && fin(ph.aimY) && fin(ph.aimZ)) {
       if (!this._haveAim) {

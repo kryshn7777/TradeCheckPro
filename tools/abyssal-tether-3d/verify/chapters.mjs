@@ -13,6 +13,9 @@ import * as CH1 from './routes.mjs';
  * AT3D_DECOR=<file>: a JSON list of boxes ([minX, minY, minZ, maxX, maxY, maxZ]) or { boxes } from the browser (the colliding kit dressing,
  * `game.level.decorSolids`), added to every level so the bots play the routes with the dressing solid, like the game does.
  */
+/** AT3D_SET=off: the levels without their set pieces (data/set-pieces.js), as the planner's free ways are recorded. */
+const BARE = typeof process !== 'undefined' && process.env && process.env.AT3D_SET === 'off';
+
 function withDecor(level) {
   const f = typeof process !== 'undefined' && process.env && process.env.AT3D_DECOR;
   if (f) {
@@ -30,7 +33,7 @@ export const CHAPTERS = {
     name: 'Chapter I: The Descent',
     data: LEVEL_DATA_3D,
     /** Level3D for a variant. ch1: the default data, exactly as Game3D builds it today. */
-    makeLevel: (variant) => withDecor(new Level3D(undefined, variant)),
+    makeLevel: (variant) => withDecor(new Level3D(BARE ? Object.assign({}, LEVEL_DATA_3D, { setPieces: null }) : undefined, variant)),
     routes: CH1,
   },
 };

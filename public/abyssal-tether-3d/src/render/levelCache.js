@@ -273,7 +273,7 @@ export function snapshotOf(lv, level, env) {
     return fail('unknown object ' + (o.name || o.type));
   }
   const cogs = lv._cogs ? lv._cogs.items.map((c) => ({ m: Array.from(c.m.elements), spin: c.spin, phase: c.phase, tint: c.tint, r: c.r })) : [];
-  const colliders = (level.decorSolids || []).map((s) => [s.minX, s.minY, s.minZ, s.maxX, s.maxY, s.maxZ]);
+  const colliders = (level.decorSolids || []).slice(level._setBoxes || 0).map((s) => [s.minX, s.minY, s.minZ, s.maxX, s.maxY, s.maxZ]);
   let stats;
   try {
     stats = structuredClone(lv.stats);

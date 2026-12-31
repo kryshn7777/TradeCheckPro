@@ -40,6 +40,14 @@ behind the climber (`rope.length = distance to the anchor`), so it is taut when 
 (reel out) lets line out to come down. The grip costs `ropeMul` (0.5) of the normal hanging drain (the harness carries you), lets go when
 the line comes off, and never takes a haul ring's line or the hand's own line.
 
+### What the rope looks like
+
+A braided rope with light woven into it, not a neon tube (`BRAID` in `src/render/ropeView.js`). Twelve strands cross over and under each other, darker in the
+gaps, with a thread whipping every metre and a steel sleeve at the hook. Only two of the twelve strands glow in the hand's colour, plus a little of the core
+between the strands; they brighten when the rope is taut or has just bitten (`ROPE_GLOW`). The weave is measured in metres from the hook, so it lies still on
+the line and runs into the launcher as you reel. Far away it fades into its own average, so a long line does not shimmer. It is all computed in the
+fragment shader: no texture, no extra draw call. Test: `tests/render/test-rope-braid.mjs`.
+
 ## 4. Free climbing: any solid surface is a hold
 
 `Climb3D._surfaceNear`, `CONFIG.climb.surface / surfaceMul`.

@@ -99,6 +99,7 @@ export class WindowPack {
       ni += s.geometry.index ? s.geometry.index.count : s.geometry.attributes.position.count;
     }
     const color = this._src.some((s) => s.geometry.attributes.color);
+    const thin = this._src.some((s) => s.geometry.attributes.aThin) ? new Float32Array(nv) : null; // subsurface.js
     const pos = new Float32Array(nv * 3);
     const nor = new Int8Array(nv * 4);
     const col = color ? new Uint8Array(nv * 4).fill(255) : null;
@@ -111,6 +112,7 @@ export class WindowPack {
       const N = s.geometry.attributes.normal;
       const C = s.geometry.attributes.color;
       const I = s.geometry.index;
+      if (thin && s.geometry.attributes.aThin) thin.set(s.geometry.attributes.aThin.array, vo);
       _n.getNormalMatrix(s.matrix);
       for (let i = 0; i < P.count; i++) {
         _v.fromBufferAttribute(P, i).applyMatrix4(s.matrix);
@@ -136,6 +138,7 @@ export class WindowPack {
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+    if (thin) g.setAttribute('aThin', new THREE.BufferAttribute(thin, 1));
     if (col) g.setAttribute('color', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(col, 4), 3, 0, true)); // 3 components on a 4-byte stride (a 4-component colour would switch vertex alpha on)
     this.win = win;
     this.mesh = new THREE.Mesh(g, this.material);

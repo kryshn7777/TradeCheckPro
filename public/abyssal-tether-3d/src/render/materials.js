@@ -24,6 +24,8 @@ import { installDither } from './vrShade.js';
 import { NOISE, NOISE_ASH, NOISE_COLOR, NOISE_DECL, NOISE_FOG, NOISE_HEAD, NOISE_NORMAL, noisePackTexture } from './surfaceNoise.js';
 import { REL, attachRelief } from './reliefMaps.js';
 import { PLANAR, PLANAR_FN, PLANAR_FRAG } from './planarReflection.js';
+import { AIR_GLSL, installAirUniforms } from './airLight.js';
+import { SSS_LOOP_PRE, sssLoopPost } from './subsurface.js';
 
 /** Math.hypot is ~20× slower than sqrt in V8 and allocates; hot paths use this. */
 function hyp(x, y, z = 0) {
@@ -109,6 +111,9 @@ export const LOOK = {
   uLMTab: { value: null },
   uLMK: { value: new THREE.Vector4(0, 1, 1, 0) },
   uLMLamp: { value: new THREE.Color(1.0, 0.55, 0.22) },
+  // The goggles' infrared lamp (render/lighting.js setNightVision): x strength (0 = off), y falloff per square metre, z the least of it that a
+  // surface seen edge-on still gets. It comes from the eye, so it has no shadows and needs no light of the scene: it finds shapes in the black.
+  uNvIR: { value: new THREE.Vector4(0, 0.004, 0.3, 0) },
   uLMLan: { value: new THREE.Vector2(1.05, 0.38) }, // lantern on lightmapped surfaces: gain, extra distance falloff exponent (see LIGHTS_BEGIN_GI)
   // Surface detail (WP-GFX-QUEST-MAT): x detail-normal strength, y / z distance (m) over which it fades out.
   uDetailK: { value: new THREE.Vector4(0.9, 5, 16, 0) },
@@ -670,7 +675,7 @@ const KTX2_BASIS_PATH = (() => {
     return null;
   }
 })();
-async function getKTX2Loader() {
+export async function getKTX2Loader() {
   if (_ktxLoader !== null) return _ktxLoader || null;
   _ktxLoader = false;
   try {
@@ -874,6 +879,7 @@ uniform vec3 uGIInv;
 uniform vec3 uGIWarm;
 uniform vec3 uGICool;
 uniform vec4 uEnvK;
+uniform vec4 uNvIR;
 uniform vec3 uLanternW;
 uniform vec4 uLanternC;
 uniform vec2 uLanternR;
@@ -1067,8 +1073,10 @@ function installLanternShadowChunks() {
     SC.lights_fragment_begin.replace(
       mPoint,
       mPoint +
+        SSS_LOOP_PRE +
         '\n#ifdef AT_LSHADOW\n\t\tif ( ' + GLSL_IS_LANTERN + ' && dot( directLight.color, vec3( 1.0 ) ) > 0.002 ) { atLsVis = atLanternShadow( geometryPosition, nonPerturbedNormal, pointLight.position ); directLight.color *= atLsVis; }' +
-        '\n\t\telse if ( uLPK.x > 0.002 && dot( directLight.color, vec3( 1.0 ) ) > 0.002 && distance( pointLight.position, atLpV ) < 0.06 ) { directLight.color *= atAuxShadow( geometryPosition, nonPerturbedNormal, pointLight.position ); }\n#endif',
+        '\n\t\telse if ( uLPK.x > 0.002 && dot( directLight.color, vec3( 1.0 ) ) > 0.002 && distance( pointLight.position, atLpV ) < 0.06 ) { directLight.color *= atAuxShadow( geometryPosition, nonPerturbedNormal, pointLight.position ); }\n#endif' +
+        sssLoopPost(GLSL_IS_LANTERN, 'atLanternShadow'), // light that gets into flesh, wax and horn (subsurface.js; nothing without AT_SSS)
     );
   // a body in the lantern's shadow is dark, not just unlit by the lantern: the fill (baked lightmap / GI / ambient) loses 40 % under a full shadow, so a shadow
   // READS in the dark grade (it only removed the lantern's own share before, which a faint shadow on a baked wall hardly showed)
@@ -1145,6 +1153,7 @@ function buildLightsBeginGI() {
 		irradiance *= mix( 1.0, atGv.a, uGIK.y );
 		iblIrradiance += atBounce;
 	}
+	if ( uNvIR.x > 0.0 ) irradiance += uNvIR.x * ( uNvIR.z + ( 1.0 - uNvIR.z ) * saturate( dot( geometryNormal, geometryViewDir ) ) ) / ( 1.0 + uNvIR.y * dot( vViewPosition, vViewPosition ) );
 #endif
 ` + mTail,
   );
@@ -1930,11 +1939,13 @@ ${
  *    declarations, so every material's fog code (built-in chunks and custom
  *    patches alike) fades to exactly the same colour as the sky dome
  *    (Renderer3D) — distance culling stays invisible at any pitch.
+ *  - the light of the air itself (render/airLight.js): the same colour is brighter and warmer toward lit places, black down the pit.
  * atFogFactor(d) and atFogColor() are available to every fragment shader that uses fog.
  */
 export const FOG_GRADIENT = { up: 0.55, down: 0.6 };
 
 export function installRadialFog() {
+  installAirUniforms(THREE);
   const vpars = '#ifdef USE_FOG\n\tvarying float vFogDepth;\n\tvarying vec3 vFogView;\n#endif\n';
   const vtx = '#ifdef USE_FOG\n\tvFogDepth = length( mvPosition.xyz );\n\tvFogView = mvPosition.xyz;\n#endif\n';
   const pars = `#ifdef USE_FOG
@@ -1955,12 +1966,13 @@ export function installRadialFog() {
 		return t * t * ( 3.0 - 2.0 * t );
 	#endif
 	}
-	vec3 atFogColor() {
-		// world-space up of the view ray: viewMatrix[ 1 ].xyz is world +Y in view space
-		float k = dot( normalize( vFogView ), viewMatrix[ 1 ].xyz );
+${AIR_GLSL}	vec3 atFogColor() {
+		// the view ray in the world (a view matrix is a rotation: its transpose turns back); its .y is the world's up
+		vec3 atFv = normalize( vFogView ) * mat3( viewMatrix );
+		float k = atFv.y;
 		float up = smoothstep( 0.0, 1.0, k );
 		float dn = smoothstep( 0.0, 0.85, - k );
-		return fogColor * ( 1.0 + ${FOG_GRADIENT.up.toFixed(3)} * up - ${FOG_GRADIENT.down.toFixed(3)} * dn );
+		return fogColor * atAir( atFv ) * ( 1.0 + ${FOG_GRADIENT.up.toFixed(3)} * up - ${FOG_GRADIENT.down.toFixed(3)} * dn );
 	}
 	#define fogColor atFogColor()
 #endif

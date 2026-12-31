@@ -29,6 +29,7 @@ import { GAIT_MASON, GAIT_SKITTER, MasonLegs } from './mason/masonLegs.js';
 import { BodyMotion, MOTION_MASON, MOTION_SKITTER } from './mason/masonMotion.js';
 import { sectionWet, boostOf } from './creatureDust.js';
 import { skinUnit } from './reliefMaps.js';
+import { bakeThin } from './subsurface.js';
 import { makeMasonUniforms, patchMasonBody, patchMasonEye, patchMasonMaterial } from './mason/masonMaterial.js';
 import { makeSkitterUniforms, patchSkitterMaterial } from './mason/skitterMaterial.js';
 import { blockScales, clamp, computeFrames, mul3, quat3, sectionHeadScale } from './mason/masonPose.js';
@@ -240,6 +241,7 @@ export class MasonRigView {
     for (const l of this.meshes) {
       for (const m of l) {
         const mats = Array.isArray(m.material) ? m.material : [m.material];
+        if (this.v3 && !skit) bakeThin(m.geometry, skinUnit(m)); // where the light gets through it (subsurface.js)
         for (const mat of mats) {
           if (!mat || seen.has(mat)) continue;
           seen.add(mat);
@@ -874,6 +876,9 @@ export class MasonRigView {
       const open = Math.max((door - 0.1) / 0.42, (a.gape - 0.15) * 0.75);
       this.uniforms.uThroat.value = open < 0 ? 0 : open > 1 ? 1 : open;
     }
+    const deep = clamp(C.deep || 0, 0, 1);
+    this.eyes.deep = deep;
+    this.uniforms.uDeep.value = deep;
     this.uniforms.uEye.value.set(this.eyes.glow, this._camD, hs, this._time % 1000);
     this.uniforms.uLife.value.set(this.app.breath, a.reduced ? 0.4 : 1, this.app.blink, this.app.rouse);
   }

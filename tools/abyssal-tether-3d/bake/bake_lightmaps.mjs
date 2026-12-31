@@ -8,8 +8,8 @@
  * Lights: the 13 level lamps (sphere area lights, three's own distance falloff, soft shadows), the shaft key
  * (KEY_DIR, per-section colour and strength as Renderer3D would set it, cone-sampled shadows: soft window patches on
  * floors), the light-shaft decor (vertical line emitters) and the sky/abyss ambient (the renderer's hemisphere colours
- * times baked ambient occlusion, so the pit falls into near-black). Diffuse GI: three gather passes (cosine-weighted rays,
- * the previous pass's lightmap read at the hit) → three bounces with colour bleeding.
+ * times baked ambient occlusion, so the pit falls into near-black), and the light of the haze itself (bake_air.mjs). Diffuse GI: four gather passes (cosine-weighted rays,
+ * the previous pass's lightmap read at the hit) → four bounces with colour bleeding.
  * Charts: every visible face of every solid (rays from eye points along the route decide what is visible), texel density
  * 0.1-0.6 m adaptive to the distance to the route under a global texel budget, MaxRects-packed into 1024² pages,
  * cross-bilateral denoise + dilation, sqrt-encoded RGBA8 (see src/render/lightmapFormat.js).
@@ -42,6 +42,7 @@ import {
 } from '../../../public/abyssal-tether-3d/src/render/lightmapFormat.js';
 import { buildCharts, fitBudget, packPages, CHART_CFG } from './lmCharts.mjs';
 import { BoxGrid } from './lmTrace.mjs';
+import { bakeAir } from './bake_air.mjs';
 import { KEY_DIR, hexToLinear, lookAt, parseThemes } from './lmTheme.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,7 @@ const ROOT = path.resolve(HERE, '../../..');
 const DEFAULT_OUT = path.join(ROOT, 'public/abyssal-tether-3d/assets/lighting');
 
 export const QUALITY = {
-  final: { gather: [32, 16, 12], lampSamples: 6, shaftSamples: 6, keySamples: 12, budget: 5000000, eyeRays: 4000 },
+  final: { gather: [40, 20, 14, 10], lampSamples: 6, shaftSamples: 6, keySamples: 12, budget: 5000000, eyeRays: 4000 },
   draft: { gather: [6, 4, 4], lampSamples: 2, shaftSamples: 2, keySamples: 3, budget: 1200000, eyeRays: 1200 },
 };
 const BASE_QUALITY = {
@@ -65,8 +66,10 @@ const BASE_QUALITY = {
   aoFloor: 0.1,
   aoTarget: 0.78,
   shaftGain: 0.8, // linear intensity of a light shaft's emitter (E ≈ 2·J/d next to an infinite line)
-  ambientGain: 0.6, // the flat hemisphere fill was the "2010" look; the sources and their bounces carry the picture now
-  bounceGain: 1.5, // artistic: stone is brighter than the albedo estimate says, so bounces and colour bleeding read
+  ambientGain: 0.2, // the flat hemisphere fill was the "2010" look: what is left of it only keeps the deepest corners readable
+  airGain: 0.36, // the glow of the lit haze on the stone (bake_air.mjs): this is the ambient light now, and it has a direction and a place
+  airDensity: 0.05, // 1/m
+  bounceGain: 1.7, // artistic: stone is brighter than the albedo estimate says, so bounces and colour bleeding read
   anchorCandela: 5.5, // each grapple point's baked glow (cd; range 6.5 × 1.5 m)
   lampGain: 2.0, // the lamps are the warm heart of the picture: baked pools are brighter than the old runtime lamps
 };
@@ -393,7 +396,17 @@ export async function bakeLightmaps(level, opts = {}) {
   })();
   log(`  ${occ.length} decor shadow casters`);
 
+  // the light of the haze (the same volume the game's fog uses)
+  const airBake = Q.airGain > 0 ? bakeAir(level) : null;
+  let air = null;
+  if (airBake) {
+    const data = sab(Uint8Array, airBake.raw.length);
+    data.set(airBake.raw);
+    air = { head: airBake.head, data };
+  }
+
   const pool = new Pool(nWorkers, {
+    air,
     boxes: boxesS,
     gridShared,
     cfg: { gridMin: cfg.min, gridSize: cfg.size, cell: cfg.cell, lift: 0.04, seed: 0x1b873593, nSolids: solids.length },
@@ -412,7 +425,7 @@ export async function bakeLightmaps(level, opts = {}) {
     B1,
     themes,
     keyDir: KEY_DIR,
-    quality: { lampSamples: Q.lampSamples, shaftSamples: Q.shaftSamples, keySamples: Q.keySamples, keyRange: Q.keyRange, keyFloor: Q.keyFloor, gatherRange: Q.gatherRange, aoRange: Q.aoRange, aoShort: Q.aoShort },
+    quality: { lampSamples: Q.lampSamples, shaftSamples: Q.shaftSamples, keySamples: Q.keySamples, keyRange: Q.keyRange, keyFloor: Q.keyFloor, gatherRange: Q.gatherRange, aoRange: Q.aoRange, aoShort: Q.aoShort, airGain: Q.airGain, airDensity: Q.airDensity },
   });
   const CHUNK = 4096;
 
@@ -519,6 +532,14 @@ export async function bakeLightmaps(level, opts = {}) {
         }
       }
     }
+  }
+  // how much light and dark the picture holds (the 10th .. 95th percentile of the static light per section)
+  for (let s = 0; s < themes.length; s++) {
+    const a = [];
+    for (const c of charts) if (c.section === s) for (let t = c.base; t < c.base + c.w * c.h; t += 7) a.push(lum([staticE[t * 3], staticE[t * 3 + 1], staticE[t * 3 + 2]]));
+    a.sort((p, q) => p - q);
+    const q = (f) => (a.length ? a[Math.floor(a.length * f)].toFixed(3) : '-');
+    log(`  section ${s + 1}: p10 ${q(0.1)}  median ${q(0.5)}  p90 ${q(0.9)}  p98 ${q(0.98)}`);
   }
   stats.meanS /= N;
   stats.meanL /= N;

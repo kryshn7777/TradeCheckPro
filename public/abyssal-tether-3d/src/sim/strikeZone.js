@@ -22,10 +22,12 @@ import { STRIKE_DAMAGE } from './config3d.js';
  */
 export const STRIKE_TUNE = {
   // the dodge: moving at the lock at walk speed with a gun out (4.4 m/s) carries you (lock + strike) x 4.4 = 2.20 / 2.02 / 1.89 m
-  // > radius 2.0 / 1.85 / 1.75 m (at 5.5 m/s 2.75 / 2.53 / 2.37 m). No lead: a lead would eat into exactly that margin.
-  normal: { riseFirst: 0.8, riseAgain: 0.5, lock: 0.3, strike: 0.2, recoil: 0.5, radius: 2.0, standOff: 5.6, lead: 0, cadence: [3.6, 5.0] },
-  nightmare: { riseFirst: 0.7, riseAgain: 0.45, lock: 0.28, strike: 0.18, recoil: 0.5, radius: 1.85, standOff: 6.6, lead: 0, cadence: [3.3, 4.6] },
-  abyss: { riseFirst: 0.6, riseAgain: 0.4, lock: 0.27, strike: 0.16, recoil: 0.45, radius: 1.75, standOff: 7.6, lead: 0, cadence: [3.0, 4.2] },
+  // > radius 1.75 / 1.6 / 1.5 m (at 5.5 m/s 2.75 / 2.53 / 2.37 m). No lead: a lead would eat into exactly that margin. (The radius was 2.0 / 1.85 /
+  // 1.75 m while it hung in the air straight before you: from its perch on the stone (MASON_PATTERN.md) the blow comes in at an angle, and stepping
+  // aside along a ledge is not always square to it.)
+  normal: { riseFirst: 0.8, riseAgain: 0.5, lock: 0.3, strike: 0.2, recoil: 0.5, radius: 1.75, standOff: 5.6, lead: 0, cadence: [3.6, 5.0] },
+  nightmare: { riseFirst: 0.7, riseAgain: 0.45, lock: 0.28, strike: 0.18, recoil: 0.5, radius: 1.6, standOff: 6.6, lead: 0, cadence: [3.3, 4.6] },
+  abyss: { riseFirst: 0.6, riseAgain: 0.4, lock: 0.27, strike: 0.16, recoil: 0.45, radius: 1.5, standOff: 7.6, lead: 0, cadence: [3.0, 4.2] },
 };
 
 export const STRIKE_COMMON = Object.freeze({

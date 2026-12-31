@@ -65,6 +65,7 @@ import { SFX_BANK } from './sfxBank.js';
 
 /** Every jitter in this module is drawn from this seeded stream, never Math.random ("no random sounds": SFX_DESIGN.md §4). */
 const SEQ = new SeqRng(0x1a7e);
+import { MasonVoice } from './masonVoice.js'; // the Mason's voice: recordings
 import { OPENING_SFX, OPENING_EVENTS } from './openingSfx.js'; // THE LANTERN's opening cinematic: its score, foley and narration, mixed in below
 import { ROACH_SFX, ROACH_EVENTS } from './roachSfx.js'; // the swarm skitterlings (sim/roaches.js): ticks, scatter, squish, the crack burst
 
@@ -456,6 +457,7 @@ export class AudioManager3D {
 
     if (!this.enabled) return;
     this._subscribe();
+    this._mv = new MasonVoice(this); // the Mason's own voice: recorded (masonVoice.js); its synthesised call only while the clips are not there
     this._sfx = new SfxEngine(this, SFX_BANK); // the designed SFX: its own bus routes + the legacy handlers' _sfxTake hooks
     this._sfx.attach(bus);
     this.registerSfx(NOTICE_ID, NOTICE_RECIPE); // MASON_SIGHT.md: creature:notice (via the extension points, SFX_DESIGN.md §6)
@@ -1365,6 +1367,7 @@ export class AudioManager3D {
     this._hookXR(game);
     this._sfx.update(dt, game);
     const running = this._live();
+    if (running && this._mv.state === '' && this._clock > 1.5) this._mv.load();
 
     // Follow the live settings object (volume slider) without needing an event.
     const vol = U.clamp(num(this.settings && this.settings.volume, this._polledVolume), 0, 1);
@@ -2395,6 +2398,11 @@ export class AudioManager3D {
       // EXPEDITION (sim/comms3d.js via game.js): a transmission goes on air / leaves it (radio3d.js speaks it)
       'comms:line': this._onCommsLine,
       'comms:end': this._onCommsEnd,
+      'creature:rope': this._onMasonVoice, // TETHERS.md
+      'creature:heave': this._onMasonVoice,
+      'creature:loose': this._onMasonVoice,
+      'creature:slam': this._onMasonVoice,
+      'mason:attack': this._onMasonVoice,
       'xr:start': this._onXRStart,
       'xr:sessionstart': this._onXRStart,
     };
@@ -3384,12 +3392,17 @@ export class AudioManager3D {
     this._sfxCreatureStep(p);
   }
 
+  _onMasonVoice(p, type) {
+    this._mv.on(type, p);
+  }
+
   _onCreatureCall(p) {
     const x = num(p.x, NaN);
     const y = num(p.y, NaN);
     const z = num(p.z, NaN);
     const inten = U.clamp(num(p.intensity, 0.7), 0.1, 1);
     const d = num(p.distance, NaN);
+    if (typeof p.deep === 'number') this._mv.deep = p.deep;
     if (this._cs && this._cs.route('roar', x, y, z, d, inten, false)) return; // roar_display clip drives it
     this._sfxCall(x, y, z, inten, false, d);
   }
@@ -3557,7 +3570,7 @@ export class AudioManager3D {
   }
 
   _onCreatureRetreat(p) {
-    if (p.skit) return;
+    if (p.skit || p.quiet) return; // (quiet: it slipped away between two blows, masonAttackSfx.js says it: MASON_PATTERN.md)
     this._sfxRetreat(num(p.x, NaN), num(p.y, NaN), num(p.z, NaN));
   }
 
@@ -4647,6 +4660,7 @@ export class AudioManager3D {
    * partner — more like the building groaning a word than any animal.
    */
   _sfxCall(x, y, z, inten, far, dHint) {
+    if (this._mv.roar(x, y, z, inten, far, dHint)) return;
     const sp = this._spatial(x, y, z, dHint);
     const lvl = (0.3 + 0.7 * inten) * this._cMul(sp, far ? 0.1 : 0.06);
     const v = this._begin('call', 2, 1.2, 4.2 + sp.delay, this.busCreature, lvl, 0, Math.max(sp.send, 0.45), Math.min(sp.cutoff + 400, 7000), this._cPos(sp), 'near');

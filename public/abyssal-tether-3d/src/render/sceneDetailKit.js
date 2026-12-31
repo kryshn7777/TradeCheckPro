@@ -106,6 +106,7 @@ class MB {
     this.sway = null; // (x, y, z) → amplitude (m), evaluated in template space after the current transform
     this.vphase = 0;
     this.glow = 0;
+    this.glowAt = null; // (x, y, z) -> glow of the vertex, instead of `glow`
   }
 
   /** Current transform: translate, then Ry · Rx · Rz, uniform scale s. */
@@ -156,7 +157,7 @@ class MB {
     this.N.push(NX, NY, NZ);
     this.C.push(col[0], col[1], col[2]);
     this.T.push(u, v);
-    this.F.push(this.sway ? this.sway(X, Y, Z) : 0, this.vphase, this.glow);
+    this.F.push(this.sway ? this.sway(X, Y, Z) : 0, this.vphase, this.glowAt ? this.glowAt(X, Y, Z) : this.glow);
     return this.P.length / 3 - 1;
   }
 
@@ -758,7 +759,12 @@ def('satchel', 'camp', (b) => {
 });
 const candleAt = (b, x, z, h, lit, ph) => {
   b.xf(x, 0, z);
-  b.tube([[0, 0, 0], [0, h, 0]], 0.0125, 6, WAXC, [0.62, 0.57, 0.45], P.WAX, { capEnd: true });
+  if (lit) {
+    // the flame shines down into its own wax: the top third glows
+    b.glowAt = (xx, yy) => 1.15 * clamp01((yy / h - 0.35) / 0.65) ** 2;
+    b.tube([[0, 0, 0], [0, h * 0.5, 0], [0, h * 0.8, 0], [0, h, 0]], 0.0125, 6, WAXC, [0.82, 0.5, 0.24], P.WAX, { capEnd: true });
+    b.glowAt = null;
+  } else b.tube([[0, 0, 0], [0, h, 0]], 0.0125, 6, WAXC, [0.62, 0.57, 0.45], P.WAX, { capEnd: true });
   b.box(0.012, h * 0.7, 0, 0.008, h * 0.3, 0.006, WAXC, P.WAX);
   if (lit) {
     b.glow = 4;

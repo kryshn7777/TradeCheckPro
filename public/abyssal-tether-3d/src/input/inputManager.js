@@ -11,6 +11,8 @@
  *         A = jump (+ confirm)   B = pause (+ back while a panel is up)
  *         hold X = restart while paused / dead (never mid-run)
  *         hold Y = recenter (horizontal only: the player-height calibration is kept)
+ *         hold X = TETHERS.md: the left gun shoots the first end, point somewhere else, let go: the second end bites there
+ *         X twice, quickly = cut every tether; hold Y while one is out = haul on them
  *         left stick click = brake (held); a quick tap toggles THE HOOD (plans/LANTERN_HOOD.md)
  *         right grip with the right hand at the lantern (left bracer) = THE HOOD (held)
  *         Both controllers are required: losing one (put down → tracked hands,
@@ -62,6 +64,8 @@ export const INPUT_TUNING = {
   restartHoldS: 1.0, // hold X this long to restart (a tap would throw away the whole descent)
   hoodReach: 0.12, // THE HOOD: the right grip pose within this of the lantern starts covering it (m)
   hoodKeep: 0.18, // ... and keeps covering it while within this (hysteresis, m)
+  xTwiceS: 0.35, // TETHERS.md: X again within this cuts every tether (s)
+  haulHoldS: 0.18, // Y held longer than this hauls on them (shorter: the goggles)
   hoodTapS: 0.3, // a left stick click released within this toggles the hood (longer = the brake only)
   ctrlLostPauseS: 0.5, // a run pauses once a controller has been missing (or is a tracked hand) this long
   eyeCalMin: VIEW.measureMin, // plausible eye heights (m above the real floor) for a measurement …
@@ -122,6 +126,9 @@ export function makeIntent() {
     // THE KNOCKER (sim/knocker3d.js): desktop G: pressed / released edges and held (the charge); touch KNOCK: tap = pressed +
     // released. VR throws it with the hand (intent.bag.vr: the bag gesture's draw / throw edges, handVelocity()).
     knocker: { pressed: false, held: false, released: false },
+    // TETHERS.md (sim/tethers3d.js, tetherGlue.js): the button's edges and held (desktop Z / middle button, touch TETHER, VR X), reel = haul on them
+    // (Tab / U, touch REEL, VR Y held while one is out), cut = off with all of them (desktop X, touch CUT, VR X twice)
+    tether: { pressed: false, held: false, released: false, reel: false, cut: false },
     // THE HOOD (sim/lanternHood.js, plans/LANTERN_HOOD.md): hood = the cover input held (VR: right grip with the right hand at the
     // lantern; desktop V; touch HOOD), hoodToggle = a toggle edge (VR: a quick left stick click).
     hood: false,
@@ -227,6 +234,7 @@ function applyOverride(I, o) {
       if ('aim' in src) dst.aim = src.aim;
     }
   }
+  if (o.tether) for (const k of ['pressed', 'held', 'released', 'reel', 'cut']) if (k in o.tether) I.tether[k] = !!o.tether[k];
   if (o.knocker) {
     // THE KNOCKER's key (desktop G) for bots / tests / captures: pressed, held, released
     for (const k of ['pressed', 'held', 'released']) if (k in o.knocker) I.knocker[k] = !!o.knocker[k];
@@ -291,6 +299,8 @@ export class InputManager {
     this._hv = new Vector3();
     this._bagEdges = { slot: -1, use: false, cycle: 0, cancel: false, gadget: -1, gcycle: 0 };
     this._knock = { down: false, up: false, held: false };
+    this._teth = { down: false, up: false, held: false, cut: false, reel: false, tap: 0 };
+    this.tethersOut = 0; // how many tethers hang (tetherGlue.js): VR's Y held hauls on them instead of recentering
     this._handVel = [makeHandVel(), makeHandVel()]; // VR: each hand's world velocity (the knocker's throw)
     this._gripOn = [false, false]; // climb grab per hand (grip squeeze with hysteresis)
     // ASSIST PACK (input/assistLatch.js): gripMode 'toggle' (VR per hand; [2] = the desktop / touch cling) and ropeLatch per hand
@@ -464,6 +474,13 @@ export class InputManager {
     IK.pressed = KN.down && !this.uiMode;
     IK.released = KN.up;
     IK.held = KN.held && !this.uiMode && !xr;
+    const TE = this._teth;
+    const IT = I.tether;
+    IT.pressed = TE.down && !this.uiMode;
+    IT.released = TE.up;
+    IT.held = TE.held && !this.uiMode;
+    IT.cut = TE.cut && !this.uiMode;
+    IT.reel = TE.reel && !this.uiMode;
     if (this._override) applyOverride(I, this._override);
     return I;
   }
@@ -492,6 +509,9 @@ export class InputManager {
     BE.gcycle = 0;
     this._knock.down = false;
     this._knock.up = false;
+    this._teth.down = false;
+    this._teth.up = false;
+    this._teth.cut = false;
     for (const h of HANDS) {
       const ht = this._ht[h];
       ht.pressEdge = false;
@@ -932,6 +952,18 @@ export class InputManager {
     }
   }
 
+  /** TETHERS.md: the tether button (desktop Z / middle, touch TETHER, VR X). */
+  _tetherEdge(down) {
+    const K = this._teth;
+    if (down) {
+      if (!K.held) K.down = true;
+      K.held = true;
+    } else if (K.held) {
+      K.held = false;
+      K.up = true;
+    }
+  }
+
   /** VR: a hand's world velocity (m/s) over the last ~70 ms into `out` {x,y,z} (the knocker's release velocity). */
   handVelocity(hand, out) {
     const o = out || { x: 0, y: 0, z: 0 };
@@ -1047,6 +1079,8 @@ export class InputManager {
       b.blocked = true; // a button still held on return must be released first
       b.down = false;
     }
+    this._tetherEdge(false);
+    this._teth.reel = false;
     this._edges.jump = false;
     this._yHold = 0;
     this._recenterLatched = false;
@@ -1242,14 +1276,30 @@ export class InputManager {
       }
       if (pollButton(B.x, L.primary)) {
         this._edges.any = true;
+        if (!this.uiMode && this._liveState() === 'playing') {
+          // TETHERS.md: X shoots a tether; X twice within xTwiceS cuts them all
+          if (this._teth.tap > 0) {
+            this._teth.cut = true;
+            this._teth.tap = 0;
+          } else {
+            this._tetherEdge(true);
+            this._teth.tap = T.xTwiceS;
+          }
+        }
         if (!this.uiMode) this._bagEdges.cancel = true; // a tap of X stops applying a bag item (hold X still restarts when paused / dead)
       }
       pollButton(B.y, L.secondary);
       pollButton(B.l3, L.stickClick);
       if (pollButton(B.r3, R.stickClick) && !this.uiMode) this._edges.holster = true; // right stick click: stow / draw both rope guns
     }
+    if (this._teth.tap > 0) this._teth.tap -= dt;
+    if (this._teth.held && !B.x.down) this._tetherEdge(false);
+    // TETHERS.md: with a tether out, Y held hauls on it (a tap is still the goggles, and it recenters again once none is out)
+    const hauls = B.y.down && this.tethersOut > 0 && !this.uiMode;
+    this._teth.reel = hauls && this._yHold > T.haulHoldS;
     if (B.y.down) {
       this._yHold += dt;
+      if (hauls && this._yHold > T.haulHoldS) this._recenterLatched = true;
       if (!this._recenterLatched && this._yHold >= T.recenterHoldS) {
         this._recenterLatched = true;
         this.recenter();
@@ -1572,6 +1622,7 @@ export class InputManager {
     I.reel = (D.key('Space') ? 1 : 0) - (shift ? 1 : 0);
     if (tOn) I.reel = U.clamp(I.reel + TI.reel, -1, 1);
     I.brake = D.key('KeyC');
+    this._teth.reel = D.key('Tab') || D.key('KeyU') || (tOn && TI.reel > 0 && this.tethersOut > 0); // TETHERS.md: haul
     this.hood = !this.uiMode && (D.key('KeyV') || (tOn && TI.hoodHeld)); // THE HOOD: V held / touch HOOD held
     I.turnRate = 0;
     const yank = D.key('KeyF') || (tOn && TI.gripHeld) ? 1 : 0;

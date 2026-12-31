@@ -178,7 +178,7 @@ const SETTINGS_SCHEMA = [
 
   { key: 'qualityTier', tab: 'display', type: 'choice', label: 'Graphics quality', desc: 'Auto lets the headset keep 72 frames a second. Pick Low for the lightest picture.', options: [['auto', 'Auto'], ['low', 'Low'], ['quest', 'Quest'], ['high', 'High']] },
   { key: 'renderScale', tab: 'display', type: 'range', label: 'Render scale', desc: 'Sharper or lighter. Applies when you next enter VR.', min: 0.7, max: 1.3, step: 0.05, fmt: pct },
-  { key: 'depthOfField', tab: 'display', type: 'choice', label: 'Depth of field', desc: 'A camera lens: what you look at is sharp, the rest goes soft and distant flames open into discs of light. Never in VR; Reduced effects turns it off.', options: [['high', 'High'], ['soft', 'Soft'], ['off', 'Off']], desktop: true },
+  { key: 'depthOfField', tab: 'display', type: 'choice', label: 'Depth of field', desc: 'A camera lens: what you look at is sharp, the rest goes soft and distant flames open into discs of light. Never in VR; Reduced effects turns it off.', options: [['strong', 'High'], ['low', 'Low'], ['off', 'Off']], desktop: true },
   { key: 'reducedEffects', tab: 'display', type: 'toggle', label: 'Reduced effects', desc: 'Thinner fog, dust and debris; a calmer picture.' },
   { key: 'textScale', tab: 'display', type: 'range', label: 'Text size', desc: 'Makes menus, hints and captions larger.', min: 0.9, max: 1.5, step: 0.05, fmt: pct },
   { key: 'showBody', tab: 'display', type: 'toggle', label: 'Show body', desc: 'Your own body and backpack when you look down.' },
@@ -247,7 +247,8 @@ const CONTROLS_QUEST = [
   [['Right stick ↑ ↓'], 'Reel every attached tether in / out.', 'Reel in / let out'],
   [['A'], 'Jump.', 'Jump'],
   [['B', '≡'], 'Pause · back out of a menu.', 'Pause · back'],
-  [['X'], 'Hold to restart the run while paused or after a fall.', 'Hold: restart (paused / fallen)'],
+  [['X'], 'TIE ONE THING TO ANOTHER: hold X and a hook flies to where the left hand points; point somewhere else and let go: the two are roped together. Tie the Mason to a wall: it holds for 3 to 10 seconds, the slower it was the longer. Three ropes at once, 3 s between shots. X twice: cut them all. (Hold X while paused or after a fall: restart.)', 'Hold · aim · let go: tie · twice: cut'],
+  [['Y'], 'While something is tied, hold: haul every tied rope in. Haul the Mason hard into the wall and it is hurt.', 'Hold (while tied): haul'],
   [['Y'], 'Tap: night vision goggles on / off (the deeper sections are dark on purpose). Hold: re-centre your body under your head and re-measure your height (stand or sit as you will play).', 'Tap: goggles · hold: re-centre'],
   [['Stick click'], 'Left: brake on the ground. Right: stow / draw both rope guns (they start holstered on your hips: a trigger press draws that hand’s gun; walking with a gun out is 20 % slower).', 'L: brake · R: holsters'],
   [['Both triggers'], 'Falling with no rope? Squeeze BOTH triggers together: the jetpack lights for a moment, brakes the fall and settles you down gently. The tank is small (half full at the start); a fuel can on a hard-to-reach ledge adds half. Dying does not refill it. Squeeze both again to cut it early and keep what is left.', 'Falling: both triggers = jetpack'],
@@ -267,6 +268,8 @@ const CONTROLS_DESKTOP = [
   [['H'], 'Stow / draw both rope guns. They start holstered on your hips; a click draws that hand’s gun, and a gun left alone on the ground goes back after a few seconds. Walking with a gun out is 20 % slower.'],
   [['N'], 'Night vision goggles on / off. The deeper sections are dark on purpose and the lantern fades with depth; the goggles run on a cell that drains while they are on and trickles back while they are off.'],
   [['F'], 'Hold near a chalk-studded surface or any ledge edge / corner to cling to it (W A S D climb, W or Space at a ledge lip climbs over, otherwise Space hops off; grip strength runs out, standing on the ground refills it). Elsewhere: yank both ropes.'],
+  [['Z'], 'TIE ONE THING TO ANOTHER (also the middle mouse button): hold it and a hook flies to the crosshair; look somewhere else and let go: the two are roped together. Tie the Mason to a wall: it holds for 3 to 10 seconds, the slower it was the longer. Three ropes at once, 3 s between shots.'],
+  [['U', 'X'], 'U, held: haul every tied rope in (the Mason, hauled hard into the wall, is hurt). X: cut them all.'],
   [['Esc'], 'Pause.'],
   [['R'], 'Restart the run.'],
   [['Enter'], 'Confirm · continue after a fall.'],
@@ -281,6 +284,7 @@ const CONTROLS_TOUCH = [
   [['Left thumb'], 'Drag anywhere on the left half: a stick appears under your thumb. Move, pump the swing, steer in the air.'],
   [['Right thumb'], 'Drag anywhere on the right half to look. Dragging from a rope or grip button looks while you hold it.'],
   [['ROPE R', 'ROPE L'], 'Fire that hand’s tether at the highlighted anchor (a holstered gun is drawn by the press). Hold to stay attached, release to let go (or tap to toggle, see Settings, Touch). Walking with a gun out is 20 % slower; it goes back in its holster when left alone on the ground.'],
+  [['TETHER', 'CUT'], 'TIE ONE THING TO ANOTHER: hold TETHER and a hook flies to the crosshair; drag to look somewhere else and let go: the two are roped together. Tie the Mason to a wall: it holds for 3 to 10 seconds, the slower it was the longer. Three ropes at once, 3 s between shots. REEL hauls them in, CUT lets them all go.'],
   [['REEL', 'LET OUT'], 'Hold to reel every attached tether in / let rope out.'],
   [['JUMP'], 'Jump. While clinging: hop off, or climb over a ledge lip. In a fall with no rope: lights the jetpack (a short brake; a small tank).'],
   [['GRIP'], 'Hold near chalk marks or a ledge edge to cling, then use the stick to climb or traverse. Elsewhere: yank the ropes.'],
@@ -2030,7 +2034,7 @@ export class UI3D {
   _buildAbout() {
     const d = this.dom;
     d.aboutCredits.textContent =
-      'Created by the Lantern team. The world, the creature, the score and every sound are original: the sound is synthesised live. The radio voices are AI-generated placeholders (Kokoro-82M text-to-speech, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
+      'Created by the Lantern team. The world, the creature and the score are original; most sounds are synthesised live, the Mason’s voice is built from recordings of people and animals (CC0, from Freesound: RutgerMuller, Voices_Of_Marz, MickBoere, cylon8472, waxsocks, inseedee). The radio voices are AI-generated placeholders (Kokoro-82M text-to-speech, Apache-2.0 licence), not human actors; recorded performances will replace them. Built with three.js (MIT licence) and Blender. Chapters II–V are coming.';
   }
 
   _versionLine() {
@@ -4330,15 +4334,16 @@ export class UI3D {
     this._frame(ctx);
     this._header(ctx, 'Controls');
     txt(ctx, 'META QUEST TOUCH CONTROLLERS', 44, 148, `400 28px ${F_DISPLAY}`, COL.ink2, 'left', 0.16);
-    const rowH = CONTROLS_QUEST.length > 8 ? 54 : 64; // 10 rows: 212 + 9 × 54 = 698, above the footer
+    const rowH = Math.min(64, Math.floor((700 - 196) / (CONTROLS_QUEST.length - 1))); // the last row stays above the footer
+    const fs = Math.min(30, Math.round(rowH * 0.62));
     CONTROLS_QUEST.forEach(([keys, , short], i) => {
-      const y = 212 + i * rowH;
-      this._keycaps(ctx, keys, 44, y, 28);
-      txt(ctx, short, 420, y, `400 30px ${F_UI}`, COL.ink, 'left', 0);
+      const y = 196 + i * rowH;
+      this._keycaps(ctx, keys, 44, y, Math.min(28, rowH - 20));
+      txt(ctx, short, 420, y, `400 ${fs}px ${F_UI}`, COL.ink, 'left', 0);
       if (i < CONTROLS_QUEST.length - 1) {
         // Midway between this row's keycap (bottom y + 12) and the next one's (top y + rowH − 34).
         ctx.fillStyle = COL.line;
-        ctx.fillRect(44, y + Math.round((rowH - 22) / 2), CW - 88, 1);
+        ctx.fillRect(44, y + Math.round((rowH - fs * 0.7) / 2), CW - 88, 1);
       }
     });
     txt(ctx, 'Comfort options are in Settings. Pause any time.', CW / 2, 740, `italic 400 28px ${F_DISPLAY}`, COL.ink3, 'center', 0);
@@ -4465,7 +4470,7 @@ export class UI3D {
     row(410, 'PRIVACY', this._privacyUrl());
     row(458, 'SUPPORT', this._supportUrl());
     txt(ctx, 'No account. Nothing about you leaves this headset.', 44, 514, val, COL.ink2, 'left', 0);
-    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live. Radio voices: AI placeholders (Kokoro TTS), not actors. three.js (MIT), Blender.';
+    const credits = 'The Lantern team. Original world, creature, score; sound synthesised live, the Mason from CC0 recordings. Radio voices: AI placeholders (Kokoro TTS), not actors. three.js (MIT), Blender.';
     wrapLines(ctx, credits, CW - 88, `400 28px ${F_UI}`)
       .slice(0, 3)
       .forEach((ln, i) => txt(ctx, ln, 44, 568 + i * 36, `400 28px ${F_UI}`, COL.ink3, 'left', 0));

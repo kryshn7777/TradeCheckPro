@@ -33,6 +33,7 @@ import { WristMap } from './sim/wristMap.js'; // the watch on the right wrist: r
 import { WristComputer } from './render/wristComputer.js';
 import { FallPose } from './render/fallPose.js'; // the body's free-fall pose (weight + the desktop hands' flail)
 import { RopePull } from './sim/ropePull.js'; // VR: drawing a hand back from its anchor reels the line in (the body is pulled forward)
+import { SetPiecesView } from './render/setPieces.js'; // SET_PIECES.md: the furniture of both chapters (altars, tombs, stores, statues)
 import { RemainsView } from './render/remainsView.js'; // skeletons (bones.glb) and old blood (blood_atlas.png) through Chapter I
 import { WaterView } from './render/waterView.js'; // water falling down the wall faces, streams over the ledges, mist at the foot (Chapter I)
 import { nearestWater } from './sim/waterPlan.js';
@@ -65,6 +66,7 @@ import { LanternHoodGlue } from './lanternHoodGlue.js'; // THE HOOD: cover the l
 import { HitFeedbackGlue } from './hitFeedbackGlue.js'; // HIT FEEDBACK: the red punch, the ring, the fall and the slow get-up (plans/HIT_FEEDBACK.md)
 import { TrialGlue } from './trialGlue.js'; // SECTION TRIALS: practise one section (plans/SECTION_TRIALS.md)
 import { newTrial, trialSeed } from './meta/trials.js';
+import { TetherGlue } from './tetherGlue.js'; // TETHERS.md: tie one thing to another (the Mason to a wall)
 import { WeaponGlue, weaponDebug } from './weaponGlue.js'; // THE SOLDIERS' WEAPONS: the grenade + the service revolver (plans/SOLDIER_WEAPONS.md)
 import { HintWave, hintWaveEnabled, ladderScale } from './sim/hintWave.js'; // THE GOLDEN MARK's blip wave when stuck long (stage 2 / 3 above the 20 s mark)
 import { applyPing, originGlow } from './render/hintWaveView.js';
@@ -163,6 +165,7 @@ const MODULES = {
   pickupsView: './render/pickupsView.js',
   jetpackView: './render/jetpackView.js', // the fuel cans + the flame
   knockerView: './render/knockerView.js', // THE KNOCKER in the world (one instanced mesh) + its aim arc
+  tethersView: './render/tethersView.js', // TETHERS.md: the ropes between things
   weaponView: './render/weaponView.js', // THE SOLDIERS' WEAPONS in the world (one instanced mesh; weaponGlue.js builds it)
   bagFx: './render/bagFx.js',
   climbView: './render/climbView.js',
@@ -251,6 +254,7 @@ export function blankIntent() {
     mapPressed: false,
     ui: { ray: null, click: false },
     bag: { slot: -1, use: false, cycle: 0, cancel: false, vr: null },
+    tether: { pressed: false, held: false, released: false, reel: false, cut: false }, // TETHERS.md
     knocker: { pressed: false, held: false, released: false }, // THE KNOCKER's key (desktop G / touch KNOCK)
     climb: blankClimb(),
   };
@@ -395,6 +399,15 @@ function windOff() {
 function waterOff() {
   try {
     return typeof location !== 'undefined' && /[?&]water=off/.test(location.search || '');
+  } catch {
+    return false;
+  }
+}
+
+/** `?sets=off`: the set pieces are not drawn (they still stand in the way). */
+function setsOff() {
+  try {
+    return typeof location !== 'undefined' && /[?&]sets=off/.test(location.search || '');
   } catch {
     return false;
   }
@@ -1166,12 +1179,14 @@ export class Game3D {
     this.bag = null; // the player's bag (sim/inventory3d.js): counts, selected, applying {kind,t,dur}, adrenaline, lanternCharge
     this.pickups = null; // supplies lying in the level (sim/pickups3d.js)
     this.jet = null; // the jetpack + its fuel cans (sim/jetpack3d.js)
+    this.ties = null; // tetherGlue.js
     this.knocker = null; // THE KNOCKER (sim/knocker3d.js): the thrown decoy; its slots are read by the creature tests (live decoys)
     this.knockerView = null; // render/knockerView.js
     this._kn = { aiming: false, held: 0, arc: new Float32Array(48 * 3), n: 0, v: { vx: 0, vy: 0, vz: 0, speed: 0, charge: 0 }, o: { x: 0, y: 0, z: 0 }, hv: { x: 0, y: 0, z: 0 }, ctx: { dead: false, busy: false }, firstPick: true, emptyT: -1e9 };
     this.vista = null; // sim/vistaWind.js
     this.waterView = null; // render/waterView.js (Chapter I)
     this.remainsView = null; // render/remainsView.js (Chapter I)
+    this.setView = null; // render/setPieces.js
     this.roaches = null; // sim/roaches.js: the swarm skitterlings (per run; settings.roaches off = none)
     this.roachView = null; // render/roachView.js
     this.waterNear = { k: 0, pan: 0, bright: 0.5 }; // the nearest fall / stream's sound (audio3d reads it)
@@ -3591,6 +3606,18 @@ export class Game3D {
   }
 
   /** Chapter I's skeletons and blood (planned at once from the level; the assets load behind the run). `?remains=off` leaves them out. */
+  _syncSetPieces() {
+    const want = this.level && this.renderer && !setsOff() ? this.level : null;
+    const have = this.setView ? this.setView.level : null;
+    if (want === have) return;
+    if (this.setView) {
+      this.setView.dispose();
+      this.setView = null;
+      this._svCompiled = false;
+    }
+    if (want) this.setView = new SetPiecesView(this);
+  }
+
   _syncRemains() {
     const want = this.chapter === 1 && this.level && this.renderer && !remainsOff() ? this.level : null;
     const have = this.remainsView ? this.remainsView.level : null;
@@ -3944,6 +3971,7 @@ export class Game3D {
         }
       }
       if (o.ui) o.ui.click = false;
+      if (o.tether) o.tether.pressed = o.tether.released = o.tether.cut = false;
       if (o.knocker) {
         o.knocker.pressed = false;
         o.knocker.released = false;
@@ -4040,6 +4068,13 @@ export class Game3D {
       this._updateHolster(dt, intent, true);
       this._updateJetpack(intent);
       this._updateWristMap(dt, intent, true);
+      if (this.ties) {
+        try {
+          this.ties.input(dt, intent);
+        } catch (err) {
+          this._fault('ties', err);
+        }
+      }
       if (this.weapons) {
         try {
           this.weapons.input(dt, intent); // SOLDIER_WEAPONS.md: before the knocker (it takes G / the VR draw when a weapon is selected)
@@ -4084,6 +4119,13 @@ export class Game3D {
         this.weapons.step(dt); // SOLDIER_WEAPONS.md: the grenades fly and go off (the run's clock), the blast's own damage
       } catch (err) {
         this._fault('weapons', err);
+      }
+    }
+    if (this.ties) {
+      try {
+        this.ties.step(dt); // TETHERS.md: before the Mason moves: what holds it
+      } catch (err) {
+        this._fault('ties', err);
       }
     }
     this._updateCreature(dt);
@@ -4921,6 +4963,13 @@ export class Game3D {
       const sightOn = !sightOff() && !(this.settings && this.settings.masonSight === 'off');
       const lit = !!(this.bag && this.bag.lanternCharge > 0) && !(this.hood && this.hood.on); // THE HOOD: a covered lantern does not show
       if (typeof c.setSight === 'function') c.setSight(sightOn, lit, this.state !== 'playing' || !this.player.alive);
+      if (typeof c.setGaze === 'function') {
+        // MASON_PATTERN.md: it knows when you look at it (the way your eyes point)
+        const e = this.renderer && this.renderer.camera && this.renderer.camera.matrixWorld.elements;
+        const gl = e ? Math.hypot(e[8], e[9], e[10]) : 0;
+        if (gl > 0.5) c.setGaze(-e[8] / gl, -e[9] / gl, -e[10] / gl);
+        else c.setGaze();
+      }
       const hits = this.hits;
       if (hits) {
         if (this.state === 'playing') hits.update(dt, this.player, this.level); // (held while paused; game:* / player:death reset it)
@@ -5396,6 +5445,12 @@ export class Game3D {
   /** THE SOLDIERS' WEAPONS (weaponGlue.js, plans/SOLDIER_WEAPONS.md): `game.weapons` (its `sim`); a failure leaves the game without them. */
   _setupWeapons() {
     try {
+      this.ties = new TetherGlue(this); // TETHERS.md
+    } catch (err) {
+      this._fault('ties', err);
+      this.ties = null;
+    }
+    try {
       this.weapons = new WeaponGlue(this);
     } catch (err) {
       this._fault('weapons', err);
@@ -5571,6 +5626,8 @@ export class Game3D {
           reduced: !!(this.settings && this.settings.reducedEffects),
           xr: !!this.xrActive,
           aspect: cv && cv.clientHeight > 0 ? cv.clientWidth / cv.clientHeight : 1,
+          health: this.health,
+          fx: this.healthFx,
         });
       } catch (err) {
         this._fault('nightVisionView', err);
@@ -5610,6 +5667,24 @@ export class Game3D {
         this.pickupsView.update(dt, this);
       } catch (err) {
         this._fault('pickupsView', err);
+      }
+    }
+    if (this.setView || this.level) {
+      try {
+        this._syncSetPieces();
+        const sv = this.setView;
+        if (sv) {
+          // models and atlas (~20 MB) come in the background once a run is under way
+          if (!sv.ready && !sv.loading && !sv.failed && this.state === 'playing') sv.load();
+          sv.update(dt, this);
+          if (sv.ready && !this._svCompiled) {
+            this._svCompiled = true;
+            this._precompile();
+          }
+        }
+      } catch (err) {
+        this._fault('setView', err);
+        if (this.setView) this.setView.failed = true;
       }
     }
     if (this.remainsView || (this.chapter === 1 && this.level)) {
@@ -5667,6 +5742,13 @@ export class Game3D {
       } catch (err) {
         this._fault('knockerView', err);
         this.knockerView = null;
+      }
+    }
+    if (this.ties) {
+      try {
+        this.ties.update(dt);
+      } catch (err) {
+        this._fault('ties', err);
       }
     }
     if (this.weapons) {
@@ -6047,6 +6129,8 @@ export class Game3D {
     it.knocker.pressed = !!(ok && ok.pressed);
     it.knocker.held = !!(ok && ok.held);
     it.knocker.released = !!(ok && ok.released);
+    const ot = o.tether || null; // TETHERS.md: { pressed, held, released, reel, cut }
+    for (const k in it.tether) it.tether[k] = !!(ot && ot[k]);
     const ui = o.ui || {};
     it.ui.ray = ui.ray || null;
     it.ui.click = !!ui.click;
@@ -6110,6 +6194,7 @@ export class Game3D {
     const o = Object.assign({}, partial);
     if (partial.move) o.move = Object.assign({}, partial.move);
     if (partial.ui) o.ui = Object.assign({}, partial.ui);
+    if (partial.tether) o.tether = Object.assign({}, partial.tether);
     if (partial.knocker) o.knocker = Object.assign({}, partial.knocker); // (a copy: the frame end clears its edges)
     o.hands = {};
     for (let k = 0; k < 2; k++) {
@@ -6376,6 +6461,7 @@ export class Game3D {
       },
       // THE SOLDIERS' WEAPONS (weaponGlue.js debugApi): state(), give(grenades, rounds), select(kind), throw({...}), fire({...}), blast(x, y, z)
       weapons: weaponDebug(() => this.weapons),
+      ties: { state: () => (this.ties ? this.ties.debugApi().state() : null), tie: (...a) => (this.ties ? this.ties.debugApi().tie(...a) : null), reel: (on) => (this.ties ? this.ties.debugApi().reel(on) : null), cut: () => (this.ties ? this.ties.debugApi().cut() : 0) },
       // THE KNOCKER (tests, QA, screenshots): state() reads it; throw({charge, yaw, pitch, dx, dy, dz, x, y, z, vx, vy, vz, free}) throws one
       // from the eye along the view (or the given direction / velocity; free = without taking one from the bag); give(n) sets the bag's
       // count; clear() removes every knocker from the world; arc() reads the aim preview.

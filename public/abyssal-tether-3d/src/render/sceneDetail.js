@@ -34,6 +34,7 @@
 import * as THREE from 'three';
 import { LOOK, patchMaterial } from './materials.js';
 import { REL, atlasNormals, attachRelief, registerNormalScale } from './reliefMaps.js';
+import { STUFF, attachSubsurface, varyBone } from './subsurface.js';
 import { windAngle, windGust, windSquall } from './wind.js';
 import { D, P, decalCell, hash32, hashStr, mulberry32 } from './sceneDetailKit.js';
 import { DECAL_STRIDE, ITEM_STRIDE, PUDDLE_STRIDE, getKit, planSteps, selectItems, selectRecords } from './sceneDetailPlan.js';
@@ -538,6 +539,16 @@ const CELL_RELIEF = (() => {
   return t;
 })();
 
+/** What of the props the light gets into: candle stubs and fungus caps (wax), bones, and the loose cloth it shines through. No aThin: the sizes are known. */
+const PROPS_SSS = `  {
+    int atSdC = clamp( int( vMapUv.x * 4.0 ), 0, 3 ) + 4 * ( 3 - clamp( int( vMapUv.y * 4.0 ), 0, 3 ) );
+    if ( atSdC == ${P.WAX} || atSdC == ${P.CAP} ) { atSsThin = 60.0; atSsM = 1.0; }
+    else if ( atSdC == ${P.BANNER} || atSdC == ${P.RAG} ) { atSsThin = 45.0; atSsD = vec3( 0.022, 0.016, 0.011 ); atSsT = vec3( 1.0, 0.72, 0.45 ); atSsM = 0.8; }
+    else if ( atSdC == ${P.BONE} ) { atSsThin = 30.0;
+${varyBone('1.0')}
+    }
+  }`;
+
 /** The props atlas read as height: its grain, weave, cracks and nail heads become a tangent-space normal map (a job, like the atlases). */
 function propsNormalJob(src) {
   const W = CELL * 4;
@@ -599,6 +610,7 @@ function makePropsMaterial(map, normalMap, U) {
     decl: `const float AT_SDR[ 16 ] = float[ 16 ]( ${CELL_RELIEF.map((v) => v.toFixed(1)).join(', ')} );\n`,
     expr: 'AT_SDR[ clamp( int( uv.x * 4.0 ) + 4 * ( 3 - int( uv.y * 4.0 ) ), 0, 15 ) ]',
   });
+  attachSubsurface(mat, { stuff: STUFF.wax, thin: '0.0', mask: '0.0', vary: PROPS_SSS });
   mat.dithering = true;
   return mat;
 }

@@ -475,6 +475,11 @@ export class LanternShadow {
     return true;
   }
 
+  /** The set pieces around the lantern have changed (render/setPieces.js): the cached static map is drawn again. */
+  touchStatic() {
+    this._stamp++;
+  }
+
   /** Small decor chunks near the lantern join the static pass (budgeted by triangles); returns true when the set changed. */
   _selectDecor(px, py, pz, R, tierKey) {
     const lv = this.r3d.levelView;

@@ -66,6 +66,7 @@
 import { U } from './config3d.js';
 import { surfaceNavFor } from './creatureNav.js';
 import { MasonSense, LEASH } from './masonSight.js'; // MASON_SIGHT.md: sight -> chase, the near no-recovery radius, the knocker decoy
+import { MasonPattern, PATTERN_COMMON } from './masonPattern.js'; // MASON_PATTERN.md: the pattern its blows belong to, the leap, the gaze
 import { strikeTune, cadenceInterval, segDist, STRIKE_COMMON, STRIKE_DAMAGE } from './strikeZone.js'; // MASON_STRIKES.md
 
 const TAU = Math.PI * 2;
@@ -123,6 +124,10 @@ export const CREATURE_TUNING = {
   // re-laid in one frame, out of sight) shows as a 3500+ deg/s block tangent spike against 730 with only the torsion limit. The torsion limit
   // is what stops the block-by-block twist and is always on.
   bodyBendFinal: false,
+  // The strike whips out of planted legs (MASON_PATTERN.md): only the front `neckMin`..`neckMax` links leave the stone, the rest does not move.
+  neckMin: 5,
+  neckMax: 9,
+  layPath: 26, // m: how far away (along the way it came) the masonry is looked for that a re-laid body lies on
   bodyBend: 1.2, // rad (~69 degrees): only the extreme folds; tighter limits cannot wrap wall corners (more clipping, kinked trails)
   bodyBendTail: 1.4,
   bodyBendRate: 3, // rad/s: how fast a bend already past its limit is let down
@@ -190,6 +195,12 @@ export const CREATURE_TUNING = {
   deathMax: 2,
   // Hunger: every strike that misses makes it `hunger.step` faster for the rest of the section, up to `hunger.max`.
   hunger: { step: 0.05, max: 0.25 },
+  // The deeper you are, the more it is itself (owner): `speed` + share of its speed at the bottom; the views and the audio read `deep` (0..1:
+  // how far down the descent you have been) for the red of its eyes and the size of its roar.
+  deep: { speed: 0.22 },
+  // TETHERS.md: on a rope. pull: m a block is dragged off the stone toward the hook, at most; pullW: blocks to each side that go with it; thrash: m the
+  // front whips; reach: m it stretches out at you against the rope; moods: from which depth (`deep`) it fights, and from which it does not care (ROPE_BEATS); fury / furyT: how much faster it is after it tore itself loose, and for how long; stun: s after it is slammed into the stone
+  rope: { moods: [0.25, 0.5], pull: 2.8, pullW: 6, thrash: 1.15, front: 7, fury: 0.25, furyT: 8, stun: 1.2, reel: 6, reach: 2.3 },
   annoy: { dur: 3, mul: 1.5, burstDur: 0.3, burstMul: 6, cooldown: 20, radius: 2.2, pad: 0.35 },
   // Hunt gate (setHuntGate): the Mason hunts only while the player is hurt (health low) and for `huntHold` s after, the scent of blood.
   // When the hold ends it withdraws up the masonry (never a pop in view): gone once `withdrawFar` m away or after `withdrawMax` s.
@@ -568,6 +579,15 @@ function makeLimb(def, i, rand, sc) {
 // =============================================================================
 // Creature3D
 // =============================================================================
+/** TETHERS.md: what it does on a rope (Creature3D._ropeBeat). thrash m, pace rad-ish, reach m at you (< 0: away), beat heaves / s, curl m round to the rope, shake m. */
+export const ROPE_BEATS = Object.freeze({
+  panic: Object.freeze({ thrash: 1.55, pace: 1.5, reach: -1.1, beat: 1.05, curl: 0, shake: 0 }),
+  heave: Object.freeze({ thrash: 1.1, pace: 1, reach: 2.3, beat: 0.62, curl: 0, shake: 0 }),
+  still: Object.freeze({ thrash: 0.03, pace: 0.25, reach: 0, beat: 0, curl: 0, shake: 0 }),
+  bite: Object.freeze({ thrash: 0.12, pace: 1, reach: 0, beat: 0, curl: 2.4, shake: 0.34 }),
+  rage: Object.freeze({ thrash: 1.5, pace: 1.35, reach: 3.3, beat: 1.15, curl: 0, shake: 0 }),
+});
+
 export class Creature3D {
   /**
    * @param {Level3D} level
@@ -651,7 +671,7 @@ export class Creature3D {
     this.audio = { x: 0, y: 0, z: 0, distance: FAR, intensity: 0, movement: 0, state: S.DORMANT };
     // MASON_STRIKES.md: px/py/pz the strike point locked at the wind-up start, radius the zone around the swept line, interval the
     // cadence drawn at this attack's start
-    this.attack = { phase: null, t: 0, windup: 0.5, sx: 0, sy: 0, sz: 0, lx: 0, ly: 0, lz: 0, px: 0, py: 0, pz: 0, radius: 0, interval: 0, sp: '', st: 0, sd: 1, rx: 0, ry: 0, rz: 0, riseDur: 0, armed: false, coiled: false, stop: '', hit: false, cause: '' };
+    this.attack = { phase: null, t: 0, windup: 0.5, sx: 0, sy: 0, sz: 0, lx: 0, ly: 0, lz: 0, px: 0, py: 0, pz: 0, radius: 0, interval: 0, sp: '', st: 0, sd: 1, rx: 0, ry: 0, rz: 0, riseDur: 0, move: 'strike', fed: false, second: false, at: -99, mid: 0.5, cx: 0, cy: 0, cz: 0, ox: 0, oy: 1, oz: 0, near: 99, told: false, armed: false, coiled: false, stop: '', hit: false, cause: '' };
     this._solids = [];
     this._grip = [];
     this._surf = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 };
@@ -686,6 +706,24 @@ export class Creature3D {
     // MASON_SIGHT.md: sight / near / decoy (Mason only; options.sight === false switches sight off, the decoy still works)
     this._decoyGo = false;
     this.sense = new MasonSense(this);
+    this.pattern = new MasonPattern(this);
+    this._bonds = []; // TETHERS.md: the ropes that hold it (sim/tethers3d.js owns them: {x, y, z the hook, len, link, reel, pull})
+    this._slack = []; // ropes just gone: what they had pulled out springs back
+    this._bondW = 0; // 0..1: the thrashing, eased
+    this._bondNode = -1; // the stone it is hauled to
+    this.ropeBeat = ''; // what it is doing about it (ROPE_BEATS)
+    this.ropeMood = 0;
+    this._rope = { thrash: 0, reach: 0, curl: 0, shake: 0, ph: 0, beat: 0 }; // eased
+    this.furyT = 0; // s: it has torn itself loose
+    this.stunT = 0; // s: slammed
+    this.pace = 0; // m/s: how fast it has just been (falls off in a second or so)
+    this.hitLink = 0; // the block the last rayHit met
+    this._neck = 0; // > 0: the strike's anchor (the first spine point that stays on the stone); 0: the body follows the trail
+    this._neckW = 0; // 0..1: how far the neck is out
+    this._calm = new Float32Array(SEG * 3); // the blocks last frame (_calmBody)
+    this._calmOk = false;
+    this._snapS = new Float32Array(SEG * 3); // the spine and its ups when the strike left
+    this._snapU = new Float32Array(SEG * 3);
     if (options && options.sight === false) this.sense.setInput(false, true, false);
     this._gate = false; // setHuntGate: the Mason hunts only while the player is hurt (off = the sim as ever: the tests and the route bots)
     this.reset(null);
@@ -793,10 +831,14 @@ export class Creature3D {
       this._prowlEnd = P.dur;
       this.stats.prowls++;
       this.setSection(si, sec, player); // in play from above, harmless until it sees you
+      if (this.inPlay && this.sense.lit && this.pattern.roll() < PATTERN_COMMON.prowlShare) {
+        this._navMesh();
+        if (this.pattern.placeAbove(player)) this.grace = 0; // MASON_PATTERN.md: over you, and only the blood tells
+      }
       return;
     }
     this._prowlEnd -= dt;
-    if ((this._prowlEnd > 0 || this.sense.sight.noticing) && huntable && this.inPlay) return;
+    if ((this._prowlEnd > 0 || this.sense.sight.noticing || this.pattern.mode) && huntable && this.inPlay) return;
     this._prowling = false;
     this._prowlT = this._prowlGap();
     if (this.inPlay) {
@@ -832,6 +874,11 @@ export class Creature3D {
 
   /** Full reset for a new run. Configures itself for the player's section when a player is given. */
   reset(player) {
+    this._bonds.length = 0;
+    this._slack.length = 0;
+    this._bondW = 0;
+    this._bondNode = -1;
+    this.furyT = this.stunT = this.pace = 0;
     this.state = S.DORMANT;
     this.stateTime = 0;
     this.stateDur = 0;
@@ -882,6 +929,8 @@ export class Creature3D {
     this._prowlT = this.sense ? this._prowlFirst() : 1e9;
     this._occBy = null; // _occlusion: what stopped the last lunge line
     if (this.sense) this.sense.reset(); // MASON_SIGHT.md
+    if (this.pattern) this.pattern.reset(); // MASON_PATTERN.md
+    this._neck = 0;
     this.onSurface = false;
     this.distance = FAR;
     this.lethal = false;
@@ -928,6 +977,8 @@ export class Creature3D {
     this._pvx = 0;
     this._pvy = 0;
     this._pvz = 0;
+    this._pp = null; // the player of this frame
+    this.navOn = false;
     this._t = 0;
     this.time = 0;
     this._stepCd = 0;
@@ -972,6 +1023,7 @@ export class Creature3D {
     this._jitter = 0;
     this._lunge = 0;
     this._rear = 0;
+    this._rearIn = 0; // what of it the spine already has
     this.attack.phase = null;
     this.stats = { bursts: 0, attacks: 0, hits: 0, nearMisses: 0, retreats: 0, listens: 0, stallLunges: 0, relocations: 0, stares: 0, noises: 0, prowls: 0, hurts: 0, frights: 0, staggers: 0, heardShots: 0, leashWounds: 0, leashSkips: 0 };
     // MASON_BODY_SIGHT_LEASH.md: the leash wound's heal timer (> 0: it is out of play, healing; its own clock, not the fright's)
@@ -985,6 +1037,7 @@ export class Creature3D {
     this._frightLast = -1e9; // this._t of the last fright
     this._scripted = false; // setScripted: a scripted section (the S5 keystone, the S7 arena): a hit only staggers it
     this.wounds = 0;
+    this.deep = 0; // 0 at the top .. 1 at the bottom of the descent: the deepest you have been
     this._applyScaling(SECTION_DEFAULTS);
     this._tHead = -1;
     this._tCount = 0;
@@ -1078,6 +1131,16 @@ export class Creature3D {
 
   get decoy() {
     return this.sense.decoy;
+  }
+
+  /** MASON_PATTERN.md: where the player looks (a unit vector), every frame; no argument: nobody knows (the bots). It only ever makes it scarier. */
+  setGaze(x, y, z) {
+    const G = this.pattern.gaze;
+    G.on = num(x, NaN) === x && num(y, NaN) === y && num(z, NaN) === z;
+    if (!G.on) return;
+    G.x = x;
+    G.y = y;
+    G.z = z;
   }
 
   /** MASON_SIGHT.md: a prowl pass is in play (the hunt gate closed, it has not seen you yet). */
@@ -1314,9 +1377,283 @@ export class Creature3D {
       const ey = cy - dy * t;
       const ez = cz - dz * t;
       const r = (A.radius * this.body.scale[i] * this._scale + A.pad) * pad * (i < 3 ? 1.6 : 1);
-      if (ex * ex + ey * ey + ez * ez <= r * r && (best < 0 || t < best)) best = t;
+      if (ex * ex + ey * ey + ez * ez <= r * r && (best < 0 || t < best)) {
+        best = t;
+        this.hitLink = i;
+      }
     }
     return best;
+  }
+
+  // ===========================================================================
+  // TETHERS.md: tied to something. Inert until a rope bites.
+  // ===========================================================================
+
+  /** In the middle of a blow or a leap (a moment): the rope takes hold when it is back on the stone. */
+  _midBlow() {
+    const sp = this.attack.sp;
+    return this.state === S.ATTACK && (sp === 'strike' || sp === 'recoil' || sp === 'feint' || sp === 'leap');
+  }
+
+  /** On a rope right now. */
+  get bound() {
+    return this._bonds.length > 0;
+  }
+
+  /** A rope bites: `b` {x, y, z the other end, len, link the block, reel hauled, pull (out: m it is dragged)}; its owner keeps it up to date. False: no. */
+  bindRope(b) {
+    if (this.v || !this.active || !this.inPlay || this.victory || this.sighting) return false;
+    if (this._bonds.indexOf(b) < 0) {
+      b.bx = this.body.spine[b.link * 3];
+      b.by = this.body.spine[b.link * 3 + 1];
+      b.bz = this.body.spine[b.link * 3 + 2];
+      b.out = 0;
+      this._bonds.push(b);
+    }
+    if (this._bonds.length === 1) {
+      const M = T.rope.moods;
+      this.ropeMood = this.deep < M[0] ? 0 : this.deep < M[1] ? 1 : 2;
+      this._fleeNode = -1;
+      if (this.ropeMood === 0 && this._pp) this._fleeNode = this.pattern.awayNode(this._pp);
+      this._emit('creature:bound', { x: this.x, y: this.y, z: this.z, link: b.link, mood: this.ropeMood });
+    }
+    return true;
+  }
+
+  /** That rope is off: 'tear' it tore it, anything else: it was let go. */
+  freeRope(b, why) {
+    const i = this._bonds.indexOf(b);
+    if (i < 0) return;
+    this._bonds.splice(i, 1);
+    if (b.out > 0.01) this._slack.push({ x: b.x, y: b.y, z: b.z, bx: 0, by: 0, bz: 0, link: b.link, out: b.out, pull: 0 });
+    if (this._bonds.length) return;
+    this._bondNode = -1;
+    this._navT = 0;
+    const tore = why === 'tear';
+    const mood = this.ropeMood;
+    if (tore && mood > 0) this.furyT = T.rope.furyT;
+    this.ropeBeat = '';
+    this._emit('creature:loose', { x: this.x, y: this.y, z: this.z, tore, mood, distance: this.distance });
+    if (!this.inPlay || this.victory || this._withdraw || this.state !== S.OBSERVING) return;
+    const alive = this._pp && this._pp.alive !== false;
+    if (tore && alive) {
+      if (!this.lethal) this.sense.spring(this.distance); // it knows very well who did that
+      this._atkCd = Math.min(this._atkCd, mood === 2 ? 0.1 : 0.6);
+      this.stamina = Math.max(this.stamina, 0.8);
+      // near the top it has had enough of you for now: gone, up into the dark (and back when you do not look). Far down it comes straight out of the rope.
+      if (mood === 0 && this.pattern.bolt(this._pp)) return;
+      if (mood === 2 && this.lethal && this.distance < T.burstMax) {
+        this._startBurst(true, 'dash');
+        return;
+      }
+    }
+    this._setState(this.distance < T.pursueRange ? S.PURSUING : S.APPROACHING);
+  }
+
+  /** Hauled into the stone at (x, y, z): a wound, and it hangs there a moment. */
+  slam(x, y, z) {
+    this.stunT = T.rope.stun;
+    this._emit('creature:slam', { x, y, z });
+    this.hurt(1, 'slam');
+  }
+
+  /**
+   * Tied: it wants to get at you, as far as the rope lets it, in heaves. Hauled, it is dragged over the stone toward the hook. It never strikes. It does
+   * not leave the masonry for this: what the rope pulls off the wall is a bend of its body (_bondSpine).
+   */
+  _updateBound(dt, player) {
+    const R = T.rope;
+    this.distance = len3(player.x - this.x, player.y - this.y, player.z - this.z);
+    if (this.state !== S.OBSERVING) {
+      this.attack.phase = null;
+      this.attack.sp = '';
+      this.burstCommit = false;
+      this.creeping = false;
+      this.listening = false;
+      this.pattern.cancel();
+      if (this.sense.decoy.live) this.sense.endDecoy('overridden');
+      this._setState(S.OBSERVING);
+      this._navT = 0;
+    }
+    this.staring = false;
+    this.stateDur = this.stateTime + 1;
+    let held = false;
+    let haul = null;
+    for (const b of this._bonds) {
+      const dx = b.x - b.bx;
+      const dy = b.y - b.by;
+      const dz = b.z - b.bz;
+      const d = len3(dx, dy, dz);
+      const over = d - b.len;
+      b.pull = over > 0 ? over : 0;
+      if (b.reel && d > 1.2) haul = b;
+      if (over > -0.2) {
+        // would going on bring that block nearer the hook? Then the rope lets it.
+        const sp = this.body.spine;
+        const k = b.link * 3;
+        const ux = b.link > 0 ? sp[k - 3] - sp[k] : this._ntx - this.x;
+        const uy = b.link > 0 ? sp[k - 2] - sp[k + 1] : this._nty - this.y;
+        const uz = b.link > 0 ? sp[k - 1] - sp[k + 2] : this._ntz - this.z;
+        if (ux * dx + uy * dy + uz * dz <= 0) held = true;
+      }
+    }
+    const nav = this._navMesh();
+    this._ropeBeat();
+    let node = -1;
+    if (haul && nav) node = nav.nearest(haul.x, haul.y, haul.z, 6);
+    else if (this.ropeBeat === 'panic') node = this._fleeNode;
+    if (node !== this._bondNode) {
+      this._bondNode = node;
+      this._navT = 0;
+    }
+    const on = this._navUpdate(dt, player);
+    const heave = 0.5 + 0.5 * Math.sin(this._t * 5.1 + this.seed);
+    let speed = 0;
+    if (haul) speed = R.reel * (0.55 + 0.45 * heave);
+    else if (!held && this.stunT <= 0 && this.ropeBeat !== 'still' && this.ropeBeat !== 'bite' && (node >= 0 || this.distance > 4)) speed = this.k.pursue * 0.85 * (0.3 + 0.7 * heave);
+    const s = on && speed > 0 ? 1 : 0;
+    let tx = s ? this._ntx : this.x;
+    let ty = s ? this._nty : this.y;
+    let tz = s ? this._ntz : this.z;
+    if (haul && node >= 0 && len3(nav.px[node] - this.x, nav.py[node] - this.y, nav.pz[node] - this.z) < 1) speed = 0;
+    if (s && speed > 0) {
+      // (no soft arrival at every point of the way)
+      const el = len3(tx - this.x, ty - this.y, tz - this.z);
+      const want = speed / 2.5;
+      if (el > 1e-3 && el < want) {
+        tx = this.x + ((tx - this.x) / el) * want;
+        ty = this.y + ((ty - this.y) / el) * want;
+        tz = this.z + ((tz - this.z) / el) * want;
+      }
+    }
+    this._moveToward(tx, ty, tz, s ? speed : 0, 9, dt, 1);
+    this._surfaceStep(dt, 1);
+  }
+
+  /**
+   * What it does about the rope, by how deep you are (owner: "react to the tether more differently the deeper"):
+   *   near the top   panic   it has never been tied: it bolts from you, whips and wails to the end of the line. Loose again, it runs
+   *   in the middle  heave   it fights: out at you with all it has, snatched back, out again. Loose again, it is angry
+   *   far down       still   it stops dead, turns its face to you and only looks, longer than you can bear
+   *                  bite    then it turns to the rope, and gnaws
+   *                  rage    then it goes through it. Loose again, it is already on its way
+   */
+  _ropeBeat() {
+    let u = 1;
+    for (const b of this._bonds) u = Math.min(u, b.u || 0);
+    const beat = this.ropeMood === 0 ? 'panic' : this.ropeMood === 1 ? 'heave' : u < 0.42 ? 'still' : u < 0.72 ? 'bite' : 'rage';
+    if (beat === this.ropeBeat) return;
+    this.ropeBeat = beat;
+    this._emit('creature:rope', { beat, mood: this.ropeMood, x: this.x, y: this.y, z: this.z, distance: this.distance });
+  }
+
+  /** What the ropes do to the body as it lies: the tied block is dragged toward the hook and its neighbours come with it; the front whips about. */
+  _bondSpine(dt) {
+    const R = T.rope;
+    const sp = this.body.spine;
+    const up = this.body.up;
+    const tied = this._bonds.length > 0 && !this._midBlow();
+    this._bondW += ((tied ? (this.stunT > 0 ? 0.12 : 1) : 0) - this._bondW) * (1 - Math.exp(-dt * (tied ? 7 : 3.5)));
+    const P = this._rope;
+    const Q = ROPE_BEATS[this.ropeBeat] || ROPE_BEATS.heave;
+    const qk = 1 - Math.exp(-dt * 5);
+    P.thrash += (Q.thrash - P.thrash) * qk;
+    P.reach += (Q.reach - P.reach) * qk;
+    P.curl += (Q.curl - P.curl) * qk;
+    P.shake += (Q.shake - P.shake) * qk;
+    P.ph += dt * Q.pace;
+    P.beat += dt * Q.beat;
+    if (P.beat >= 1) {
+      P.beat -= 1;
+      if (tied && Q.beat > 0 && Q.reach > 0) this._emit('creature:heave', { x: this.x, y: this.y, z: this.z, hx: this._bonds[0].x, hy: this._bonds[0].y, hz: this._bonds[0].z, mood: this.ropeMood });
+    }
+    this._bondBase(this._bonds);
+    this._bondBase(this._slack);
+    // the whip: side to side, off the stone, running down the front
+    const w = this._bondW;
+    if (w > 0.002) {
+      const t = P.ph;
+      const F = R.front;
+      const sx = up[1] * this.hz - up[2] * this.hy;
+      const sy = up[2] * this.hx - up[0] * this.hz;
+      const sz = up[0] * this.hy - up[1] * this.hx;
+      // it stretches out at you, and the rope snatches it back: slow out, fast home
+      const rd = Math.max(1, this.distance);
+      const beat = P.beat;
+      const go = beat < 0.7 ? Math.pow(beat / 0.7, 1.6) : Math.pow(1 - (beat - 0.7) / 0.3, 3);
+      const tiedHead = this._bonds.length > 0 && this._bonds[0].link < 3 ? 0.35 : 1;
+      const rr = (go * P.reach * tiedHead * U.clamp((rd - 3) / 4, 0, 1)) / rd;
+      const px = this._px - this.x;
+      const py = this._py - this.y;
+      const pz = this._pz - this.z;
+      for (let i = 0; i < F; i++) {
+        const f = 1 - i / F;
+        const e = f * f * w * P.thrash;
+        const side = e * (Math.sin(t * 9.3 - i * 0.75 + this.seed) * 0.8 + Math.sin(t * 15.7 - i * 1.1) * 0.35);
+        const off = e * (0.75 + 0.6 * Math.sin(t * 6.1 - i * 0.5));
+        const g = f * f * w * rr;
+        sp[i * 3] += sx * side + up[i * 3] * off + px * g;
+        sp[i * 3 + 1] += sy * side + up[i * 3 + 1] * off + py * g;
+        sp[i * 3 + 2] += sz * side + up[i * 3 + 2] * off + pz * g;
+      }
+    }
+    // the front bends round to the rope and shakes it like a dog
+    if (P.curl > 0.02 && this._bonds.length) {
+      const b = this._bonds[0];
+      const dx = b.x - this.x;
+      const dy = b.y - this.y;
+      const dz = b.z - this.z;
+      const d = len3(dx, dy, dz) || 1;
+      const F = R.front;
+      const sh = Math.sin(this._t * 23) * P.shake;
+      const amt = Math.min(P.curl, d * 0.5) * w;
+      for (let i = 0; i < F; i++) {
+        const f = 1 - i / F;
+        const g = (f * f * (3 - 2 * f) * amt) / d;
+        sp[i * 3] += dx * g + up[i * 3 + 2] * sh * f * w;
+        sp[i * 3 + 1] += dy * g + up[i * 3 + 1] * sh * f * w * 0.4;
+        sp[i * 3 + 2] += dz * g - up[i * 3] * sh * f * w;
+      }
+    }
+    this._bondPull(this._bonds, tied, dt);
+    if (this._slack.length) {
+      this._bondPull(this._slack, false, dt);
+      for (let i = this._slack.length - 1; i >= 0; i--) if (this._slack[i].out < 0.01) this._slack.splice(i, 1);
+    }
+  }
+
+  _bondBase(list) {
+    const sp = this.body.spine;
+    for (const b of list) {
+      const k = b.link * 3;
+      b.bx = sp[k];
+      b.by = sp[k + 1];
+      b.bz = sp[k + 2];
+    }
+  }
+
+  _bondPull(list, tied, dt) {
+    const R = T.rope;
+    const sp = this.body.spine;
+    for (const b of list) {
+      const dx = b.x - b.bx;
+      const dy = b.y - b.by;
+      const dz = b.z - b.bz;
+      const d = len3(dx, dy, dz) || 1;
+      const jerk = tied && this.stunT <= 0 ? 0.25 * Math.sin(this._t * 21 + this.seed) * Math.sin(this._t * 3.3) : 0;
+      const want = Math.min(R.pull, b.pull > 0 ? b.pull + 0.5 + jerk : 0, Math.max(0, d - 0.6));
+      b.out += (want - b.out) * (1 - Math.exp(-dt * (tied ? 14 : 11)));
+      if (b.out < 1e-3) continue;
+      const lo = Math.max(0, b.link - R.pullW);
+      const hi = Math.min(SEG - 1, b.link + R.pullW);
+      for (let i = lo; i <= hi; i++) {
+        const u = 1 - Math.abs(i - b.link) / (R.pullW + 1);
+        const f = (u * u * (3 - 2 * u) * b.out) / d;
+        sp[i * 3] += dx * f;
+        sp[i * 3 + 1] += dy * f;
+        sp[i * 3 + 2] += dz * f;
+      }
+    }
   }
 
   /** The nearest body point to (x, y, z) into `out` {x,y,z,d} (the blast's measure). Returns out. */
@@ -1349,7 +1686,10 @@ export class Creature3D {
     const c = this._cfgOf(sec);
     const mode = MODES[c.mode] ? c.mode : 'dormant';
     const prevIndex = this.sectionIndex;
-    if (index !== this.sectionIndex) this._hunger = 0;
+    if (index !== this.sectionIndex) {
+      this._hunger = 0;
+      if (this.pattern) this.pattern.reset();
+    }
     this.sectionIndex = index;
     if (!this.active) {
       this.mode = mode;
@@ -1414,6 +1754,7 @@ export class Creature3D {
     this._introT = 0;
     this._annoyT = -1;
     this._annoyCd = 0;
+    this.pattern.reset(); // MASON_PATTERN.md: ... and starts its pattern again
     this.sense.reset(); // MASON_SIGHT.md: a respawn forgets the chase and the decoy
     this._frightT = 0; // SOLDIER_WEAPONS.md: ... and a fright (the diminishing memory stays)
     this._woundT = 0; // MASON_BODY_SIGHT_LEASH.md: ... and a healing leash wound (the stats stay)
@@ -1543,6 +1884,7 @@ export class Creature3D {
       this._updateAudio(null);
       return;
     }
+    this._pp = player;
     this._px = player.x;
     this._py = player.y;
     this._pz = player.z;
@@ -1574,23 +1916,38 @@ export class Creature3D {
       if (this._woundT <= 0) this._woundEnd(player);
     }
     if (!this.victory) this.sense.update(dt, player); // MASON_SIGHT.md: sight first (a chase keeps the gate's scent hold full)
+    if (!this.v && lv && lv.spawn && lv.goal) {
+      const d = U.clamp((lv.spawn.y - player.y) / Math.max(20, lv.spawn.y - lv.goal.maxY), 0, 1);
+      if (d > this.deep) this.deep = d;
+    }
+    if (!this.v) this.pattern.update(dt, player); // MASON_PATTERN.md: the gaze, the clocks
     if (this._gate && !this.victory) this._updateGate(dt, player);
 
     this.stateTime += dt;
     this._stepCd -= dt;
 
     if (this.victory) this._updateVictory(dt, player);
-    else if (this.inPlay) this._updateHunt(dt, player);
+    else if (this.inPlay) {
+      if (this._bonds.length && !this._midBlow()) this._updateBound(dt, player);
+      else this._updateHunt(dt, player);
+    }
     else if (this.mode === 'sighting') this._updateSighting(dt, player);
     else this._updateDormant(dt, player);
 
     if (!this.v) this._phaseTick(player);
     this.speed = len3(this.vx, this.vy, this.vz);
+    this.pace = Math.max(this._midBlow() ? 0 : Math.min(this.speed, 20), this.pace - dt * 9);
+    if (this.furyT > 0) this.furyT -= dt;
+    if (this.stunT > 0) this.stunT -= dt;
     if (this.inPlay || this.sighting) {
       this.distance = len3(player.x - this.x, player.y - this.y, player.z - this.z);
       this._updateHeading(dt);
-      this._updateTrail();
-      this._updateSpine();
+      if (this._neck > 0 && this.state === S.ATTACK) this._neckSpine(); // MASON_PATTERN.md: only the neck is out, the body holds on
+      else {
+        this._neck = 0;
+        this._updateTrail();
+        this._updateSpine();
+      }
       this._updateLimbs(dt, player);
       this._updateCrown(dt);
     }
@@ -1658,7 +2015,9 @@ export class Creature3D {
 
     // A surface-bound hunter reaches you only from the masonry, so its telegraphed lunge may begin `nav.stretch` m farther out than a free-flying
     // one's (the wind-up still closes part of the gap; the strike's own reach is unchanged).
-    const engage = this.cfg.killRadius * T.engageMul + (T.nav.enabled && this._nav ? T.nav.stretch : 0);
+    // (the Mason does not swim out to you any more: its coil begins where its blow reaches you, MASON_PATTERN.md)
+    let engage = this.cfg.killRadius * T.engageMul + (T.nav.enabled && this._nav ? T.nav.stretch : 0);
+    if (!this.v && T.nav.enabled && this._nav) engage = Math.min(engage, this._reach() + 0.4);
     // LEVEL_FUN_PLAN P5: in a Masons' rest no attack starts (the lure niche keeps them on: the keystone takes the blow)
     const hidden = this.refuge === 1;
     const canAttack = this.lethal && alive && this.grace <= 0 && !hidden;
@@ -1696,6 +2055,7 @@ export class Creature3D {
             break;
           }
           if (st === S.PURSUING) this._drain(K.drain * dt);
+          if (canAttack && dist >= engage && this._atkCd <= 0 && (chase || moving) && this._atPerch() && this._startLeap(player)) break; // out of its reach, and no nearer stone: across
           if (this._dashOk(dist, chase, canAttack, engage)) this._startBurst(true, 'dash'); // MASON_STRIKES.md: seen / near: it surges in
           else if (canAttack && dist < engage && (!still || chase)) this._startAttack(chase && still ? 'sight' : 'contact');
           else if (stalled && this.stamina > 0.15 && dist < T.burstMax) this._stallLunge();
@@ -1715,6 +2075,15 @@ export class Creature3D {
           }
           break;
         case S.BURST: {
+          if (this.pattern.mode) {
+            // MASON_PATTERN.md: round you, out of the dark, or running on after a leap: the blow comes from the perch, not on the way
+            if (hidden || this.sense.decoy.live || !canAttack || this.pattern.arrived(player)) {
+              const go = canAttack && this.pattern.mode !== 'scurry';
+              this.pattern.cancel();
+              if (!(go && dist < engage && this._startAttack('flank'))) this._setState(dist < T.pursueRange ? S.PURSUING : S.APPROACHING);
+            }
+            break;
+          }
           this._drain(T.drainBurst * dt);
           let end = this.stateTime >= this.stateDur;
           if (this.burstCommit) {
@@ -1773,6 +2142,7 @@ export class Creature3D {
           return; // the attack drives its own movement
         case S.RECOVERING:
           this._regen(K.regen * dt);
+          if (this.pattern.mode && this.pattern.hideStep(player, dist)) break; // MASON_PATTERN.md: gone, waiting, or on its way back
           if (this.stateTime >= this.stateDur && this.stamina >= T.recoverTo) {
             const dur = (T.observeMin + this._rand() * (T.observeMax - T.observeMin)) * this.profile.observe;
             this._enterObserve(dur, false);
@@ -2053,6 +2423,8 @@ export class Creature3D {
     const K = this.k;
     this._scanHugIfNeeded(dt, player);
     const navOn = this._navUpdate(dt, player);
+    this.navOn = navOn;
+    const pat = this.pattern;
     let gaveGround = false;
     const swing = 1 - U.smoothstep(T.swingNear, T.swingFar, dist);
     let tx = U.lerp(this._hugX, player.x, swing);
@@ -2083,7 +2455,7 @@ export class Creature3D {
         // MASON_SIGHT.md: a chase runs at pursue x pursueMul and does not hold at the menace distance; a decoy run (_decoyGo) neither
         const chase = this.sense.sight.chasing;
         const go = chase || this._decoyGo;
-        speed = (chase ? K.pursue * this.sense.tune.pursueMul : base) * noise * this._hitch * (intro ? T.introSpeed : 1) + catchUp;
+        speed = (chase ? K.pursue * this.sense.tune.pursueMul : base * (this.v ? 1 : pat.stalkMul)) * noise * this._hitch * (intro ? T.introSpeed : 1) + catchUp;
         // Stalking distance: it presses to `menace`, not into you, unless it
         // commits to a lunge or has listened to your silence.
         const m = this._menace();
@@ -2108,6 +2480,10 @@ export class Creature3D {
               gaveGround = true;
             }
           }
+        }
+        if (!this.v && pat.frozen) {
+          speed = 0; // you are looking at it
+          rate = 14;
         }
         if (!this.lethal && !this._decoyGo) {
           // Non-lethal hunting (data-driven): it looms but holds off.
@@ -2143,6 +2519,16 @@ export class Creature3D {
       case S.RECOVERING: {
         // Withdraws upward along the masonry, slowing as it goes (escape: it
         // only pauses, holding no higher than 12 m over you).
+        if (!this.v && pat.mode) {
+          // MASON_PATTERN.md: up into the dark (fast), then not a movement
+          speed = pat.mode === 'hide' ? K.burst * 0.8 : pat.mode === 'climb' ? K.pursue * 1.5 : 0;
+          rate = speed > 0 ? 5 : 10;
+          stick = 1;
+          tx = this.x;
+          ty = this.y;
+          tz = this.z;
+          break;
+        }
         const k = 1 - U.smoothstep(0, Math.max(this.stateDur, 0.5) * 1.2, this.stateTime);
         speed = (T.speed.recover * k + 0.9) * Math.max(0.6, this.speedScale);
         tx = U.lerp(this.x, this._hugX, 0.3);
@@ -2162,14 +2548,14 @@ export class Creature3D {
       default:
         speed = 0;
     }
-    if (navOn && !gaveGround && this.state !== S.RECOVERING && this.state !== S.OBSERVING) {
+    if (navOn && !gaveGround && (this.state !== S.RECOVERING || (!this.v && (pat.mode === 'hide' || pat.mode === 'climb'))) && this.state !== S.OBSERVING) {
       // Navigation: the way to you runs over the masonry, to the surface point nearest you (the lunge does the rest), not through the air.
       tx = this._ntx;
       ty = this._nty;
       tz = this._ntz;
       stick = 1;
     }
-    if (this.state === S.BURST && this.burstReason === 'dash') {
+    if ((this.state === S.BURST && this.burstReason === 'dash') || (!this.v && (pat.mode && !pat.hiding || pat.mode === 'hide' || pat.mode === 'climb'))) {
       // MASON_STRIKES.md DASH: the same way, at full surge speed (the soft arrival at each near waypoint would hold it to a crawl)
       const ex = tx - this.x;
       const ey = ty - this.y;
@@ -2279,14 +2665,15 @@ export class Creature3D {
         gz += lz;
       }
       const region = nav.region[start];
-      let goal = nav.goalNear(gx, gy, gz, N.goalRange, region, this.level);
+      const own = this._bondNode >= 0 ? this._bondNode : !this.v && this.pattern.mode ? this.pattern.node : -1; // MASON_PATTERN.md: it has its own way to go
+      let goal = own >= 0 && nav.region[own] === region ? own : nav.goalNear(gx, gy, gz, N.goalRange, region, this.level);
       if (goal < 0) {
         this._navLen = 0;
         this.navStats.noPath++;
         return false;
       }
       const old = this._navGoal;
-      if (old >= 0 && old !== goal && nav.region[old] === region) {
+      if (own < 0 && old >= 0 && old !== goal && nav.region[old] === region) {
         // hold the old goal unless the new one is clearly nearer you (no flip-flopping between two cells)
         const dOld = len3(nav.px[old] - gx, nav.py[old] - gy, nav.pz[old] - gz);
         const dNew = len3(nav.px[goal] - gx, nav.py[goal] - gy, nav.pz[goal] - gz);
@@ -2341,7 +2728,7 @@ export class Creature3D {
     if (!nav || !T.nav.enabled) return;
     const a = this.attack;
     const striking = this.state === S.ATTACK && a.phase !== null;
-    const slack = striking ? this.cfg.killRadius * T.strikeMul + 1.6 + T.nav.stretch + T.nav.strikeSlack : T.nav.slack;
+    const slack = striking && this.v ? this.cfg.killRadius * T.strikeMul + 1.6 + T.nav.stretch + T.nav.strikeSlack : T.nav.slack;
     const lim = this._hug + slack;
     let hx;
     let hy;
@@ -2764,6 +3151,46 @@ export class Creature3D {
     return this.cfg.killRadius * T.strikeMul * (this.burstReason === 'stall' ? 1.25 : 1) + (T.nav.enabled && this._nav ? T.nav.stretch : 0);
   }
 
+  /** Nearest it can get to you over the stone (its way ends here). */
+  _atPerch() {
+    const nav = this._nav;
+    const j = this._navGoal;
+    if (!nav || j < 0 || !this.navOn) return false;
+    return len3(nav.px[j] - this.x, nav.py[j] - this.y, nav.pz[j] - this.z) < T.nav.arrive + 0.6;
+  }
+
+  /** MASON_PATTERN.md: you hang where no blow reaches: it presses flat and leaps through where you are. False: there is nowhere to land. */
+  _startLeap(player) {
+    if (this.v || this.grace > 0 || !this.pattern.findLeap(player)) return false;
+    const a = this.attack;
+    a.cause = 'leap';
+    this.burstReason = 'leap';
+    a.hit = false;
+    a.coiled = false;
+    this._setState(S.ATTACK);
+    this._crouch();
+    return true;
+  }
+
+  _crouch() {
+    const a = this.attack;
+    const SK = this.strikeK;
+    a.move = 'leap';
+    a.fed = a.second = false;
+    a.armed = true;
+    a.phase = 'windup';
+    a.t = 0;
+    a.riseDur = this.pattern.tune.crouch;
+    a.windup = a.riseDur + SK.lock;
+    a.radius = SK.radius;
+    a.interval = cadenceInterval(SK, this._cadRand());
+    this._atkCd = a.interval;
+    this.stats.attacks++;
+    this.strikeStats.attacks++;
+    this._snakePhase('crouch', a.riseDur, this._px, this._py, this._pz);
+    this._emit('creature:attack', { x: this.x, y: this.y, z: this.z, windup: a.windup, distance: this.distance, cause: 'leap', move: 'leap', interval: a.interval, radius: a.radius, strike: SK.strike, coiled: false });
+  }
+
   /** Entering ATTACK (the Mason): the first rise; the strike itself waits for the cadence clock. */
   _snakeEnter() {
     const a = this.attack;
@@ -2778,6 +3205,19 @@ export class Creature3D {
     const SK = this.strikeK;
     const dur = a.coiled ? SK.riseAgain : SK.riseFirst;
     a.armed = this._atkCd <= 0;
+    a.move = 'strike';
+    a.fed = a.second = false;
+    if (a.armed) {
+      a.move = this.pattern.takeBlow(); // MASON_PATTERN.md
+      if (a.move === 'leap') {
+        if (this.pattern.findLeap(this._pp)) {
+          a.hit = false;
+          this._crouch();
+          return;
+        }
+        a.move = 'strike';
+      }
+    }
     a.riseDur = dur;
     a.windup = dur + SK.lock;
     a.radius = SK.radius;
@@ -2787,10 +3227,11 @@ export class Creature3D {
     this._snakePhase('rise', dur, this._px, this._py, this._pz);
     if (a.armed) {
       a.interval = cadenceInterval(SK, this._cadRand());
+      a.at = this._t; // when this rise began
       this._atkCd = a.interval;
       this.stats.attacks++;
       this.strikeStats.attacks++;
-      this._emit('creature:attack', { x: this.x, y: this.y, z: this.z, windup: a.windup, distance: this.distance, cause: a.cause, interval: a.interval, radius: a.radius, strike: SK.strike, coiled: a.coiled });
+      this._emit('creature:attack', { x: this.x, y: this.y, z: this.z, windup: a.windup, distance: this.distance, cause: a.cause, interval: a.interval, radius: a.radius, strike: SK.strike, coiled: a.coiled, move: a.move });
     }
   }
 
@@ -2811,7 +3252,10 @@ export class Creature3D {
     this._emit('creature:phase', { phase: name, t: 0, dur, tx, ty, tz, x: this.x, y: this.y, z: this.z });
   }
 
-  /** Holds the standing-off distance (it sways, the crown on you): it backs off inside standOff - 0.4 m, never running through you. */
+  /**
+   * Holds the standing-off distance on the stone (it sways, the crown on you): it creeps nearer over the masonry while a blow would fall short, backs
+   * off along it when you come at it. Its feet never leave the wall: it does not hang in the air before you.
+   */
   _snakeHold(dt, player) {
     const so = this.strikeK.standOff;
     const d = this.distance > 1e-3 ? this.distance : 1e-3;
@@ -2819,23 +3263,32 @@ export class Creature3D {
     const uy = (player.y - this.y) / d;
     const uz = (player.z - this.z) / d;
     const sw = Math.sin(this._t * 2.1 + this.seed) * 0.5;
-    let sp = 0;
+    let sp = 0.6;
     let tx = this.x + this._tanX() * sw;
     let ty = this.y;
     let tz = this.z + this._tanZ() * sw;
     if (d > so + 0.6) {
       sp = this.k.windupAdv;
-      tx += ux * (d - so);
-      ty += uy * (d - so);
-      tz += uz * (d - so);
+      if (this._navUpdate(dt, player)) {
+        // the point of the stone nearest you, and no nearer to you than the stand-off
+        const f = U.clamp((d - so) / 2, 0.1, 1);
+        sp *= f;
+        tx = this._ntx;
+        ty = this._nty;
+        tz = this._ntz;
+      } else {
+        tx += ux * (d - so);
+        ty += uy * (d - so);
+        tz += uz * (d - so);
+      }
     } else if (d < so - 0.4) {
       sp = 2.5;
-      tx -= ux * (so - d);
-      ty -= uy * (so - d);
-      tz -= uz * (so - d);
-    } else sp = 0.6;
-    this._moveToward(tx, ty, tz, sp, 5, dt, 0.3);
-    this._surfaceStep(dt, 0.3);
+      tx -= ux * (so - d) * 2;
+      ty -= uy * (so - d) * 2;
+      tz -= uz * (so - d) * 2;
+    }
+    this._moveToward(tx, ty, tz, sp, 5, dt, 1);
+    this._surfaceStep(dt, 1);
   }
 
   /** MASON_STRIKES.md: the view phase outside the snake: 'dash' (the surge), 'stalk' (the lethal hunt closing in), '' otherwise. */
@@ -2843,12 +3296,14 @@ export class Creature3D {
     if (this.state === S.ATTACK && this.attack.sp) return;
     let ph = '';
     let dur = 0;
-    if (this.inPlay && this.lethal && !this.victory && !this._withdraw) {
-      if (this.state === S.BURST && this.burstReason === 'dash') {
+    if (this.inPlay && this._bonds.length) ph = this.ropeBeat; // TETHERS.md
+    else if (this.inPlay && this.lethal && !this.victory && !this._withdraw) {
+      if (this.state === S.BURST && (this.burstReason === 'dash' || this.pattern.mode)) {
         ph = 'dash';
         dur = this.stateDur;
         this.attackT01 = U.clamp(this.stateTime / Math.max(0.05, this.stateDur), 0, 1);
       } else if (this.state === S.APPROACHING || this.state === S.PURSUING || this.state === S.OBSERVING || this.state === S.BURST) ph = 'stalk';
+      else if (this.state === S.RECOVERING && this.pattern.mode) ph = this.pattern.mode === 'hide' ? 'dash' : this.pattern.mode === 'face' ? 'lock' : 'stalk';
     }
     this.aimX = player.x;
     this.aimY = player.y;
@@ -2871,6 +3326,7 @@ export class Creature3D {
     const a = this.attack;
     a.phase = null;
     a.sp = '';
+    this._neck = 0;
     if (!alive) this._enterObserve(2.5, false);
     else if (hidden) this._enterObserve(this.k.listenDur, true);
     else this._setState(S.PURSUING);
@@ -2909,6 +3365,7 @@ export class Creature3D {
           a.py = player.y + ly;
           a.pz = player.z + lz;
           this._snakePhase('lock', SK.lock, a.px, a.py, a.pz);
+          if (this.distance > this._reach() + 0.9) this._snakeShort(hidden, alive); // you are out of its reach by now: no blow at the empty air
         } else {
           a.coiled = true;
           this._snakePhase('stare', this._atkCd, player.x, player.y, player.z);
@@ -2920,43 +3377,68 @@ export class Creature3D {
       this.aimX = player.x;
       this.aimY = player.y;
       this.aimZ = player.z;
+      // MASON_PATTERN.md: you looked away from it: as soon as the cadence allows
+      const G = this.pattern;
+      if (G.gaze.on && G.awayT > 0.35 && this._atkCd > 0 && this._t - a.at >= STRIKE_COMMON.cadenceMin && this._t - this._lastHitT >= STRIKE_COMMON.afterHit) this._atkCd = 0;
       if (this._atkCd <= 0) this._snakeRise();
+    } else if (a.sp === 'crouch') {
+      // pressed flat, every leg gathered under it: it still tracks you
+      this._moveToward(this.x, this.y, this.z, 0, 8, dt, 1);
+      this._surfaceStep(dt, 1);
+      a.t = a.st;
+      this.aimX = player.x;
+      this.aimY = player.y;
+      this.aimZ = player.z;
+      if (a.st >= a.sd) {
+        if (hidden || !alive || !this.pattern.findLeap(player)) {
+          this._snakeExit(hidden, alive);
+          return;
+        }
+        a.px = player.x;
+        a.py = player.y;
+        a.pz = player.z;
+        this._snakePhase('lock', SK.lock, a.px, a.py, a.pz);
+      }
     } else if (a.sp === 'lock') {
       // frozen on the point, a shiver of the coil (no advance)
-      this._moveToward(this.x, this.y, this.z, 0, 8, dt, 0.3);
-      this._surfaceStep(dt, 0.3);
+      this._moveToward(this.x, this.y, this.z, 0, 8, dt, 1);
+      this._surfaceStep(dt, 1);
       a.t = a.riseDur + a.st;
       this.aimX = a.px;
       this.aimY = a.py;
       this.aimZ = a.pz;
-      if (a.st >= a.sd) this._snakeLunge();
+      if (a.st >= a.sd) {
+        if (a.move === 'leap') this._leapOff();
+        else if (a.move === 'feint' && !a.fed) this._feint();
+        else this._snakeLunge();
+      }
+    } else if (a.sp === 'feint') {
+      // the false blow: out half way, a hiss in your face, back, and the aim is on where you are NOW
+      const k = Math.min(1, a.st / a.sd);
+      const e = k < 0.3 ? 1 - (1 - k / 0.3) * (1 - k / 0.3) : k < 0.6 ? 1 : 1 - U.smoothstep(0.6, 1, k);
+      this._neckTo(U.lerp(a.sx, a.lx, e), U.lerp(a.sy, a.ly, e), U.lerp(a.sz, a.lz, e), e, dt);
+      a.t = a.riseDur;
+      this.aimX = player.x;
+      this.aimY = player.y;
+      this.aimZ = player.z;
+      if (a.st >= a.sd) {
+        this._neck = 0;
+        this._relock(player);
+      }
+    } else if (a.sp === 'leap') {
+      this._leapStep(dt, player);
+      if (this.state !== S.ATTACK) return;
     } else if (a.sp === 'strike') {
       const k = Math.min(1, a.st / a.sd);
       const e = 1 - (1 - k) * (1 - k);
-      const nx = U.lerp(a.sx, a.lx, e);
-      const ny = U.lerp(a.sy, a.ly, e);
-      const nz = U.lerp(a.sz, a.lz, e);
-      this.vx = (nx - this.x) / dt;
-      this.vy = (ny - this.y) / dt;
-      this.vz = (nz - this.z) / dt;
-      this.x = nx;
-      this.y = ny;
-      this.z = nz;
+      this._neckTo(U.lerp(a.sx, a.lx, e), U.lerp(a.sy, a.ly, e), U.lerp(a.sz, a.lz, e), e, dt);
       a.t = a.st;
       if (a.st >= a.sd) this._snakeImpact(player);
     } else if (a.sp === 'recoil') {
       // the snap back into the coil: eased from the lunge's end to where it struck from, exactly in the recoil time
       const k = Math.min(1, a.st / a.sd);
       const e = k * k * (3 - 2 * k);
-      const nx = U.lerp(a.rx, a.sx, e);
-      const ny = U.lerp(a.ry, a.sy, e);
-      const nz = U.lerp(a.rz, a.sz, e);
-      this.vx = (nx - this.x) / dt;
-      this.vy = (ny - this.y) / dt;
-      this.vz = (nz - this.z) / dt;
-      this.x = nx;
-      this.y = ny;
-      this.z = nz;
+      this._neckTo(U.lerp(a.rx, a.sx, e), U.lerp(a.ry, a.sy, e), U.lerp(a.rz, a.sz, e), 1 - e, dt);
       a.t = a.st;
       this.aimX = player.x;
       this.aimY = player.y;
@@ -2964,10 +3446,243 @@ export class Creature3D {
       if (a.st >= a.sd) {
         a.coiled = true;
         a.phase = 'windup';
-        this._snakePhase('stare', this._atkCd, player.x, player.y, player.z);
+        this._neck = 0;
+        if (a.move === 'double' && !a.second && !a.hit && alive && !hidden && this.distance <= this._reach() + 0.5) {
+          a.second = true;
+          this.pattern.stats.doubles++;
+          this._relock(player);
+        } else if (hidden || !alive || !this.pattern.afterBlow(player)) this._snakePhase('stare', this._atkCd, player.x, player.y, player.z);
+        else return; // it left the coil: round you, or gone
       }
     } else this._snakeExit(hidden, alive);
     this.attackT01 = U.clamp(a.st / a.sd, 0, 1);
+  }
+
+  /** A second blow out of the same rise (a feint, a double): the tick again (the dodge deadline), on where you are now. */
+  _relock(player) {
+    const a = this.attack;
+    a.phase = 'windup';
+    a.px = player.x;
+    a.py = player.y;
+    a.pz = player.z;
+    this._snakePhase('lock', this.strikeK.lock, a.px, a.py, a.pz);
+  }
+
+  /** The rise is over and you are gone from its reach: across if it can, else it comes on over the stone. */
+  _snakeShort(hidden, alive) {
+    if (!hidden && alive && this._startLeap(this._pp)) return;
+    this._snakeExit(hidden, alive);
+  }
+
+  /** LOCK -> FEINT: half the way of a real blow, harmless. */
+  _feint() {
+    const a = this.attack;
+    const P = this.pattern.tune;
+    a.fed = true;
+    this.pattern.stats.feints++;
+    const d = len3(a.px - this.x, a.py - this.y, a.pz - this.z) || 1;
+    const ux = (a.px - this.x) / d;
+    const uy = (a.py - this.y) / d;
+    const uz = (a.pz - this.z) / d;
+    let ext = Math.min(d - 1.6, this._reach()) * P.feintOut;
+    const occ = this._occlusion(ux, uy, uz, 1, Math.max(0.5, ext));
+    if (occ < ext) ext = Math.max(0, occ - 0.8);
+    ext = Math.max(0, ext);
+    a.sx = this.x;
+    a.sy = this.y;
+    a.sz = this.z;
+    a.lx = this.x + ux * ext;
+    a.ly = this.y + uy * ext;
+    a.lz = this.z + uz * ext;
+    this._neckOut();
+    this._snakePhase('feint', P.feint, a.px, a.py, a.pz);
+  }
+
+  /**
+   * The neck leaves the stone: which spine point stays (enough links to reach the lunge's end), and where everything was. Until it is back
+   * (`_neck` = 0) the trail is not touched: nothing behind the neck moves, the legs stay planted.
+   */
+  _neckOut() {
+    const a = this.attack;
+    const sp = this.body.spine;
+    let A = T.neckMin;
+    for (; A < T.neckMax; A++) if (len3(sp[A * 3] - a.lx, sp[A * 3 + 1] - a.ly, sp[A * 3 + 2] - a.lz) <= this._segOff[A] * 1.02) break;
+    this._neck = A;
+    this._neckW = 0;
+    this._snapS.set(sp);
+    this._snapU.set(this.body.up);
+  }
+
+  /** The head on its line (strike, feint, recoil): `w` how far out (0: at rest where it struck from). */
+  _neckTo(x, y, z, w, dt) {
+    this.vx = (x - this.x) / dt;
+    this.vy = (y - this.y) / dt;
+    this.vz = (z - this.z) / dt;
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    this._neckW = w;
+  }
+
+  /** The spine while the neck is out: a curve from the planted block to the head, eased out of (and back into) where the blocks lay. */
+  _neckSpine() {
+    const B = this.body;
+    const sp = B.spine;
+    const S0 = this._snapS;
+    const A = this._neck;
+    const w = this._neckW;
+    sp.set(S0);
+    this._rearIn = 0;
+    B.up.set(this._snapU);
+    const ax = S0[A * 3];
+    const ay = S0[A * 3 + 1];
+    const az = S0[A * 3 + 2];
+    // the way the body lay at the planted block, a little off the stone
+    let fx = S0[A * 3 - 3] - S0[A * 3 + 3];
+    let fy = S0[A * 3 - 2] - S0[A * 3 + 4];
+    let fz = S0[A * 3 - 1] - S0[A * 3 + 5];
+    const fl = len3(fx, fy, fz) || 1;
+    fx = fx / fl + this.nx * 0.45;
+    fy = fy / fl + this.ny * 0.45;
+    fz = fz / fl + this.nz * 0.45;
+    const a = this.attack;
+    let gx = a.lx - a.sx;
+    let gy = a.ly - a.sy;
+    let gz = a.lz - a.sz;
+    const gl = len3(gx, gy, gz) || 1;
+    gx /= gl;
+    gy /= gl;
+    gz /= gl;
+    const D = len3(this.x - ax, this.y - ay, this.z - az);
+    const m = Math.max(D, this._segOff[A]) * 0.9; // longer than the straight way: it bows out
+    for (let i = 0; i < A; i++) {
+      const t = 1 - this._segOff[i] / this._segOff[A];
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const h0 = 2 * t3 - 3 * t2 + 1;
+      const h1 = t3 - 2 * t2 + t;
+      const h2 = 3 * t2 - 2 * t3;
+      const h3 = t3 - t2;
+      const px = ax * h0 + fx * m * h1 + this.x * h2 + gx * m * 0.6 * h3;
+      const py = ay * h0 + fy * m * h1 + this.y * h2 + gy * m * 0.6 * h3;
+      const pz = az * h0 + fz * m * h1 + this.z * h2 + gz * m * 0.6 * h3;
+      const k = i === 0 ? 1 : w;
+      sp[i * 3] = S0[i * 3] + (px - S0[i * 3]) * k;
+      sp[i * 3 + 1] = S0[i * 3 + 1] + (py - S0[i * 3 + 1]) * k;
+      sp[i * 3 + 2] = S0[i * 3 + 2] + (pz - S0[i * 3 + 2]) * k;
+    }
+  }
+
+  /** LOCK -> LEAP: off the wall, through the locked point, onto the stone behind it. */
+  _leapOff() {
+    const a = this.attack;
+    const L = this.pattern.land;
+    const v = this.pattern.tune.leapSpeed;
+    a.sx = this.x;
+    a.sy = this.y;
+    a.sz = this.z;
+    const sr = this.strikeSrc;
+    sr.x = this.x;
+    sr.y = this.y;
+    sr.z = this.z;
+    a.lx = L.x;
+    a.ly = L.y;
+    a.lz = L.z;
+    const d1 = len3(a.px - a.sx, a.py - a.sy, a.pz - a.sz);
+    const d2 = len3(a.lx - a.px, a.ly - a.py, a.lz - a.pz);
+    a.mid = U.clamp(d1 / Math.max(0.1, d1 + d2), 0.2, 0.8);
+    // the curve runs through the locked point at `mid`: its control point
+    const m = a.mid;
+    const q = 1 / (2 * m * (1 - m));
+    a.cx = (a.px - a.sx * (1 - m) * (1 - m) - a.lx * m * m) * q;
+    a.cy = (a.py - a.sy * (1 - m) * (1 - m) - a.ly * m * m) * q;
+    a.cz = (a.pz - a.sz * (1 - m) * (1 - m) - a.lz * m * m) * q;
+    a.ox = this.nx;
+    a.oy = this.ny;
+    a.oz = this.nz;
+    a.phase = 'strike';
+    a.t = 0;
+    a.near = 99;
+    a.told = false;
+    a.radius = this.strikeK.radius * 0.85; // it goes past you, not at you
+    this.pattern.leapCd = this.pattern.tune.leapCd;
+    this.pattern.stats.leaps++;
+    this.onSurface = false;
+    this._snakePhase('leap', (d1 + d2) / v, a.px, a.py, a.pz);
+  }
+
+  _leapStep(dt, player) {
+    const a = this.attack;
+    const u = Math.min(1, a.st / a.sd);
+    const v = 1 - u;
+    const x0 = this.x;
+    const y0 = this.y;
+    const z0 = this.z;
+    this.x = v * v * a.sx + 2 * v * u * a.cx + u * u * a.lx;
+    this.y = v * v * a.sy + 2 * v * u * a.cy + u * u * a.ly;
+    this.z = v * v * a.sz + 2 * v * u * a.cz + u * u * a.lz;
+    this.vx = (this.x - x0) / dt;
+    this.vy = (this.y - y0) / dt;
+    this.vz = (this.z - z0) / dt;
+    // it turns over in the air: its feet to the stone it comes down on
+    const L = this.pattern.land;
+    const w = U.smoothstep(0.25, 0.95, u);
+    const nx = a.ox + (L.nx - a.ox) * w + 0.001;
+    const ny = a.oy + (L.ny - a.oy) * w + 0.4 * w * v;
+    const nz = a.oz + (L.nz - a.oz) * w;
+    const nl = len3(nx, ny, nz) || 1;
+    this.nx = nx / nl;
+    this.ny = ny / nl;
+    this.nz = nz / nl;
+    this.aimX = u < a.mid ? a.px : player.x;
+    this.aimY = u < a.mid ? a.py : player.y;
+    this.aimZ = u < a.mid ? a.pz : player.z;
+    a.t = a.st;
+    const zone = segDist(player.x, player.y, player.z, x0, y0, z0, this.x, this.y, this.z);
+    if (zone < a.near) a.near = zone;
+    const passed = u > a.mid + 0.12;
+    if (!a.told && zone <= a.radius && this._mayHit(player)) {
+      a.hit = a.told = true;
+      this.caughtPlayer = true;
+      this.stats.hits++;
+      this.strikeStats.hits++;
+      this._lastHitT = this._t;
+      this._atkCd = Math.max(this._atkCd, STRIKE_COMMON.afterHit);
+      this._leapTell(player, true);
+    } else if (!a.told && passed) {
+      a.told = true;
+      this.nearMiss = 1;
+      this.stats.nearMisses++;
+      this.strikeStats.misses++;
+      this._hunger = Math.min(T.hunger.max, this._hunger + T.hunger.step);
+      this._leapTell(player, false);
+    }
+    if (a.st < a.sd) return;
+    // down: on the stone, and on over it (its body is still coming)
+    this.nx = L.nx;
+    this.ny = L.ny;
+    this.nz = L.nz;
+    this.onSurface = true;
+    const s = len3(this.vx, this.vy, this.vz) || 1;
+    const vn = this.vx * L.nx + this.vy * L.ny + this.vz * L.nz;
+    this.vx = (this.vx - L.nx * vn) * Math.min(1, this.k.burst / s);
+    this.vy = (this.vy - L.ny * vn) * Math.min(1, this.k.burst / s);
+    this.vz = (this.vz - L.nz * vn) * Math.min(1, this.k.burst / s);
+    this._emitStep(this.x, this.y, this.z, 1, this.distance, true);
+    this._emit('creature:land', { x: this.x, y: this.y, z: this.z, distance: this.distance });
+    this.pattern.scurry(player);
+  }
+
+  _mayHit(player) {
+    return this.lethal && player.alive !== false && this.grace <= 0 && !this.immune && this.refuge === 0 && this._t - this._lastHitT >= STRIKE_COMMON.minHitGap;
+  }
+
+  _leapTell(player, hit) {
+    const a = this.attack;
+    const x = hit ? player.x : this.x;
+    const y = hit ? player.y : this.y;
+    const z = hit ? player.z : this.z;
+    this._emit('creature:strike', { x, y, z, hit, distance: hit ? 0 : a.near, cause: 'leap', reason: 'leap', stop: '', refuge: this.refuge, zone: a.near });
   }
 
   /** LOCK -> STRIKE: the lunge line from the head toward the locked point, at most the reach, stopped short of the first solid. */
@@ -3000,6 +3715,7 @@ export class Creature3D {
     a.lz = this.z + uz * ext;
     a.phase = 'strike';
     a.t = 0;
+    this._neckOut();
     this._snakePhase('strike', this.strikeK.strike, a.px, a.py, a.pz);
   }
 
@@ -3056,7 +3772,7 @@ export class Creature3D {
     a.rx = this.x; // the recoil leaves from the lunge's end
     a.ry = this.y;
     a.rz = this.z;
-    this._snakePhase('recoil', this.strikeK.recoil, a.px, a.py, a.pz);
+    this._snakePhase('recoil', a.move === 'double' && !a.second && !hit ? this.pattern.tune.again : this.strikeK.recoil, a.px, a.py, a.pz);
   }
 
   // ---- victory ---------------------------------------------------------------------
@@ -3321,7 +4037,7 @@ export class Creature3D {
       this.stats.retreats++;
     }
     this._emit('creature:state', { from, to, x: this.x, y: this.y, z: this.z, distance: this.distance });
-    if (to === S.RECOVERING) this._emit('creature:retreat', { x: this.x, y: this.y, z: this.z, distance: this.distance });
+    if (to === S.RECOVERING) this._emit('creature:retreat', { x: this.x, y: this.y, z: this.z, distance: this.distance, quiet: !this.v && this.pattern.hiding });
   }
 
   _enterObserve(dur, listening) {
@@ -3528,7 +4244,7 @@ export class Creature3D {
    * plane of the wall it clings to (1 = crawls along the wall, 0 = free).
    */
   _moveToward(tx, ty, tz, speed, rate, dt, stick) {
-    const am = this.annoyMul * (this.v ? 1 : 1 + this._hunger);
+    const am = this.annoyMul * (this.v ? 1 : 1 + this._hunger + this.deep * T.deep.speed + (this.furyT > 0 ? T.rope.fury * (0.6 + this.deep) : 0));
     if (am !== 1) {
       speed *= am;
       rate *= Math.min(3, 1 + 0.5 * (am - 1)); // the surge is felt: it also accelerates harder
@@ -3911,6 +4627,7 @@ export class Creature3D {
       sp[i * 3 + 1] += dy;
       sp[i * 3 + 2] += dz;
     }
+    this._calmOk = false;
     const limbs = this.body.limbs;
     for (let i = 0; i < limbs.length; i++) {
       const L = limbs[i];
@@ -4178,6 +4895,7 @@ export class Creature3D {
   _layBody(fx, fy, fz) {
     this._upReady = false; // a teleport / a re-lay: the dorsal up starts again from the surface
     this._bReady = false; // ... and so do the body's locked axes
+    this._calmOk = false;
     const l = len3(fx, fy, fz) || 1;
     const ux = fx / l;
     const uy = fy / l;
@@ -4193,6 +4911,7 @@ export class Creature3D {
     this.hx = ux;
     this.hy = uy;
     this.hz = uz;
+    if (!this.v) this._layOnStone(ux, uy, uz);
     this._updateSpine();
     const limbs = this.body.limbs;
     for (let i = 0; i < limbs.length; i++) {
@@ -4215,6 +4934,43 @@ export class Creature3D {
     }
   }
 
+  /** The re-laid body does not hang in the air like a rod: it lies along a way over the masonry, the way it could have come. */
+  _layOnStone(ux, uy, uz) {
+    const nav = this._nav || this._navMesh();
+    if (!nav) return;
+    const from = nav.nearest(this.x, this.y, this.z, 6);
+    if (from < 0) return;
+    const to = nav.nearest(this.x - ux * T.layPath, this.y - uy * T.layPath, this.z - uz * T.layPath, 26, nav.region[from]);
+    if (to < 0 || to === from) return;
+    const n = nav.findPath(from, to, this._navPath);
+    this._navLen = 0; // (the scratch of the way to you: planned again next frame)
+    if (n < 3) return;
+    const P = this._navPath;
+    this._tHead = -1;
+    this._tCount = 0;
+    const st = T.trailStep;
+    const nx = this.nx;
+    const ny = this.ny;
+    const nz = this.nz;
+    for (let k = n - 1; k >= 0; k--) {
+      const a = P[k];
+      const b = k > 0 ? P[k - 1] : -1;
+      const bx = b < 0 ? this.x : nav.px[b];
+      const by = b < 0 ? this.y : nav.py[b];
+      const bz = b < 0 ? this.z : nav.pz[b];
+      const L = len3(bx - nav.px[a], by - nav.py[a], bz - nav.pz[a]);
+      const m = Math.max(1, Math.round(L / st));
+      this.nx = nav.nx[a];
+      this.ny = nav.ny[a];
+      this.nz = nav.nz[a];
+      for (let q = 0; q < m; q++) this._trailPush(nav.px[a] + ((bx - nav.px[a]) * q) / m, nav.py[a] + ((by - nav.py[a]) * q) / m, nav.pz[a] + ((bz - nav.pz[a]) * q) / m);
+    }
+    this.nx = nx;
+    this.ny = ny;
+    this.nz = nz;
+    this._trailPush(this.x, this.y, this.z);
+  }
+
   /** Samples the 20 spine points (and their surface normals) along the trail. */
   _updateSpine() {
     const B = this.body;
@@ -4224,6 +4980,7 @@ export class Creature3D {
     const tn = this._trailN;
     // Crown: the head, pulled back during the wind-up.
     const rear = this._rear;
+    this._rearIn = rear;
     sp[0] = this.x - this.hx * rear;
     sp[1] = this.y - this.hy * rear;
     sp[2] = this.z - this.hz * rear;
@@ -4322,6 +5079,7 @@ export class Creature3D {
     this._lockUps(this._bodyDt || 1 / 60);
     if (T.bodyBendFinal) this._limitBend();
     if (T.bodyTwist < 3) this._limitTwist();
+    if (!this.v) this._calmBody(this._bodyDt || 1 / 60);
     // The column arches off the wall mid-length and slowly heaves (breathing masonry).
     const heave = 1 + 0.18 * Math.sin(this._t * 0.9 + this.seed);
     for (let i = 1; i < SEG; i++) {
@@ -4330,6 +5088,7 @@ export class Creature3D {
       sp[i * 3 + 1] += up[i * 3 + 1] * a;
       sp[i * 3 + 2] += up[i * 3 + 2] * a;
     }
+    if (this._bonds.length || this._slack.length || this._bondW > 0.002) this._bondSpine(this._bodyDt || 1 / 60);
   }
 
   /**
@@ -4416,6 +5175,29 @@ export class Creature3D {
       sp[i * 3 + 1] = sp[i * 3 - 2] + ny * l;
       sp[i * 3 + 2] = sp[i * 3 - 1] + nz * l;
     }
+  }
+
+  /** No block jumps: the trail being eaten and laid again (the head turns back on itself) used to throw one half a metre in a frame. */
+  _calmBody(dt) {
+    const sp = this.body.spine;
+    const L = this._calm;
+    const lim = (Math.max(this.speed, 1.5) * 1.5 + 3) * dt;
+    if (this._calmOk) {
+      for (let i = 1; i < SEG; i++) {
+        const dx = sp[i * 3] - L[i * 3];
+        const dy = sp[i * 3 + 1] - L[i * 3 + 1];
+        const dz = sp[i * 3 + 2] - L[i * 3 + 2];
+        const d = len3(dx, dy, dz);
+        if (d > lim && d < 6) {
+          const k = lim / d;
+          sp[i * 3] = L[i * 3] + dx * k;
+          sp[i * 3 + 1] = L[i * 3 + 1] + dy * k;
+          sp[i * 3 + 2] = L[i * 3 + 2] + dz * k;
+        }
+      }
+    }
+    this._calmOk = true;
+    L.set(sp);
   }
 
   /**
@@ -4906,16 +5688,18 @@ export class Creature3D {
       const vt = this.victory.t;
       lunge = vt < 0.9 ? 1 - 0.6 * Math.sin((Math.PI * vt) / 0.9) : 1;
     }
-    this._rear = rear;
+    // (eased: the crown used to jump a metre in one frame at the end of every wind-up)
+    this._rear = this.v || !(dt > 0) ? rear : this._rear + (rear - this._rear) * (1 - Math.exp(-dt * (this._neck > 0 ? 34 : 13)));
     this._lunge += (lunge - this._lunge) * (dt > 0 ? 1 - Math.exp(-14 * dt) : 1);
     const jt = st === S.ATTACK ? 1 : st === S.BURST ? 0.55 : 0;
     this._jitter += (jt - this._jitter) * k;
     if (this.inPlay || this.sighting) {
       // Keep the crown origin in sync with the rear-back.
       const sp = this.body.spine;
-      sp[0] = this.x - this.hx * rear;
-      sp[1] = this.y - this.hy * rear;
-      sp[2] = this.z - this.hz * rear;
+      const more = this._rear - this._rearIn;
+      sp[0] -= this.hx * more;
+      sp[1] -= this.hy * more;
+      sp[2] -= this.hz * more;
     }
   }
 
@@ -4961,10 +5745,12 @@ export class Creature3D {
       if (type === 'creature:sighting' || type === 'creature:call') return;
       payload.skit = true;
     }
+    if (!this.v) payload.deep = this.deep;
     this.bus.emit(type, payload);
   }
 
   _emitStep(x, y, z, intensity, distance, force) {
+    if (!this.v && this.pattern.silent) return; // MASON_PATTERN.md: over you, not a sound
     if (!force && this._stepCd > 0) return;
     this._stepCd = T.stepInterval;
     this._emit('creature:step', { x, y, z, intensity: U.clamp(this.v ? intensity * 0.6 : intensity, 0, 1), distance });
@@ -4985,6 +5771,10 @@ export class Creature3D {
     const mv = this.inPlay ? U.clamp(this.speed / (this.k.burst * 1.1), 0, 1) : this.sighting ? 0.25 : 0.05;
     a.movement = mv;
     a.intensity = U.clamp((AGITATION[this.state] || 0.2) * (0.75 + 0.25 * mv) + this.nearMiss * 0.2, 0, 1);
+    if (!this.v && this.pattern.silent) {
+      a.movement = 0;
+      a.intensity = 0;
+    }
   }
 }
 

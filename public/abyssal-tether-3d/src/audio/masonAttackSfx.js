@@ -16,6 +16,13 @@
  *   mason:attack {phase:'dash'}      'mason.dash'    the surge: a stone-scrape rumble rising, then Dopplering down past, grit
  *   mason:attack {phase:'halt'}      'mason.halt'    the hard decel scrape into the coil
  *   mason:attack {phase:'rise'}      'mason.rise'    the rear: plates grinding up, a long hiss drawn in
+ *   MASON_PATTERN.md:
+ *   mason:attack {phase:'feint'}     'mason.feint'   the false blow: a jaw snapping shut on nothing, a hard hiss in your face
+ *   mason:attack {phase:'crouch'}    'mason.crouch'  every leg gathered: a tick, tick, tick of hooks setting, closer together, a low strain under it
+ *   mason:attack {phase:'leap'}      'mason.leap'    it lets go of the wall: hooks tearing out, a great weight of air going over you
+ *   mason:attack {phase:'land'}      'mason.land'    forty legs hit stone: a slam, a volley of hooks, rubble
+ *   mason:attack {phase:'gone'}      'mason.gone'    it leaves: legs running up into the dark, fainter, and then nothing at all
+ *   mason:attack {phase:'ambush'}    'mason.ambush'  out of the dark: a shriek of stone from nothing, already close
  */
 
 export const MASON_ATTACK_IDS = Object.freeze({
@@ -27,6 +34,12 @@ export const MASON_ATTACK_IDS = Object.freeze({
   dash: 'mason.dash',
   halt: 'mason.halt',
   rise: 'mason.rise',
+  feint: 'mason.feint',
+  crouch: 'mason.crouch',
+  leap: 'mason.leap',
+  land: 'mason.land',
+  gone: 'mason.gone',
+  ambush: 'mason.ambush',
 });
 export const LEVEL_CAP = 0.75; // no attack sound above this (the notice knock is 0.75: the loudest Mason cue stays the notice)
 
@@ -178,6 +191,113 @@ export const MASON_ATTACK_RECIPES = F({
       F({ t: 'noise', src: 'brown', ft: 'lowpass', f: 380, q: 0, at: 0.16, a: 0.003, d: 0.08, g: 0.45 }),
     ]),
   }),
+  'mason.feint': F({
+    bus: 'creature',
+    prio: 3,
+    gap: 0.4,
+    level: 0.64,
+    send: 0.12,
+    space: 'world',
+    floor: 0.5,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 3, pitch: 0.06, level: 0.05, time: 0.08 }),
+    note: 'the false blow: mandibles snap shut on nothing (two hard plates), a hard hiss in your face, the neck dragged back',
+    layers: F([
+      F({ t: 'modal', f: F([420, 470]), r: STONE, m: F([0.6, 0.3, 0.12]), dk: F([1, 0.6, 0.4]), at: 0.1, d: 0.03, g: 0.9 }),
+      F({ t: 'noise', src: 'white', ft: 'highpass', f: 2600, q: 0, at: 0.1, a: 0.0008, d: 0.01, g: 0.6 }),
+      F({ t: 'noise', src: 'white', ft: 'bandpass', f: 4200, f2: 2600, sw: 0.25, q: 1.1, at: 0.12, a: 0.02, h: 0.12, d: 0.22, g: 0.42, lfo: F([31, 0.4]) }),
+      F({ t: 'noise', src: 'brown', ft: 'bandpass', f: 420, f2: 170, sw: 0.2, q: 1.4, at: 0.28, a: 0.03, h: 0.1, d: 0.14, g: 0.5 }),
+    ]),
+  }),
+  'mason.crouch': F({
+    bus: 'creature',
+    prio: 3,
+    gap: 1,
+    level: 0.6,
+    send: 0.2,
+    space: 'world',
+    floor: 0.5,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 2, pitch: 0.05, time: 0.05 }),
+    note: 'every leg gathered under it: hooks setting in stone, closer and closer together, a low strain rising under them',
+    layers: F([
+      F({ t: 'ticks', src: 'white', f: 1100, f2: 2600, q: 7, n: 15, span: 0.8, d: 0.007, g: 0.55, falloff: -0.5 }),
+      F({ t: 'tone', w: 'sawtooth', f: 34, f2: 52, sw: 0.7, a: 0.3, h: 0.35, d: 0.12, g: 0.3 }),
+      F({ t: 'noise', src: 'brown', ft: 'bandpass', f: 150, f2: 330, sw: 0.7, q: 1.8, a: 0.25, h: 0.4, d: 0.1, g: 0.6, lfo: F([11, 0.5]) }),
+    ]),
+  }),
+  'mason.leap': F({
+    bus: 'creature',
+    prio: 3,
+    gap: 1,
+    level: 0.74,
+    send: 0.3,
+    space: 'world',
+    floor: 0.5,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 2, pitch: 0.04, time: 0.05 }),
+    note: 'it lets go of the wall: hooks tearing out of mortar, grit, then a great weight of air going over you, falling in pitch as it passes',
+    layers: F([
+      F({ t: 'ticks', src: 'white', f: 1500, f2: 3200, q: 5, n: 12, span: 0.12, d: 0.008, g: 0.5, falloff: 0.5 }),
+      F({ t: 'noise', src: 'pink', ft: 'bandpass', f: 900, f2: 300, sw: 0.5, q: 0.9, at: 0.05, a: 0.22, h: 0.18, d: 0.4, g: 0.9 }),
+      F({ t: 'noise', src: 'brown', ft: 'lowpass', f: 260, f2: 110, sw: 0.5, q: 0.7, at: 0.05, a: 0.2, h: 0.2, d: 0.4, g: 0.8 }),
+      F({ t: 'noise', src: 'white', ft: 'bandpass', f: 3600, f2: 1900, sw: 0.5, q: 1.3, at: 0.1, a: 0.2, h: 0.15, d: 0.3, g: 0.16 }),
+    ]),
+  }),
+  'mason.land': F({
+    bus: 'creature',
+    prio: 3,
+    gap: 0.8,
+    level: 0.72,
+    send: 0.4,
+    space: 'world',
+    floor: 0.45,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 2, pitch: 0.05, time: 0.06 }),
+    note: 'forty legs hit stone: a slam, a volley of hooks running down its length, rubble falling away',
+    layers: F([
+      F({ t: 'tone', w: 'sine', f: 66, f2: 34, sw: 0.1, a: 0.003, d: 0.3, g: 1 }),
+      F({ t: 'noise', src: 'brown', ft: 'lowpass', f: 600, f2: 180, sw: 0.1, q: 0.5, a: 0.002, d: 0.16, g: 0.9 }),
+      F({ t: 'modal', f: 170, r: STONE, m: F([0.5, 0.25, 0.1]), dk: F([1, 0.6, 0.4]), d: 0.08, g: 0.7 }),
+      F({ t: 'ticks', src: 'white', f: 1200, f2: 3000, q: 6, n: 26, span: 1.2, at: 0.03, d: 0.007, g: 0.5, falloff: 0.7 }),
+      F({ t: 'ticks', src: 'pink', f: 500, f2: 1500, q: 4, n: 9, span: 1.3, at: 0.35, d: 0.014, g: 0.35, falloff: 0.6 }),
+    ]),
+  }),
+  'mason.gone': F({
+    bus: 'creature',
+    prio: 2,
+    gap: 3,
+    level: 0.5,
+    send: 0.5,
+    space: 'world',
+    floor: 0.3,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 2, pitch: 0.05, time: 0.08 }),
+    note: 'it leaves: legs running up into the dark, fainter and fainter, and then nothing at all',
+    layers: F([
+      F({ t: 'ticks', src: 'white', f: 1500, f2: 2600, q: 6, n: 30, span: 1.7, d: 0.006, g: 0.5, falloff: 0.9 }),
+      F({ t: 'noise', src: 'brown', ft: 'bandpass', f: 380, f2: 200, sw: 1.2, q: 1.3, a: 0.1, h: 0.4, d: 1.1, g: 0.5, lfo: F([17, 0.5]) }),
+    ]),
+  }),
+  'mason.ambush': F({
+    bus: 'creature',
+    prio: 3,
+    gap: 3,
+    level: 0.74,
+    send: 0.35,
+    space: 'world',
+    floor: 0.5,
+    maxInst: 1,
+    vary: F({ rule: 'cycle', n: 2, pitch: 0.04, time: 0.05 }),
+    note: 'out of the dark: a shriek of stone on stone out of nothing, the rush of every leg under it',
+    layers: F([
+      F({ t: 'tone', w: 'sawtooth', f: 520, f2: 890, sw: 0.18, a: 0.02, h: 0.2, d: 0.35, g: 0.2 }),
+      F({ t: 'tone', w: 'sawtooth', f: 553, f2: 846, sw: 0.22, a: 0.02, h: 0.2, d: 0.35, g: 0.18 }),
+      F({ t: 'noise', src: 'pink', ft: 'bandpass', f: 1500, f2: 2700, sw: 0.2, q: 2.2, a: 0.02, h: 0.25, d: 0.35, g: 0.6, lfo: F([43, 0.5]) }),
+      F({ t: 'ticks', src: 'white', f: 1300, f2: 3100, q: 5, n: 24, span: 0.9, at: 0.05, d: 0.006, g: 0.45, falloff: -0.4 }),
+      F({ t: 'tone', w: 'sine', f: 58, f2: 38, sw: 0.4, a: 0.01, h: 0.2, d: 0.4, g: 0.6 }),
+    ]),
+  }),
 });
 
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
@@ -200,6 +320,13 @@ export function attackSfxFor(phase) {
       return MASON_ATTACK_IDS.dash;
     case 'halt':
       return MASON_ATTACK_IDS.halt;
+    case 'feint':
+    case 'crouch':
+    case 'leap':
+    case 'land':
+    case 'gone':
+    case 'ambush':
+      return MASON_ATTACK_IDS[phase];
     default:
       return '';
   }

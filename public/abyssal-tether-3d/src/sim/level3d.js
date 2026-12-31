@@ -21,6 +21,7 @@ import { U, DIFFICULTY } from './config3d.js';
 import { LEVEL_DATA_3D } from '../data/level-data-3d.js';
 import { buildEdges, edgeQuery } from './climbEdges.js';
 import { buildMovers, poseAll } from './movers3d.js';
+import { setPieceBoxes } from './setPiecePlan.js';
 
 /** Vertical bucket size (m). */
 const BUCKET = 8;
@@ -406,6 +407,10 @@ export class Level3D {
     // dressing planner treats them as walls); querySolids() includes it, querySolidsStatic() does not.
     this.decorSolids = [];
     this._decorIndex = null;
+    // The set pieces (data/set-pieces.js, sim/setPiecePlan.js: furniture, tombs, machines) stand first in that list and stay in it
+    this.setPieces = Array.isArray(d.setPieces) ? d.setPieces : [];
+    this._setBoxes = 0;
+    if (this.setPieces.length) this._setBoxes = this.addDecorColliders(setPieceBoxes(this.setPieces, 'solid'), 'set');
     this._hazardIndex = new YIndex(this.hazards, (s) => s.minY, (s) => s.maxY);
     this._anchorIndex = new YIndex(
       this.anchors.filter((a) => !a.dynamic),
@@ -511,15 +516,15 @@ export class Level3D {
     return this._queryBoxes(this._solidIndex, minX, minY, minZ, maxX, maxY, maxZ, out);
   }
 
-  /** Adds colliding kit dressing: boxes [minX, minY, minZ, maxX, maxY, maxZ]. Returns how many were added. */
-  addDecorColliders(boxes) {
+  /** Adds colliding kit dressing: boxes [minX, minY, minZ, maxX, maxY, maxZ]. Returns how many were added. (tag 'set': the set pieces) */
+  addDecorColliders(boxes, tag = 'decor') {
     let n = 0;
     for (const b of boxes) {
       this.decorSolids.push({
         id: `dcr${this.decorSolids.length}`,
         kind: 'stone',
         decor: true,
-        tag: 'decor',
+        tag,
         minX: b[0],
         minY: b[1],
         minZ: b[2],
@@ -538,9 +543,9 @@ export class Level3D {
     return n;
   }
 
-  /** Drops every colliding kit piece (the view re-dresses the level). */
+  /** Drops every colliding kit piece (the view re-dresses the level); the set pieces are the level's own and stay. */
   clearDecorColliders() {
-    this.decorSolids.length = 0;
+    this.decorSolids.length = this._setBoxes;
     this._decorIndex = null;
   }
 

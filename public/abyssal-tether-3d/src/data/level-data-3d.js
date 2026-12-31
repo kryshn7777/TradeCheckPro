@@ -77,6 +77,7 @@
 
 import { BLOOD_TEXTS } from './blood-writing-3d.js';
 import { BOARD_TEXTS } from './board-writing-3d.js';
+import { SET_PIECES_CH1 } from './set-pieces.js';
 
 const solids = [];
 const hazards = [];
@@ -1377,6 +1378,7 @@ export const LEVEL_DATA_3D = {
   // The grate across the chamber mouth (closed by the Game on victory).
   gate: { minX: -6, maxX: 2, minY: -556, maxY: -548, minZ: 10, maxZ: 10.5 },
   stillLamp: { x: -3, y: -551.5, z: 26.5 },
+  setPieces: SET_PIECES_CH1, // furniture, tombs, machines (sim/setPiecePlan.js): solid, drawn by render/setPieces.js
   sections,
   solids,
   hazards,

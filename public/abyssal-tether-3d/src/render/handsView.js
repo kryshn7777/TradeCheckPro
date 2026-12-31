@@ -60,7 +60,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../sim/config3d.js';
 import { GEAR_TUNING, GEAR_URL, HandGear, loadGearGLTF, readPoses } from './handsGear.js';
 import { getGlassMaterial, patchGearSurface } from './gearSurface.js';
-import { REL, attachRelief } from './reliefMaps.js';
+import { REL, attachRelief, skinUnit } from './reliefMaps.js';
+import { STUFF, attachSubsurface, bakeThin } from './subsurface.js';
 
 const HANDS = ['left', 'right'];
 
@@ -873,6 +874,7 @@ export class HandsView {
       // fingerprints / scratches / dust / grain, cloth sheen, skin response (gearSurface.js; not on the brass lantern)
       if (wear) patchGearSurface(m);
       attachRelief(m, wear ? { layer: REL.LEATHER, metalLayer: REL.STEEL, slope: 0.6, cav: 0.6, wear: 0.3, tile: 0.8 } : { layer: REL.CERAMIC, metalLayer: REL.BRASS, slope: 0.7, wear: 0.5, tile: 0.7 });
+      if (wear) attachSubsurface(m, { stuff: STUFF.skin, mask: 'gwSkin' });
       if (this._gearEnv) {
         m.envMap = this._gearEnv.texture;
         m.envMapIntensity = this.tuning.gearEnv;
@@ -899,6 +901,9 @@ export class HandsView {
       if (!node) throw new Error(`player_arms.glb: Arm_${h === 'left' ? 'L' : 'R'} missing`);
       node.parent.remove(node);
       gear[h] = new HandGear(h, node, poses, mats[h], GEAR_TUNING);
+      node.traverse((o) => {
+        if (o.isSkinnedMesh) bakeThin(o.geometry, skinUnit(o)); // fingers let the lantern through (subsurface.js)
+      });
       if (gear[h].ecgMesh) {
         const em = new MeshBasicMaterial({ map: this._ecgPlaceholder, toneMapped: false, fog: false });
         em.transparent = true; // alpha stays 1: draw order only (see HANDS_RENDER_ORDER_XR)

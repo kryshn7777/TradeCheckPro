@@ -17,6 +17,8 @@
  *   X                       → bag: stop applying (taking damage stops it too)
  *   G                       → THE KNOCKER (sim/knocker3d.js): hold to charge (an aim arc shows), release to throw; a tap lobs it
  *   V                       → THE HOOD (sim/lanternHood.js): hold to cover the lantern (Settings: Hold / Toggle)
+ *   Z / middle button       → TETHERS.md: press = shoot the first end, hold and point somewhere, release = the second end bites there
+ *   Tab (or U), held        → haul on every tether             X → cut them all (when no bag item is being applied)
  *   5 6 7 / T               → SOLDIER_WEAPONS.md: G uses the knocker / a grenade (thrown the same way) / the revolver (fires along the
  *                             view centre); T cycles them
  *
@@ -92,6 +94,9 @@ const KEY_TO_CODE = {
   6: 'Digit6',
   7: 'Digit7',
   t: 'KeyT',
+  z: 'KeyZ',
+  u: 'KeyU',
+  Tab: 'Tab',
 };
 
 export function codeOf(e) {
@@ -102,7 +107,7 @@ export function codeOf(e) {
 }
 
 /** Keys whose browser default (page scroll, focus move) must not happen during play. */
-const PREVENT_IN_GAME = { Space: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
+const PREVENT_IN_GAME = { Space: 1, Tab: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
 
 /** Keys the game reacts to (anything else is ignored entirely). */
 const BAG_SLOT_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
@@ -120,6 +125,9 @@ const GAME_KEYS = {
   Digit7: 1,
   KeyT: 1,
   KeyG: 1,
+  KeyZ: 1, // TETHERS.md: the tether (held) ...
+  KeyU: 1, // ... and the haul (read by the InputManager each frame)
+  Tab: 1,
   KeyV: 1, // THE HOOD (held; read by the InputManager each frame)
   KeyB: 1,
   KeyX: 1,
@@ -387,6 +395,11 @@ export class DesktopInput {
     if (e.repeat || wasDown) return;
     // The bag keys act on the run only (the Game ignores them elsewhere); they are not a "press any key".
     if (code === 'KeyV') return; // THE HOOD: a held key, read each frame (not a "press any key")
+    if (code === 'Tab' || code === 'KeyU') return; // the haul: held
+    if (code === 'KeyZ') {
+      if (!ui && !xr) im._tetherEdge(true); // TETHERS.md: the first end goes, the release sends the second
+      return;
+    }
     if (code === 'KeyG') {
       if (!ui && !xr) im._knockEdge(true); // the knocker: held = charging, the release throws (inputManager.js)
       return;
@@ -457,6 +470,7 @@ export class DesktopInput {
     const code = codeOf(e);
     if (!code) return;
     delete this.keys[code];
+    if (code === 'KeyZ' && typeof this.im._tetherEdge === 'function') this.im._tetherEdge(false);
     if (code === 'KeyG' && typeof this.im._knockEdge === 'function') this.im._knockEdge(false);
     if (code === 'ShiftLeft' || code === 'ShiftRight') {
       // Some layouts swallow the second Shift's keyup; both sides release together.
@@ -501,6 +515,14 @@ export class DesktopInput {
       // Lock keeps failing: this click also fires, and we keep asking in the background.
       this.requestLock();
     }
+    if (e.button === 1) {
+      // TETHERS.md: the middle button is the tether (and not the browser's scroll compass)
+      if (e.preventDefault) e.preventDefault();
+      this.mouse.mid = true;
+      im._edge('any');
+      im._tetherEdge(true);
+      return;
+    }
     const hand = e.button === 0 ? 'right' : e.button === 2 ? 'left' : null;
     if (!hand) return;
     if (e.preventDefault) e.preventDefault();
@@ -511,6 +533,11 @@ export class DesktopInput {
   }
 
   onMouseUp(e) {
+    if (e.button === 1 && this.mouse.mid) {
+      this.mouse.mid = false;
+      this.im._tetherEdge(false);
+      return;
+    }
     const hand = e.button === 0 ? 'right' : e.button === 2 ? 'left' : null;
     if (!hand || !this.mouse[hand]) return;
     this.mouse[hand] = false;

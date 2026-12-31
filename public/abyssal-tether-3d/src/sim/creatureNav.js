@@ -307,6 +307,36 @@ export class SurfaceNav {
     return best;
   }
 
+  /** Every node of `region` (-1: any) within `r` m of a point, into `out` (as many as fit); returns how many. */
+  collect(x, y, z, r, region, out) {
+    const inv = this._inv;
+    const ix = Math.floor(x * inv);
+    const iy = Math.floor(y * inv);
+    const iz = Math.floor(z * inv);
+    const rings = Math.max(1, Math.ceil(r * inv));
+    const r2 = r * r;
+    let n = 0;
+    for (let dx = -rings; dx <= rings; dx++) {
+      for (let dy = -rings; dy <= rings; dy++) {
+        for (let dz = -rings; dz <= rings; dz++) {
+          const l = this._map.get(this._key(ix + dx, iy + dy, iz + dz));
+          if (!l) continue;
+          for (let q = 0; q < l.length; q++) {
+            const j = l[q];
+            if (region >= 0 && this.region[j] !== region) continue;
+            const ax = this.px[j] - x;
+            const ay = this.py[j] - y;
+            const az = this.pz[j] - z;
+            if (ax * ax + ay * ay + az * az > r2) continue;
+            if (n >= out.length) return n;
+            out[n++] = j;
+          }
+        }
+      }
+    }
+    return n;
+  }
+
   /**
    * The node to head for to reach a target hanging in the air at (x, y, z): among the nodes nearest to it, the one with the best
    * view of it (a clear line, then the shortest). -1 when no node lies within `maxDist`.

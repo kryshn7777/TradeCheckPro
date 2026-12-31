@@ -61,6 +61,11 @@ export class Holster3D {
     return !any;
   }
 
+  /** Draws gun i (0 left, 1 right): something else than a rope shot needs it (TETHERS.md). */
+  draw(i) {
+    if (this.enabled) this._set(i, true);
+  }
+
   _set(i, want) {
     if (this.out[i] === want) return;
     this.out[i] = want;

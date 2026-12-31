@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { patchMaterial } from './materials.js';
 import { REL, attachRelief } from './reliefMaps.js';
+import { STUFF, attachSubsurface, bakeThin } from './subsurface.js';
 import { WindowPack } from './windowPack.js';
 import { planRemains, REMAINS } from '../sim/remainsPlan.js';
 
@@ -211,6 +212,7 @@ export class RemainsView {
         mat.vertexColors = !!base.geometry.getAttribute('color');
         patchMaterial(mat, { lit: true, grade: true, wetMin: 0.1 });
         attachRelief(mat, { layer: REL.BONE, slope: 1.2, rm: 0.5 }); // striated, pored, foxed
+        attachSubsurface(mat, { stuff: STUFF.bone, gain: 0.8 }); // ribs and finger bones let the lantern through, a skull its edge
         const ls = this.game.renderer && this.game.renderer.lanternShadow;
         if (ls && typeof ls.attach === 'function') ls.attach(mat);
         pack = new WindowPack(mat, 'remains-skeletons');
@@ -220,6 +222,7 @@ export class RemainsView {
       const box = new THREE.Box3().setFromObject(base); // metres, in the model's own frame (the node transform applied)
       const top = box.max.y;
       const nodeM = base.matrixWorld.clone();
+      bakeThin(base.geometry, new THREE.Vector3().setFromMatrixScale(nodeM).x); // the pack carries it along
       const rec = { base, kind: grp.kind, items, top, mats: new Float32Array(items.length * 16) };
       this.byKind.set(base.name, rec);
       // the matrices of every item, once
