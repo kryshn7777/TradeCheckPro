@@ -1,0 +1,66 @@
+:root { color-scheme: dark; --ink: #ece4d6; --dim: #a89d8b; --red: #c5402c; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #050505; overflow: hidden; overscroll-behavior: none; color: var(--ink); font: 16px/1.45 ui-serif, 'Iowan Old Style', Palatino, 'Palatino Linotype', Georgia, serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.hud, .touch, .black { position: fixed; inset: 0; pointer-events: none; }
+.hud { opacity: 0; transition: opacity .6s; }
+.hud.on { opacity: 1; }
+.dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgb(236 228 214 / .45); transition: width .12s, height .12s, margin .12s, background .12s; }
+.dot.reach { width: 14px; height: 14px; margin: -7px; background: transparent; box-shadow: 0 0 0 1.5px rgb(236 228 214 / .75), 0 0 3px 1.5px rgb(0 0 0 / .35); }
+.dot.roped { opacity: .35; }
+.arc { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; opacity: 0; transition: opacity .3s; }
+.arc.on { opacity: .85; }
+.arc circle { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 113; transform: rotate(-90deg); transform-origin: center; }
+.arc.low circle { stroke: var(--red); }
+.life { position: absolute; left: 50%; top: max(18px, env(safe-area-inset-top)); width: min(220px, 40vw); height: 3px; margin-left: calc(min(220px, 40vw) / -2); background: rgb(255 255 255 / .14); opacity: 0; transition: opacity .5s; }
+.life.on { opacity: 1; }
+.life i { display: block; height: 100%; background: var(--red); transform-origin: left; transition: transform .2s; }
+.depth { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: 20px; color: var(--dim); font-size: 15px; text-shadow: 0 0 6px #000; font-variant-numeric: tabular-nums; }
+.depth b { color: var(--ink); font-weight: 400; font-size: 26px; }
+.flares { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: 62px; display: flex; gap: 6px; }
+.flares i { width: 4px; height: 18px; border-radius: 2px; background: linear-gradient(#ffb08a 0 4px, #a5281a 4px); box-shadow: 0 0 4px #000; }
+.place { position: absolute; left: 0; right: 0; top: 24%; text-align: center; opacity: 0; text-shadow: 0 0 14px #000; }
+.place b { display: block; font-size: clamp(28px, 5vw, 46px); font-weight: 400; letter-spacing: .01em; }
+.place span { color: var(--dim); }
+.place.on { animation: place 5s ease both; }
+@keyframes place { 0%, 100% { opacity: 0; } 18%, 68% { opacity: 1; } }
+.hint { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); width: max-content; max-width: min(620px, 86vw); text-align: center; font-size: 18px; text-shadow: 0 0 8px #000, 0 0 2px #000; opacity: 0; transition: opacity .5s; }
+.hint.on { opacity: 1; }
+kbd { font: inherit; padding: 0 .4em; border: 1px solid rgb(236 228 214 / .5); border-radius: 4px; background: rgb(0 0 0 / .35); }
+.menu { position: fixed; inset: 0; display: none; overflow: auto; }
+.menu.on { display: grid; }
+.menu.veil { background: linear-gradient(90deg, rgb(3 3 3 / .88), rgb(3 3 3 / .5) 55%, rgb(3 3 3 / .1)); }
+.card { align-self: center; padding: 32px clamp(24px, 8vw, 120px); max-width: 720px; }
+h1 { margin: 0 0 6px; font-size: clamp(56px, 11vw, 120px); line-height: .95; font-weight: 400; letter-spacing: -.02em; }
+.sub { margin: 0 0 26px; color: #cfc4b2; font-size: 19px; max-width: 34em; text-wrap: pretty; }
+button { font: inherit; color: var(--ink); background: rgb(20 18 15 / .55); border: 1px solid rgb(236 228 214 / .32); border-radius: 6px; padding: 10px 20px; cursor: pointer; }
+button:hover, button:focus-visible { border-color: var(--ink); outline: none; }
+button.main { background: var(--ink); color: #14110d; border-color: var(--ink); }
+button.main:hover { background: #fff; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 18px; margin: 0; font-size: 15.5px; }
+dt { color: var(--ink); } dd { margin: 0; color: var(--dim); }
+.set { display: grid; gap: 8px; margin-bottom: 24px; }
+.opt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.opt span { width: 104px; color: var(--dim); }
+.opt button { padding: 4px 12px; font-size: 15px; }
+.opt button.on { background: rgb(236 228 214 / .9); color: #14110d; }
+.opt input { width: 190px; accent-color: var(--ink); }
+.load { width: min(320px, 60vw); height: 2px; background: rgb(255 255 255 / .16); margin: 22px 0 10px; }
+.load i { display: block; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .25s; }
+.black { background: #000; opacity: 0; transition: opacity .9s; }
+.black.on { opacity: 1; }
+.black.white { background: #f1f5f4; }
+.touch { display: none; }
+.is-touch .touch.on { display: block; }
+.touch .b { position: absolute; pointer-events: auto; width: 66px; height: 66px; padding: 0; border-radius: 50%; font-size: 15px; background: rgb(12 11 10 / .38); touch-action: none; }
+.touch .b.on { background: rgb(236 228 214 / .34); }
+.touch .big { width: 88px; height: 88px; right: 96px; bottom: 92px; }
+.touch .l4 { right: 20px; bottom: 152px; } .touch .l5 { right: 20px; bottom: 72px; } .touch .l3 { right: 118px; bottom: 16px; }
+.touch .s { width: 54px; height: 54px; font-size: 13px; } .touch .l1 { right: 20px; bottom: 236px; } .touch .l2 { right: 100px; bottom: 196px; }
+.touch .p { width: 40px; height: 40px; right: max(14px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); font-size: 12px; }
+.stick { position: absolute; left: -58px; top: -58px; width: 116px; height: 116px; border-radius: 50%; border: 1.5px solid rgb(236 228 214 / .3); opacity: 0; }
+.stick i { position: absolute; left: 33px; top: 33px; width: 48px; height: 48px; border-radius: 50%; background: rgb(236 228 214 / .28); }
+.is-touch .depth { right: auto; left: 20px; bottom: 16px; } .is-touch .flares { right: auto; left: 22px; bottom: 58px; }
+.is-touch .hint { bottom: auto; top: 15%; font-size: 16px; }
+@media (max-height: 460px) { .card { padding-block: 14px; } h1 { font-size: 48px; } .sub { margin-bottom: 12px; font-size: 16px; } dl { font-size: 14px; } .touch .l1 { bottom: 224px; right: 96px; } .touch .l2 { bottom: 190px; right: 156px; } }

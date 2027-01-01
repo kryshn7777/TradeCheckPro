@@ -1,0 +1,191 @@
+/** PITCH - the checks: node tools/pitch/test.mjs (about ten seconds, no browser) */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { Player, wakes } from '../../public/pitch/src/player.js';
+import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js';
+import { descend } from './bot.mjs';
+import { loadCave, loadNav, readPack } from './node-cave.mjs';
+
+const c = loadCave();
+const net = loadNav();
+const nav = CaveNav.from(c, net);
+const none = { fx: 0, fz: 0 };
+const diff = { key: 'normal', creature: { enabled: true, speed: 0.92, aggression: 1, staminaDrain: 1, staminaRegen: 1, killRadius: 2.2 } };
+let failed = 0;
+const test = (name, fn) => {
+  const t = performance.now();
+  try {
+    const note = fn();
+    console.log(`ok    ${name}${note ? ` (${note})` : ''} ${(performance.now() - t).toFixed(0)} ms`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 3).join('\n      ')}`);
+  }
+};
+const random = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+
+test('ten rooms, each below the one before, each with its mesh', () => {
+  assert.equal(c.rooms.length, 10);
+  let all = 0;
+  for (const [i, r] of c.rooms.entries()) {
+    if (i) assert.ok(r.guide[0][1] < c.rooms[i - 1].guide[0][1], r.id);
+    const m = readPack(r.id);
+    const T = m.head.chunks.reduce((a, k) => a + k[1], 0) / 3;
+    all += T;
+    assert.ok(T > 40000 && T < 600000, `${r.id}: ${T} triangles`);
+  }
+  return `${(all / 1e6).toFixed(2)} million triangles`;
+});
+
+test('start and exit are in the open', () => {
+  const p = new Player(c);
+  const W = wakes(c);
+  for (const [k, r] of c.rooms.entries()) {
+    p.place(...W[k]);
+    assert.equal(c.roomAt(p.x, p.y + 1, p.z), k, `${r.id}: wakes in another room`);
+    for (let i = 0; i < 90; i++) p.update(1 / 60, none);
+    assert.ok(c.dist(p.x, p.y + 0.9, p.z) > 0.25 && p.ground && p.health === 100, `${r.id}: a bad place to wake`);
+  }
+  assert.ok(c.dist(c.goal[0], c.goal[1] + 1, c.goal[2]) > 0.3);
+  assert.ok(c.spawn[1] - c.goal[1] > 240);
+});
+
+test('the download stays small', () => {
+  const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(`${d}/${e.name}`) : fs.statSync(`${d}/${e.name}`).size), 0);
+  const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20;
+  assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
+  // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
+  const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
+  const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
+  const first = tex.reduce((a, f) => a + of(`assets/tex/${f}`), 0) + ['field', 'nav', 'mouth', 'choke'].reduce((a, f) => a + of(`data/${f}.bin.gz`), 0);
+  assert.ok(first < 48, `${first.toFixed(1)} MB before one can start`);
+  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start`;
+});
+
+test('the main menu of The Lantern leads here, and back', () => {
+  const read = (f) => fs.readFileSync(new URL(`../../public/${f}`, import.meta.url), 'utf8');
+  const there = read('abyssal-tether-3d/src/ui/ui3d.js');
+  assert.match(there, /data-action="cave"/);
+  for (const [text, from] of [[there, 'abyssal-tether-3d'], [read('pitch/src/main.js'), 'pitch']]) {
+    const to = text.match(/location\.assign\(new URL\('([^']+)'/)[1];
+    assert.ok(fs.existsSync(new URL(`../../public/${from}/${to}`, import.meta.url)), to);
+  }
+});
+
+test('the way down can be played from top to bottom, without dying and without getting stuck', () => {
+  const r = descend(c, net.way);
+  assert.ok(r.ok, JSON.stringify(r).slice(0, 300));
+  assert.equal(r.deaths + r.stuck.length, 0, JSON.stringify(r));
+  assert.equal(Object.keys(r.rooms).length, 10);
+  return `${r.t.toFixed(0)} s for a robot, ${r.hooks} hooks`;
+});
+
+test('whatever you do, you are never inside the rock', () => {
+  const R = random(7);
+  let worst = 9;
+  for (const r of c.rooms)
+    for (let n = 0; n < 4; n++) {
+      const g = r.guide[Math.floor(R() * r.guide.length)];
+      const p = new Player(c);
+      p.place(g[0], g[1] + 0.4, g[2]);
+      const i = { ...none };
+      for (let f = 0; f < 900; f++) {
+        if (f % 25 === 0) Object.assign(i, { fx: R() * 2 - 0.6, fz: R() * 2 - 1, run: R() > 0.5, jump: R() > 0.7, up: R() > 0.6, down: R() > 0.7, grip: R() > 0.6, crouch: R() > 0.8 });
+        if (f % 40 === 0) {
+          p.yaw = R() * 6.28;
+          p.pitch = R() * 2.6 - 1.2;
+          p.fire();
+        }
+        p.update(1 / 60, i);
+        p.health = 100;
+        assert.ok(Number.isFinite(p.x + p.y + p.z + p.vx), `${r.id}: broken numbers`);
+        worst = Math.min(worst, c.dist(p.x, p.y + p.h * 0.5, p.z));
+      }
+    }
+  assert.ok(worst > 0.05, `${worst.toFixed(2)} m from the rock at worst`);
+  return `never nearer than ${worst.toFixed(2)} m`;
+});
+
+test('a step down does not hurt, a long fall does', () => {
+  const fall = (h) => {
+    const flat = Object.create(c, { dist: { value: (x, y) => y }, normal: { value: (x, y, z, o) => ((o.x = o.z = 0), (o.y = 1), y) }, ray: { value: (x, y, z, dx, dy) => (dy < 0 ? y / -dy : Infinity) }, water: { value: [] } });
+    const p = new Player(flat);
+    p.y = h;
+    for (let i = 0; i < 400; i++) p.update(1 / 60, none);
+    return p.health;
+  };
+  assert.equal(fall(3.5), 100);
+  assert.ok(fall(8) < 100 && fall(8) > 10, `8 m: ${fall(8)}`);
+  assert.equal(fall(20), 0);
+  return `8 m leaves ${fall(8).toFixed(0)}`;
+});
+
+test('the Mason can reach every room', () => {
+  assert.equal(nav.regions, 1);
+  const per = c.rooms.map(() => 0);
+  for (let i = 0; i < nav.count; i++) per[c.roomAt(nav.px[i], nav.py[i], nav.pz[i])]++;
+  assert.ok(Math.min(...per) > 40, per.join(' '));
+  return `${nav.count} places`;
+});
+
+for (const id of Object.keys(HABITS))
+  test(`the Mason hunts in ${id}: finds you, strikes, leaves you alone, keeps to the rock`, () => {
+    const r = c.rooms.find((q) => q.id === id);
+    const g = r.guide[Math.floor(r.guide.length / 2)];
+    const m = new CaveMason(c, nav, diff, { emit() {}, on() {} }, { seed: 3 });
+    const p = new Player(c);
+    p.place(g[0], g[1] + 0.4, g[2]);
+    const b = { x: p.x, y: p.y + 1.1, z: p.z, vx: 0, vy: 0, vz: 0, alive: true };
+    let first = 0;
+    let second = 0;
+    let inside = 0;
+    let float = 0;
+    let n = 0;
+    for (let i = 1; i < 60 * 90 && !second; i++) {
+      m.update(1 / 60, b, i / 60);
+      if (m.caughtPlayer) {
+        if (first) second = i / 60;
+        else first = i / 60;
+        m.bit();
+      }
+      if (!m.inPlay) continue;
+      n++;
+      const d = c.dist(m.x, m.y, m.z);
+      if (d < 0) inside++;
+      if (d > 3) float++;
+    }
+    assert.ok(first > 3 && first < 45, `first strike at ${first}`);
+    assert.ok(!second || second - first > 12, `struck again after ${(second - first).toFixed(1)} s`);
+    assert.equal(inside, 0, 'its head went into the rock');
+    assert.ok(float / n < 0.06, `${((float / n) * 100).toFixed(1)} % of the time in the air`);
+    return `strikes at ${first.toFixed(0)} s${second ? ` and ${second.toFixed(0)} s` : ''}`;
+  });
+
+test('it crosses the wall before you, seen, then is gone', () => {
+  const seen = [];
+  for (const [id, k] of [['pitch', 3], ['glow', 2]]) {
+    const g = c.rooms.find((q) => q.id === id).guide[k];
+    const m = new CaveMason(c, nav, diff, { emit() {}, on() {} }, { seed: 5 });
+    const b = { x: g[0], y: g[1] + 1, z: g[2], vx: 0, vy: 0, vz: 0, alive: true };
+    m.update(1 / 60, b, 0);
+    let ok = false;
+    for (let a = 0; a < 24 && !ok; a++) ok = m.passNear(b, { x: Math.sin(a), y: 0, z: Math.cos(a) }, 5);
+    assert.ok(ok, `${id}: no way found`);
+    let s = 0;
+    let i = 0;
+    for (; i < 60 * 30 && m.parade; i++) {
+      m.update(1 / 60, b, i / 60);
+      if (!m.parade) break;
+      if (!m._losBlocked()) s++;
+      const d = c.dist(m.x, m.y, m.z);
+      assert.ok(d > 0.3, `${id}: into the rock (${d.toFixed(2)} at ${[m.x, m.y, m.z].map((v) => v.toFixed(1))}, ${i})`);
+    }
+    assert.ok(!m.parade, `${id}: it never arrives`);
+    assert.ok(s > 60, `${id}: seen for ${s} frames`);
+    seen.push(`${(s / 60).toFixed(0)} s`);
+  }
+  return `seen for ${seen.join(' and ')}`;
+});
+
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);

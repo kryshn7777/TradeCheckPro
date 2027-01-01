@@ -541,7 +541,7 @@ const MARKUP = `
   <div class="menu-wrap">
     <header class="title-block">
       <p class="kicker">The Underspire</p>
-      <h1 class="game-title"><span class="title-word title-a">Abyssal</span><span class="title-tether" aria-hidden="true"><i></i><b></b><i></i></span><span class="title-word title-b"><span class="title-b-text">Tether</span><span class="vr-mark">VR</span></span></h1>
+      <h1 class="game-title"><span class="title-word title-b"><span class="title-b-text">The</span></span><span class="title-tether" aria-hidden="true"><i></i><b></b><i></i></span> <span class="title-word title-a">Lantern<span class="vr-mark">VR</span></span></h1>
       <p class="tagline">A lantern, a line, and a long way down. No one has climbed back. You have tried.</p>
       <p class="mission">Perennial · Expedition 41 · The Underspire · Descent authorised</p>
     </header>
@@ -549,6 +549,7 @@ const MARKUP = `
       <button class="btn btn-primary btn-continue" type="button" data-action="continue-run" hidden data-autofocus><span class="btn-label">Continue</span><span class="btn-sub menu-continue-sub"></span></button>
       <button class="btn btn-primary btn-start" type="button" data-action="start" data-autofocus><span class="btn-label menu-start-label">Begin descent</span><span class="btn-sub menu-start-sub">Normal</span></button>
       <button class="btn btn-vr" type="button" data-action="enter-vr" hidden><span class="btn-vr-icon" aria-hidden="true">${HEADSET_SVG}</span><span class="btn-label">Enter VR</span><span class="btn-sub">Put on the headset · Meta Quest</span></button>
+      <button class="btn menu-cave" type="button" data-action="cave"><span class="btn-label">Pitch · The Cave</span><span class="btn-sub menu-cave-sub">A separate level · 255 m down through real rock</span></button>
       <button class="btn menu-diff" type="button" data-action="difficulty"><span class="btn-label">Difficulty</span></button>
       <button class="btn" type="button" data-action="sandbox"><span class="btn-label">Sandbox</span><span class="btn-sub">No predator</span></button>
       <button class="btn" type="button" data-action="controls"><span class="btn-label">Controls</span></button>
@@ -746,10 +747,10 @@ position:fixed;inset:0;z-index:20;pointer-events:none;font-family:var(--fu);font
 .at3d-ui .title-block{display:flex;flex-direction:column;align-items:center;gap:.55em;text-align:center}
 .at3d-ui .game-title{display:flex;flex-direction:column;align-items:center;margin:0;font-size:1em;font-family:var(--fd);font-weight:700;line-height:.92;text-transform:uppercase;color:#cfc5b1;text-shadow:0 -1px 0 rgba(0,0,0,.95),0 1px 0 rgba(255,236,200,.16),0 2px 1px rgba(0,0,0,.5),0 12px 34px rgba(0,0,0,.9)}
 .at3d-ui .title-word{display:block;white-space:nowrap}
-.at3d-ui .title-a{font-size:clamp(2.4em,10vmin,5.6em);letter-spacing:.1em;margin-right:-.1em}
-.at3d-ui .title-b{position:relative;font-size:clamp(1.4em,5.2vmin,2.9em);color:#b8ae9a}
+.at3d-ui .title-a{position:relative;font-size:clamp(2.4em,10vmin,5.6em);letter-spacing:.1em;margin-right:-.1em}
+.at3d-ui .title-b{font-size:clamp(1.4em,5.2vmin,2.9em);color:#b8ae9a}
 .at3d-ui .title-b-text{letter-spacing:.62em;margin-right:-.62em}
-.at3d-ui .vr-mark{position:absolute;left:100%;top:50%;transform:translate(.8em,-52%);padding:.12em .32em .08em;font:800 .5em/1 var(--fu);letter-spacing:.08em;color:var(--amber);border:2px solid var(--amber);border-radius:4px;text-shadow:none;box-shadow:0 0 14px rgba(224,160,80,.35),inset 0 0 8px rgba(224,160,80,.18)}
+.at3d-ui .vr-mark{position:absolute;right:.45em;bottom:calc(100% + .5em);padding:.12em .32em .08em;font:800 .26em/1 var(--fu);letter-spacing:.08em;color:var(--amber);border:2px solid var(--amber);border-radius:4px;text-shadow:none;box-shadow:0 0 14px rgba(224,160,80,.35),inset 0 0 8px rgba(224,160,80,.18)}
 .at3d-ui .title-tether{display:flex;align-items:center;justify-content:center;width:100%;height:1.3em;margin:.32em 0 .34em}
 .at3d-ui .title-tether i{flex:1;max-width:7.5em;height:1px;background:linear-gradient(90deg,transparent,rgba(232,220,192,.45))}
 .at3d-ui .title-tether i:last-child{background:linear-gradient(270deg,transparent,rgba(232,220,192,.45))}
@@ -758,7 +759,7 @@ position:fixed;inset:0;z-index:20;pointer-events:none;font-family:var(--fu);font
 .at3d-ui .tagline{margin:0;font:italic 400 1em/1.35 var(--fd);color:var(--ink-2);letter-spacing:.03em}
 .at3d-ui .mission{margin:.35em 0 0;font:600 .7em/1.3 ui-monospace,'SF Mono',Menlo,Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--verdigris-2)}
 .at3d-ui .menu-actions{display:grid;grid-template-columns:1fr 1fr;gap:.55em;width:100%}
-.at3d-ui .menu-actions .btn-start,.at3d-ui .menu-actions .btn-vr{grid-column:1/-1}
+.at3d-ui .menu-actions .btn-start,.at3d-ui .menu-actions .btn-vr,.at3d-ui .menu-actions .menu-cave{grid-column:1/-1}
 .at3d-ui .menu-actions .btn-start{min-height:max(52px,3.4em);align-items:center;text-align:center}
 .at3d-ui .menu-actions .btn-start .btn-label{font-size:1.08em;letter-spacing:.16em}
 .at3d-ui .menu-actions .btn:not(.btn-start):not(.btn-vr){align-items:center;text-align:center}
@@ -1121,6 +1122,8 @@ export class UI3D {
       vHealth: q('.v-health'),
       vItems: q('.v-items'),
       vrBtn: q('.menu-actions [data-action="enter-vr"]'),
+      caveBtn: q('.menu-cave'),
+      caveSub: q('.menu-cave-sub'),
       vrReturn: [...this.root.querySelectorAll('.btn-vr-return')],
       vrNote: q('.vr-note'),
       bestStrip: q('.best-strip'),
@@ -1557,6 +1560,8 @@ export class UI3D {
       d.continueBtn.removeAttribute('data-autofocus');
       if (!this._vrFirst()) d.startBtn.classList.add('btn-primary');
     }
+    d.caveBtn.hidden = BUILD.channel === 'release'; // (the store build carries this game alone)
+    d.caveSub.textContent = `A separate level · 255 m down through real rock${this._vrFirst() ? ' · flat screen' : ''}`;
     d.updateBtn.hidden = !this._updateReady || this._xr;
     d.aboutSub.hidden = !this._updateReady;
     // With VR first on the menu, the flat run says what it is.
@@ -2855,6 +2860,11 @@ export class UI3D {
         break;
       case 'sandbox':
         this._startRun('sandbox', fromVR);
+        break;
+      case 'cave':
+        // PITCH, the cave: a level with a page of its own beside this one (public/pitch)
+        if (navigator.onLine === false) this.showToast('The cave needs an internet connection.', 4);
+        else location.assign(new URL('../pitch/index.html', location.href).href);
         break;
       case 'set-chapter':
         if (typeof game.setChapter === 'function' && game.setChapter(Number(d.chapter) === 2 ? 2 : 1)) {
@@ -4170,10 +4180,10 @@ export class UI3D {
     ctx.shadowColor = 'rgba(0,0,0,0.95)';
     ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 8;
-    txt(ctx, 'ABYSSAL', cx + 8, 158, `700 100px ${F_DISPLAY}`, COL.title, 'center', 0.1);
+    txt(ctx, 'LANTERN', cx + 8, 240, `700 100px ${F_DISPLAY}`, COL.title, 'center', 0.1);
     ctx.restore();
     // The tether between the words: line, lamp, line.
-    const ly = 186;
+    const ly = 142;
     for (const sgn of [-1, 1]) {
       const g = ctx.createLinearGradient(cx + sgn * 190, 0, cx + sgn * 26, 0);
       g.addColorStop(0, 'rgba(232,220,192,0)');
@@ -4189,22 +4199,22 @@ export class UI3D {
     ctx.fill();
     ctx.restore();
     const tf = `700 50px ${F_DISPLAY}`;
-    const tw = measure(ctx, 'TETHER', tf, 0.62);
+    const tw = measure(ctx, 'THE', tf, 0.62);
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.9)';
     ctx.shadowBlur = 16;
     ctx.shadowOffsetY = 6;
-    txt(ctx, 'TETHER', cx - tw / 2 + 15, 252, tf, COL.titleB, 'left', 0.62);
+    txt(ctx, 'THE', cx - tw / 2 + 15, 116, tf, COL.titleB, 'left', 0.62);
     ctx.restore();
     // The "VR" mark.
-    const bx = cx + tw / 2 + 4;
-    rr(ctx, bx, 214, 66, 44, 6);
+    const bx = cx + measure(ctx, 'LANTERN', `700 100px ${F_DISPLAY}`, 0.1) / 2 + 22;
+    rr(ctx, bx, 184, 66, 44, 6);
     ctx.lineWidth = 3;
     ctx.strokeStyle = COL.amber;
     ctx.stroke();
     ctx.fillStyle = 'rgba(224,160,80,0.12)';
     ctx.fill();
-    txt(ctx, 'VR', bx + 33, 247, `800 30px ${F_UI}`, COL.amber, 'center', 0.06);
+    txt(ctx, 'VR', bx + 33, 217, `800 30px ${F_UI}`, COL.amber, 'center', 0.06);
     // the Expedition frame: Perennial's mission brief where the tagline was (the DOM menu shows both)
     txt(ctx, 'PERENNIAL · EXPEDITION 41 · DESCENT AUTHORISED', cx, 302, `600 28px ${F_UI}`, COL.verdigris, 'center', 0.08, CW - 80);
 

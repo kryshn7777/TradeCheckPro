@@ -1,0 +1,340 @@
+/**
+ * PITCH - rock.js: what stone looks like. Seven scanned surfaces, laid on along the two sides a face turns to most (no stretching, no seams to hide), at three sizes:
+ * the bed, the surface, the grain. Which of them lies where, how wet it is, how closed in it is and how much light finds its way there was worked out by bake.py.
+ */
+import * as THREE from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+
+export const CLIFFS = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'marble_cliff_04']; // whole cliffs, at the size they are: bake.py cut their relief into the rock in the same place
+const SPAN = [10, 8.14, 5, 9]; // metres one picture covers (tools/pitch/field.py has the same)
+export const CLOSE = ['marble_rock_01', 'rock_face_03', 'lichen_rock', 'rocky_trail', 'ganges_river_pebbles', 'mossy_rock', 'gray_rocks']; // stone from an arm's length, and what lies on the ground
+const CLOSE_SPAN = [2, 2.7, 2, 2, 2.16, 3, 1.8];
+
+/** the pictures of one kind, stacked into one GPU texture */
+function stack(list) {
+  const f = list[0];
+  const mips = f.mipmaps.map((m, i) => {
+    const one = m.data.byteLength;
+    const data = new Uint8Array(one * list.length);
+    list.forEach((t, k) => data.set(new Uint8Array(t.mipmaps[i].data.buffer, t.mipmaps[i].data.byteOffset, one), k * one));
+    return { data, width: m.width, height: m.height };
+  });
+  const t = new THREE.CompressedArrayTexture(mips, f.image.width, f.image.height, list.length, f.format, f.type);
+  t.colorSpace = f.colorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = false;
+  t.needsUpdate = true;
+  for (const x of list) x.dispose();
+  return t;
+}
+
+async function load(renderer, base, vendor, sets, onStep) {
+  const k = new KTX2Loader().setTranscoderPath(`${vendor}addons/libs/basis/`).detectSupport(renderer);
+  const all = sets.reduce((a, l) => a + l.length, 0);
+  let n = 0;
+  const out = await Promise.all(sets.map((l) => Promise.all(l.map((f) => k.loadAsync(`${base}${f}.ktx2`).then((t) => (onStep?.(++n / all), t))))));
+  k.dispose();
+  return out.map((l) => {
+    const t = stack(l);
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    return t;
+  });
+}
+
+/** the stone, as uniforms every rock material shares: small pictures first; `finer()` puts the big ones in their place */
+export async function loadStone(renderer, base, vendor, onStep) {
+  const of = (names, s) => names.map((l) => `${l}_${s}`);
+  const [mc, mn, dc, dn] = await load(renderer, base, vendor, [of(CLIFFS, 'c'), of(CLIFFS, 'n'), of(CLOSE, 'c'), of(CLOSE, 'n')], onStep);
+  const u = { tMC: { value: mc }, tMN: { value: mn }, tDC: { value: dc }, tDN: { value: dn } };
+  const finer = async () => {
+    const [c, n] = await load(renderer, base, vendor, [of(CLIFFS, 'c2'), of(CLIFFS, 'n2')]);
+    for (const t of [c, n]) renderer.initTexture(t);
+    const old = [u.tMC.value, u.tMN.value];
+    u.tMC.value = c;
+    u.tMN.value = n;
+    for (const t of old) t.dispose();
+  };
+  return { u, finer };
+}
+
+/** shared by everything in the cave: the lamp, its light coming back off the rock, time */
+export const shared = {
+  uTime: { value: 0 },
+  uLampPos: { value: new THREE.Vector3() },
+  uLampDir: { value: new THREE.Vector3(0, 0, -1) },
+  uLampCol: { value: new THREE.Color() },
+  uBounceP: { value: new THREE.Vector3() },
+  uBounceC: { value: new THREE.Color() },
+  uShy: { value: new THREE.Vector4() }, // the glow-worms go dark where the Mason passes
+};
+
+export const NOISE = /* glsl */ `
+float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float n31(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
+
+/** light that is not the lamp's own beam: baked + what the beam throws back off the rock it hits */
+export const AMBIENT = /* glsl */ `
+uniform vec3 uBounceP, uBounceC;
+vec3 bounce(vec3 p, vec3 n){
+  vec3 d = uBounceP - p; float r = dot(d, d); d /= sqrt(r + 1e-4);
+  float w = dot(n, d) * .5 + .5;
+  return uBounceC * (w * w * .85 + .15) / (r + 2.2);
+}`;
+
+// a lamp has a size, and an eye closes: light does not grow without end as things come near it
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 3.2 )');
+
+/** flowstone: water left it there, a skin at a time */
+const CALCITE = /* glsl */ `
+float drops(vec3 p){ float r = n31(vec3(p.xz * 7., p.y * 1.1)); return n31(vec3(p.xz * 2.2, p.y * 30. + r * 5.)) * .55 + r * .9 + n31(p * vec3(26., 9., 26.)) * .22; }
+vec3 calcite(vec3 p, out vec3 b, out float rough, out float cav){
+  const float e = .011; float h = drops(p);
+  b = -(vec3(drops(p + vec3(e, 0, 0)), drops(p + vec3(0, e, 0)), drops(p + vec3(0, 0, e))) - h) / e * .021;
+  float slow = n31(p * vec3(.9, .28, .9) + 3.), band = n31(vec3(p.xz * 1.6, p.y * 5.5)), rust = smoothstep(.45, .8, n31(vec3(p.xz * 2.6, p.y * .5) + 9.) * .75 + slow * .35);
+  vec3 c = mix(vec3(.60, .52, .42), vec3(.80, .76, .69), smoothstep(.25, .75, slow * .6 + band * .4));
+  c = mix(c, vec3(.47, .27, .13), rust * .62);
+  c = mix(c, vec3(.24, .19, .15), smoothstep(.62, .85, n31(p * vec3(2.1, .5, 2.1) + 31.)) * .5);
+  c *= .80 + .26 * h; rough = .30 + .24 * n31(p * 5.) ; cav = clamp(.62 + h * .34, 0., 1.);
+  return c * .68;
+}`;
+
+export function rockMaterial(stone, room, tier, rooms) {
+  const L = room.look;
+  const before = rooms[Math.max(0, room.index - 1)].look;
+  const after = rooms[Math.min(rooms.length - 1, room.index + 1)].look;
+  const mid = (o) => new THREE.Vector3(...L.tint.map((v, i) => (v + o.tint[i]) / 2));
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  m.name = `rock:${room.id}`;
+  const u = {
+    ...shared,
+    ...stone.u,
+    uTint: { value: new THREE.Vector3(...L.tint) },
+    uTintA: { value: mid(before) },
+    uTintB: { value: mid(after) },
+    uWetK: { value: { throat: 0.7, sump: 0.8, pitch: 0.9, crystal: 0.75 }[room.id] ?? 0.9 },
+    uDrip: { value: new THREE.Vector3(...({ throat: [0.5, 0.42, 0.38], sump: [0.62, 0.66, 0.68], pitch: [0.6, 0.62, 0.63], glow: [0.72, 0.77, 0.78] }[room.id] || [1, 1, 1])) },
+    uWater: { value: room.water ? room.water.y : -1e4 },
+  };
+  const f = (v) => v.toFixed(4);
+  m.defines = {
+    LA: `${L.a}.`, LB: `${L.b}.`, LP: `${before.b}.`, LN: `${L.b}.`, SA: f(1 / SPAN[L.a]), SB: f(1 / SPAN[L.b]), SP: f(1 / SPAN[before.b]), SN: f(1 / SPAN[L.b]),
+    LD: `${L.d}.`, KD: L.d === 2 ? '.48' : '.72', KA: L.a === 0 && L.b === 2 ? '.80' : '1.', KB: L.a === 2 && L.b === 0 ? '.55' : L.a === 0 && L.b === 2 ? '1.55' : '1.', SD: f(1 / CLOSE_SPAN[L.d]), LF: `${L.floor}.`, SF: f(1 / CLOSE_SPAN[L.floor]), LE: `${L.extra}.`, SE: f(1 / CLOSE_SPAN[L.extra]),
+    ...(L.flow > 0 ? { FLOW: 1 } : {}), ...(tier.grain ? { GRAIN: 1 } : {}),
+  };
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aThin;\nattribute vec4 aLight, aMix, aKind;\nvarying vec4 vLight, vMix;\nvarying vec3 vW, vN; varying vec3 vK;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vMix = aMix; vW = position; vN = normal.xyz; vK = vec3(aKind.x * 255. / 64., aThin, (aKind.y * 255. - 128.) / 127.);');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+precision highp sampler2DArray;
+uniform sampler2DArray tMC, tMN, tDC, tDN;
+uniform vec3 uTint, uTintA, uTintB, uLampPos, uLampDir, uLampCol;
+uniform float uTime, uWater, uWetK; uniform vec3 uDrip;
+varying vec4 vLight, vMix; varying vec3 vW, vN; varying vec3 vK;
+${NOISE}
+${AMBIENT}
+${CALCITE}
+vec3 gN; ivec2 gAx; float gWet; float gCav; float gSun; float gSoft;
+// two sides of three: the ones the face looks to most. Every side has a place of its own in the pictures, and up is up in all of them
+struct Two { vec2 a, b, ax, ay, bx, by; float wa, wb; };
+Two g2;
+vec2 side(vec3 v, int k){ return k == 0 ? vec2(v.z, -v.y) : k == 1 ? v.xz : vec2(v.x, -v.y); }
+const vec3 PUT = vec3(0., 5.3, 11.7);
+void two(vec3 p, vec3 n){
+  vec3 dx = dFdx(p), dy = dFdy(p), a = abs(n);
+  int i = a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2);
+  int s = a.x < a.y ? (a.x < a.z ? 0 : 2) : (a.y < a.z ? 1 : 2);
+  int j = 3 - i - s; if (i == s) j = (i + 1) % 3;
+  gAx = ivec2(i, j);
+  g2.a = side(p, i) + PUT[i]; g2.ax = side(dx, i); g2.ay = side(dy, i);
+  g2.b = side(p, j) + PUT[j]; g2.bx = side(dx, j); g2.by = side(dy, j);
+  float w0 = pow(clamp((a[i] - .5773) / (1. - .5773), 0., 1.), 1.1), w1 = pow(clamp((a[j] - .5773) / (1. - .5773), 0., 1.), 1.1);
+  float t = w0 + w1 + 1e-4; g2.wa = clamp(w0 / t, 0., 1.); g2.wb = 1. - g2.wa;
+}
+vec4 col(sampler2DArray t, float l, float s){
+  vec4 c = vec4(0);
+  if (g2.wa > .02) c += g2.wa * textureGrad(t, vec3(g2.a * s, l), g2.ax * s, g2.ay * s);
+  if (g2.wb > .02) c += g2.wb * textureGrad(t, vec3(g2.b * s, l), g2.bx * s, g2.by * s);
+  return c;
+}
+vec3 lift(vec2 t, int k){ return k == 0 ? vec3(0, t.y, t.x) : k == 1 ? vec3(t.x, 0, -t.y) : vec3(t.x, t.y, 0); } // a picture's own bumps, turned onto the side it lies on
+// normal in xyz (what to add), roughness and closeness out
+vec3 nrm(sampler2DArray m, float l, float s, out vec2 ra){
+  vec3 n = vec3(0); ra = vec2(0);
+  if (g2.wa > .02){ vec4 t = textureGrad(m, vec3(g2.a * s, l), g2.ax * s, g2.ay * s); n += lift(t.xy * 2. - 1., gAx.x) * g2.wa; ra += t.zw * g2.wa; }
+  if (g2.wb > .02){ vec4 t = textureGrad(m, vec3(g2.b * s, l), g2.bx * s, g2.by * s); n += lift(t.xy * 2. - 1., gAx.y) * g2.wb; ra += t.zw * g2.wb; }
+  return n;
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+gN = normalize(vN);
+two(vW, normalize(gN + .8 * normalize(cross(dFdx(vW), dFdy(vW))) * (gl_FrontFacing ? 1. : -1.)));
+float far = length(vViewPosition), drip = step(1.5, vK.x), fl = vMix.y, ex = vMix.z, seam = abs(vK.z);
+vec2 ra = vec2(.8, 1.), r1; vec3 bump = vec3(0); vec4 c = vec4(0); gSoft = 0.; float relief = .5;
+vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
+#ifdef FLOW
+float cal = drip > .5 ? 1. : step(.02, ex) * .5 + step(.93, ex) * .5;
+#else
+float cal = drip;
+#endif
+if (cal < .98){
+  // the cliff
+  float wB = vMix.x;
+  vec4 cA = wB < .98 ? col(tMC, LA, SA) * vec4(vec3(KA), 1.) : vec4(0), cB = wB > .02 ? col(tMC, LB, SB) * vec4(vec3(KB), 1.) : vec4(0);
+  float k2 = n31(vW * 1.7) * .5 + n31(vW * 6.1) * .25 - .375, hA = cA.a + (1. - wB) * 1.3, hB = cB.a + (wB + k2 * .8 * step(.02, wB)) * 1.3, m0 = max(hA, hB) - .6;
+  vec2 ab = max(vec2(hA, hB) - m0, 0.); ab /= ab.x + ab.y;
+  c = cA * ab.x + cB * ab.y; ra = vec2(0);
+  if (ab.x > .02){ bump += nrm(tMN, LA, SA, r1) * ab.x; ra += r1 * ab.x; }
+  if (ab.y > .02){ bump += nrm(tMN, LB, SB, r1) * ab.y; ra += r1 * ab.y; }
+  if (seam > .02){ // where a room ends, its stone becomes the next one's
+    float l = vK.z > 0. ? LN : LP, k = vK.z > 0. ? SN : SP; vec4 e = col(tMC, l, k); float t = smoothstep(.35, .65, seam + (e.a - c.a) * .4);
+    if (t > .02){ c = mix(c, e, t); bump = mix(bump, nrm(tMN, l, k, r1), t); ra = mix(ra, r1, t); }
+  }
+  bump *= 1.1;
+  // the same stone from close by
+  float near = 1. - smoothstep(7., 20., far) * .75;
+  vec4 d = col(tDC, LD, SD); vec3 mean = textureLod(tDC, vec3(.5, .5, LD), 9.).rgb; relief = d.a;
+  float mine = 1. - seam * .8;
+  c.rgb *= mix(vec3(1.), clamp(d.rgb / (mean + .01), .25, 2.2), KD * near * mine);
+  bump += nrm(tDN, LD, SD, r1) * near * 1.05; ra = vec2(mix(ra.x, r1.x, .5), ra.y * mix(1., r1.y, near));
+  #ifdef GRAIN
+  if (far < 6.){ vec2 r3; float k = 1. - smoothstep(1.5, 6., far); vec4 g = col(tDC, 1., 1.9); bump += nrm(tDN, 1., 1.9, r3) * .95 * k; c.rgb *= mix(vec3(1.), clamp(g.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r3.y * .5), k * .75); }
+  #endif
+}
+#ifdef FLOW
+if (drip < .5) cal = smoothstep(.34, .60, ex + (n31(vW * vec3(9., 1.4, 9.)) * .6 + n31(vW * vec3(31., 6., 31.)) * .4 - .5) * .42 - (relief - .5) * .3) * (1. - smoothstep(.45, .8, fl));
+#endif
+if (fl > .02 && drip < .5){ // what lies on it
+  vec4 f = col(tDC, LF, SF); float t = smoothstep(.30, .70, fl + (f.a - relief) * .55);
+  if (t > .02){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), t); bump = mix(bump, nrm(tDN, LF, SF, r1) * 1.25, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); cal *= 1. - t; }
+}
+#ifndef FLOW
+if (ex > .02 && drip < .5){
+  vec4 f = col(tDC, LE, SE); float up = smoothstep(.1, .6, gN.y), t = smoothstep(.36, .66, ex * mix(LE == 5. ? .75 : .25, 1., up) + (f.a - relief) * .5);
+  if (t > .02){ c = mix(c, f, t); bump = mix(bump, nrm(tDN, LE, SE, r1) * 1.2, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); }
+}
+#endif
+c.rgb *= tint;
+if (cal > .02){
+  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
+  { // it is stone after all: the marks of the scanned one, faintly, and grit washed into it
+    vec4 e = col(tMC, 3., 1. / 9.), g = col(tDC, 0., .5); vec2 r2; float l = dot(e.rgb, vec3(.33)), near = 1. - smoothstep(6., 18., far) * .6;
+    k *= mix(1., clamp(l * 2.6, .35, 1.35), .55) * mix(1., clamp(dot(g.rgb, vec3(.33)) * 2.7, .4, 1.4), .45 * near); k = mix(k, k * vec3(1.05, .82, .60), smoothstep(.5, .15, l) * .6);
+    b += nrm(tMN, 3., 1. / 9., r2) * .35 + nrm(tDN, 0., .5, r2) * .30 * near; r = mix(r, r2.x, .35); v *= mix(1., r2.y, .5);
+  }
+  c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); gSoft = cal;
+}
+c.rgb *= .84 + .30 * n31(vW * .31);
+// water: a film where bake.py says so, thicker in the low places; it runs
+float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
+gWet = clamp(vMix.w * 1.3 * uWetK - .1 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.);
+float under = smoothstep(.05, -.12, vW.y - uWater);
+gWet = max(gWet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9));
+gWet = smoothstep(.2, .7, gWet);
+gCav = ra.y;
+// what stands up out of the stone keeps the lamp off what lies behind it
+gSun = 1.;
+if (far < 12. && cal < .5){
+  vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SD, LD), g2.ax * SD, g2.ay * SD).a, o = 0.;
+  float q = length(lt) + 1e-3; lt /= q;
+  for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SD, LD), g2.ax * SD, g2.ay * SD).a - h0) * .075 - e * ln / q); }
+  gSun = 1. - clamp(o * 55., 0., .6) * (1. - fl) * (1. - smoothstep(6., 12., far));
+}
+c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * gWet * (1. - .6 * gSoft))) * (1. - .28 * gWet * (1. - .6 * gSoft));
+diffuseColor.rgb = c.rgb;`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(ra.x, .42), .15 + ra.x * .25, gWet), .13, 1.);')
+      .replace('#include <normal_fragment_begin>', 'vec3 geo = normalize(mat3(viewMatrix) * gN); vec3 normal = geo; vec3 nonPerturbedNormal = geo;')
+      .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .3 * gWet); b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
+      .replace(
+        '#include <lights_fragment_begin>',
+        /* glsl */ `#include <lights_fragment_begin>
+{
+  vec3 wn = inverseTransformDirection(normal, viewMatrix);
+  float ao = vLight.a * mix(.35, 1., gCav);
+  vec3 baked = vLight.rgb * vLight.rgb * 4. * (.72 + .28 * clamp(dot(wn, gN), 0., 1.)) * mix(1., gCav, .6);
+  vec3 b = bounce(vW, wn) * mix(ao, 1., .06);
+  irradiance = (baked + b) * PI;
+  #if defined( RE_IndirectSpecular )
+    float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.);
+    radiance += (baked + b) * (.35 + 1.2 * fr) * (1. - roughnessFactor);
+  #endif
+  // thin stone lets light through, thick flowstone takes it in and gives some of it back round the corner
+  float thin = max(vK.y, gSoft * .3);
+  if (thin > .2){
+    vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q);
+    float cone = smoothstep(.72, .93, dot(-l, uLampDir));
+    vec3 V = normalize(cameraPosition - vW);
+    float back = pow(saturate(dot(V, -normalize(l + gN * .35))), 2.2) * .9 + saturate(-dot(gN, l) * .6 + .4) * .32;
+    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
+  }
+}`,
+      )
+      .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse *= gSun * mix(1., gCav, .7) * mix(1., vLight.a, .35); reflectedLight.directSpecular *= gSun * mix(1., gCav, .8);');
+  };
+  m.customProgramCacheKey = () => `rock:${JSON.stringify(m.defines)}`;
+  m.userData.uniforms = u;
+  return m;
+}
+
+/** selenite: glass with milk in it. One sees through it, but not far; its faces are ribbed the way it grew */
+export function crystalMaterial(tier) {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0, ior: 1.52, specularIntensity: 1, transmission: tier.glass ? 1 : 0, thickness: 0.35, attenuationColor: new THREE.Color(0.86, 0.9, 0.86), attenuationDistance: 1.4 });
+  m.name = 'crystal';
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, shared);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aThin;\nattribute vec4 aLight, aMix, aKind;\nvarying vec4 vLight; varying vec3 vW, vN; flat varying vec3 vAx;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vAx = aMix.xyz * 2. - 1. + (vec3(aKind.y, aThin * .5 + .5, aMix.w) * vec3(255., 254., 255.) - vec3(128., 127., 128.)) / 32385.; vW = position; vN = normal.xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec4 vLight; varying vec3 vW, vN; flat varying vec3 vAx; uniform vec3 uLampPos, uLampDir, uLampCol; uniform float uTime;\n${NOISE}\n${AMBIENT}\nfloat clear, veil, dirt, rib;`)
+      .replace('#include <normal_fragment_begin>', '')
+      .replace('#include <map_fragment>', /* glsl */ `
+  vec3 gN = normalize(vN), ax = normalize(vAx), ac = normalize(cross(ax, gN) + 1e-5);
+  float id = floor(fract(dot(floor(ax * 60. + .5), vec3(.137, .391, .713))) * 200.), along = dot(vW, ax), across = dot(vW, ac), far = length(vViewPosition);
+  // ribs along the way it grew, finer and finer; breaks across them
+  float e = .0012, fine = 1. - smoothstep(2., 9., far);
+  #define RIB(x) (n31(vec3((x) * 38., along * .35, id)) * .55 + n31(vec3((x) * 150., along * .9, id + 3.)) * .30 * fine)
+  float flank = 1. - smoothstep(.05, .14, abs(dot(gN, ax))); rib = mix(.4, RIB(across), flank); float slope = flank * (RIB(across + e) - RIB(across)) / e;
+  vec3 wn = normalize(gN - ac * slope * .0055 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
+  vec3 normal = normalize(mat3(viewMatrix) * wn), nonPerturbedNormal = normalize(mat3(viewMatrix) * gN);
+  // what one sees lies inside it, not on the face: milk, old breaks, moved by where one stands
+  vec3 into = refract(normalize(vW - cameraPosition), wn, .66);
+  veil = 0.; float th = 1.;
+  for (int i = 0; i < 4; i++){ vec3 q = vW + into * (.03 + .075 * float(i)); float a = dot(q, ax), b = dot(q, ac), c = dot(q, cross(ax, ac));
+    float m = smoothstep(.50, .86, n31(vec3(b * 7., a * .55, c * 7. + id)) * .6 + n31(vec3(b * 24., a * 1.6, c * 24. + id)) * .4);
+    float y = a * (.7 + .5 * fract(id * .37)) + (b + c) * .55 + id; float cr = (1. - smoothstep(.0, .035, abs(fract(y) - .5))) * step(.55, h31(vec3(floor(y), id, 2.)));
+    veil += th * (m * .55 + cr * .35); th *= .72; }
+  veil = clamp(veil * .75, 0., 1.);
+  dirt = smoothstep(.52, .8, n31(vW * 1.1 + 5.) * .62 + n31(vW * 9.) * .28 + max(gN.y, 0.) * .18) ;
+  clear = (1. - veil * .85) * (1. - dirt * .8) * .78;
+  diffuseColor.rgb = mix(mix(vec3(.62, .60, .57), vec3(.90, .89, .87), veil), vec3(.34, .25, .17), dirt * .75);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .07 + .20 * rib * rib + .45 * dirt;')
+      .replace(
+        '#include <lights_fragment_begin>',
+        /* glsl */ `#include <lights_fragment_begin>
+{
+  vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, wn) * mix(vLight.a, 1., .2);
+  irradiance = b * PI;
+  float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.); radiance += b * (.4 + 1.6 * fr);
+  vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q), V = normalize(cameraPosition - vW);
+  float cone = smoothstep(.70, .94, dot(-l, uLampDir));
+  // light runs along inside and comes out at the edges and through the milk
+  vec3 inside = refract(-V, wn, .66);
+  float glow = .05 + .45 * pow(saturate(dot(inside, l) * .5 + .5), 3.) + .75 * pow(1. - saturate(dot(V, gN)), 2.5); glow *= (.45 + 1.4 * veil) * (1. - .8 * dirt);
+  vec3 warm = mix(vec3(1., .84, .66), vec3(.95, .98, 1.), veil);
+  reflectedLight.directDiffuse += (uLampCol * cone / (q + 3.2) * .19 + bounce(vW + inside * .8, -inside) * .7) * glow * warm;
+}`,
+      )
+      .replace('#include <transmission_fragment>', THREE.ShaderChunk.transmission_fragment.replace('material.transmission = transmission;', 'material.transmission = transmission * clear;'));
+  };
+  return m;
+}
