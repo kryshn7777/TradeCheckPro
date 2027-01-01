@@ -1,6 +1,7 @@
 /** PITCH - the checks: node tools/pitch/test.mjs (about ten seconds, no browser) */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import { Player, wakes } from '../../public/pitch/src/player.js';
 import { BOLT, CaveMason, CaveNav, HABITS, SIZE } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
@@ -16,6 +17,11 @@ import { Appendages } from '../../public/abyssal-tether-3d/src/render/mason/maso
 import { blockScales, computeFrames } from '../../public/abyssal-tether-3d/src/render/mason/masonPose.js';
 import { CaveLegs, LONG, pace } from '../../public/pitch/src/mason-legs.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
+
+// (the page finds three by its import map; node has to be told)
+registerHooks({ resolve: (name, ctx, next) => (name === 'three' ? { url: new URL('../../public/abyssal-tether-3d/vendor/three/three.module.min.js', import.meta.url).href, shortCircuit: true } : next(name, ctx)) });
+const THREE = await import('three');
+const { RUN, SHORE, Crowd, End } = await import('../../public/pitch/src/end.js');
 
 const c = loadCave();
 const WIDE = Number(/export const WIDE = ([\d.]+)/.exec(fs.readFileSync(new URL('../../public/pitch/src/vr/lots.js', import.meta.url), 'utf8'))[1]);
@@ -37,7 +43,7 @@ const test = (name, fn) => {
 };
 const random = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 
-test('ten rooms, each below the one before, each with its mesh', () => {
+test('ten rooms, and two for the end, each below the one before, each with its mesh', () => {
   assert.equal(c.rooms.length, 12);
   let all = 0;
   for (const [i, r] of c.rooms.entries()) {
@@ -53,7 +59,7 @@ test('ten rooms, each below the one before, each with its mesh', () => {
 test('start and exit are in the open', () => {
   const p = new Player(c);
   const W = wakes(c);
-  for (const [k, r] of c.rooms.entries()) {
+  for (const [k, r] of c.rooms.slice(0, c.last + 1).entries()) {
     p.place(...W[k]);
     assert.equal(c.roomAt(p.x, p.y + 1, p.z), k, `${r.id}: wakes in another room`);
     for (let i = 0; i < 90; i++) p.update(1 / 60, none);
@@ -67,8 +73,8 @@ test('the download stays small', () => {
   const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(`${d}/${e.name}`) : fs.statSync(`${d}/${e.name}`).size), 0);
   const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
   const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
-  assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
-  assert.ok(vr < 54, `${vr.toFixed(1)} MB of rooms for a headset`);
+  assert.ok(mb < 130, `${mb.toFixed(1)} MB`);
+  assert.ok(vr < 62, `${vr.toFixed(1)} MB of rooms for a headset`);
   // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
@@ -180,8 +186,44 @@ test('the Mason can reach every room', () => {
   assert.equal(nav.regions, 1);
   const per = c.rooms.map(() => 0);
   for (let i = 0; i < nav.count; i++) per[c.roomAt(nav.px[i], nav.py[i], nav.pz[i])]++;
-  assert.ok(Math.min(...per) > 40, per.join(' '));
+  assert.ok(Math.min(...per.slice(0, c.last + 1)) > 40, per.join(' '));
   return `${nav.count} places`;
+});
+
+test('the end: the river carries you through open water, and you wake up on dry stone, among others', () => {
+  const river = c.rooms.find((r) => r.id === 'river');
+  const hall = c.rooms.find((r) => r.id === 'hall');
+  assert.ok(river.index === c.last + 1 && hall.index === c.last + 2);
+  let least = 9;
+  for (let i = 0; i + 1 < RUN.length; i++)
+    for (let k = 0; k <= 1; k += 0.05) {
+      const [x, z] = [0, 1].map((a) => RUN[i][a] + (RUN[i + 1][a] - RUN[i][a]) * k);
+      const y = river.water.y;
+      least = Math.min(least, c.dist(x, y + 0.42, z));
+      assert.equal(c.roomAt(x, y + 0.42, z), river.index);
+      assert.ok(c.ray(x, y + 0.1, z, 0, -1, 0, 9, 0) > 0.7, `${x.toFixed(1)}, ${z.toFixed(1)}: no water to swim in`);
+      assert.ok(Math.hypot(x - river.water.c[0], z - river.water.c[1]) < river.water.r);
+    }
+  assert.ok(least > 0.9, `${least.toFixed(2)} m from the rock`);
+  const p = new Player(c);
+  p.place(SHORE[0], SHORE[1] + 0.6, SHORE[2], 0);
+  for (let i = 0; i < 120; i++) p.update(1 / 60, none);
+  assert.ok(p.ground && p.health === 100 && p.y > hall.water.y + 0.1 && c.roomAt(p.x, p.y + 1, p.z) === hall.index, 'nowhere to stand');
+  const file = readPack('crowd');
+  const C = new Crowd(new THREE.Scene(), c, file, new THREE.MeshBasicMaterial());
+  assert.ok(C.heads.length >= 12 && C.all.length >= 40, `${C.heads.length} and ${C.all.length}`);
+  assert.ok(file.head.verts < 260000 && C.body.geometry.index.count / 3 < 150000);
+  const near = C.all.map((h) => Math.hypot(h.at[0] - p.x, h.at[1] - p.y - 1.6, h.at[2] - p.z));
+  assert.ok(Math.min(...near) > 4.5, `one is ${Math.min(...near).toFixed(1)} m from you`);
+  C.begin(p);
+  // one after the other, all of them, and in the end all at once
+  let n = 0;
+  for (let t = 0; t < C.long; t += 1 / 60) n += C.open(1 / 60, t).length;
+  assert.equal(n, C.all.length);
+  assert.ok(C.when[0] > 4 && C.long < 22 && C.k.array.every((v) => v > 0.9), `${C.long} s`);
+  const u = End.card({ t: 754, deaths: 1 }, true);
+  assert.ok(/Meta/.test(u.shop) && /12 min 34 s/.test(u.text) && /died once/.test(u.text));
+  return `${C.all.length} pairs of eyes, the nearest ${Math.min(...near).toFixed(0)} m away, ${C.long.toFixed(0)} s until the light`;
 });
 
 for (const id of Object.keys(HABITS))

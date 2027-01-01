@@ -263,7 +263,7 @@ ok('Y opens the menu, "Go on" closes it', r.a.state === 'pause' && r.a.sheet && 
 // ---- the torch's battery
 r = await js(async () => {
   const { game: g, stage: s } = window.PITCH;
-  const { SPOTS } = await import('/pitch/src/spares.js');
+  const { SPOTS } = await import('/pitch/src/places.js');
   const C = g.cell;
   C.cell = 0.1;
   C.spares = [1];
@@ -282,6 +282,7 @@ r = await js(async () => {
   const was = SPOTS[0].slice();
   const h = g.head.right.p;
   SPOTS[0].splice(0, 3, h.x + 0.05, h.y - 0.1, h.z);
+  g.spares.gone.delete(0);
   const n = C.spares.length;
   g.spares.t = 0;
   await window.run(3);

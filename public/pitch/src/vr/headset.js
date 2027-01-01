@@ -126,15 +126,15 @@ export class Headset {
     return this.set.hook === 'left' ? this.right : this.left;
   }
 
-  /** to be called straight from a click: browsers want it so */
-  async enter() {
+  /** to be called straight from a click: browsers want it so. given: a session that is already there, with a loading sign in it (first.js) */
+  async enter(given) {
     if (this.on || this.asking) return;
     this.asking = true;
     const first = this.set.look === 2 ? EASE.length - 1 : this.set.look === 1 ? 0 : (this.step ?? this.store.get('vr.pace', /Quest 2/.test(navigator.userAgent) ? 2 : 0));
     this.made = EASE[first][5]; // (how large the picture is made can only be said beforehand)
     this.xr.setFramebufferScaleFactor?.((this.s.tier.full ? 1.15 : 1) * this.made);
     try {
-      const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+      const s = given?.take() || (await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }));
       try {
         await this.xr.setSession(s);
       } catch {

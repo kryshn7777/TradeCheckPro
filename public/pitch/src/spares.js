@@ -2,19 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lampU } from './dressing.js';
+import { SPOTS, few } from './places.js';
 
-/** on flat stone beside the way, each to be seen from it (tools/pitch/test.mjs looks after that): x, y, z, turned how far */
-export const SPOTS = [
-  [18.33, -24.86, -14.53, 0.6], [26.55, -39.45, -20.11, 2.1], // choke
-  [7.57, -60.07, -35.01, 1.2], // dripstone
-  [-1.63, -78.65, -41.67, 0.3], [-3.11, -116.31, -45.74, 2.7], // pitch
-  [-29.98, -132.29, -58.76, 1.9], // glow
-  [-45, -141.32, -46.15, 0.9], // crawl
-  [-30.84, -169.3, -23.24, 2.4], // crystal
-  [-24.5, -184.5, -6.6, 0.4], [-12.37, -187.7, -3.08, 1.5], // camp
-  [-10.24, -202.2, 3.88, 2.9], [-2.04, -234.87, 10.67, 0.8], // throat
-  [12.97, -252.42, -4.58, 1.7], // sump
-];
 const R = 0.0195; // a cell
 const LONG = 0.072;
 const BIG = 1.45; // (a little larger than life: it has to be found)
@@ -182,14 +171,14 @@ export class Spares {
     // the one nearest to you lights the stone it lies on, as often as it blinks
     this.e = { p: new THREE.Vector3(0, 1e4, 0), c: new THREE.Color(1, 0.93, 0.8), i: 0 };
     embers.list.push(this.e);
-    this.gone = new Set();
     this.near = [];
-    this.t = 0;
+    this.fresh();
   }
 
-  /** all of them back where they were */
+  /** a new way down: some of the places have one, others than last time */
   fresh() {
-    this.gone.clear();
+    const now = few();
+    this.gone = new Set(SPOTS.map((_, i) => i).filter((i) => !now.includes(i)));
     this.t = 0;
   }
 

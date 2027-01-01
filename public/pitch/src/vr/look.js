@@ -408,13 +408,17 @@ void main(){
     veil += th * (m * .6 + (1. - smoothstep(.0, .035, abs(fract(y) - .5))) * step(.55, h31(vec3(floor(y), id, 2.))) * .4); th *= .7; }
   veil = clamp(veil * .8, 0., 1.);
   float worn = n31(vW * 17.) * .55 + n31(vW * 53.) * .45, dirt = smoothstep(.42, .78, n31(vW * 1.1 + 5.) * .55 + n31(vW * 9.) * .25 + (1. - rib) * .16 + max(gN.y, 0.) * .2), rough = clamp(.22 + .22 * rib * rib + .55 * dirt + .34 * worn * worn, .22, 1.);
-  vec3 c = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn) * mix(.6, 1., veil), l; float ln, nv = max(dot(n, V), .03), fr = pow(1. - nv, 4.);
+  vec3 c = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn) * (.15 + .6 * max(veil, dirt)), l; float ln, nv = max(dot(n, V), .03), fr = pow(1. - nv, 4.);
   vec3 T = torch(gN, l, ln); ln = max(dot(n, l), 0.);
   vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, n) * mix(vLight.a, 1., .2), sum = b * c + b * (.25 + 1.1 * fr) * (1. - rough) * (.06 + .6 * fr), h = normalize(l + V);
   sum += T * ln * (c * .3183 + (.05 + .95 * pow(1. - max(dot(h, V), 0.), 5.)) * ggx(max(dot(n, h), 0.), ln, nv, rough));
   // light runs along inside and comes out at the edges and through the milk
   vec3 d = uLampPos - vW; float q = dot(d, d), cone = smoothstep(.70, .94, dot(-l, uLampDir)), glow = .05 + .45 * pow(clamp(dot(into, l) * .5 + .5, 0., 1.), 3.) + .75 * pow(1. - clamp(dot(V, gN), 0., 1.), 2.5); glow *= (.45 + 1.4 * veil) * (1. - .8 * dirt);
-  sum += (uLampCol * uLampOn * cone / (q + 3.2) * .19 + bounce(vW + into * .8, -into) * .7) * glow * mix(vec3(1., .84, .66), vec3(.95, .98, 1.), veil);
+  sum += (uLampCol * uLampOn * cone / (q + 3.2) * .19 + bounce(vW + into * .8, -into) * .7) * glow * .5 * mix(vec3(1., .84, .66), vec3(.95, .98, 1.), veil);
+  // what one would see in it: the rock behind, bent; planes it would split along; its edges (rock.js)
+  float see = (1. - veil * .85) * (1. - dirt * .8) * .78; vec3 bp = vW + refract(-V, gN, .66) * .9, bd = bp - V * .9 - uLampPos; float bq = dot(bd, bd), pl = flank * smoothstep(.64, .74, n31(vec3(dot(bp, ac) * 27., along * .12, id)));
+  sum += mix(vec3(.045, .036, .028), vec3(.36, .30, .23), smoothstep(.25, .8, n31(bp * 4.))) * (uLampCol * uLampOn * smoothstep(.72, .95, dot(bd * inversesqrt(bq), uLampDir)) / (bq + 3.2) * .2 + b * 1.1) * .8 * (1. + 1.1 * pl) * see * (1. - fr);
+  sum += uLampCol * uLampOn * cone / (q + 3.2) * (.11 * pow(1. - clamp(dot(V, gN), 0., 1.), 3.) + .035 * pl * see) * (1. - dirt);
   for (int g = 0; g < uGlows; g++){ vec3 e = uGlowP[g] - vW; float r = dot(e, e); e *= inversesqrt(r); sum += uGlowC[g] * (max(dot(n, e), 0.) * .3 + glow * .2) * c / (r + 3.2); }
   gl_FragColor = vec4(sum * vAir.a + vAir.rgb, 1.);
   #include <tonemapping_fragment>

@@ -140,7 +140,7 @@ void main(){
     vec2 a = normalize(uFlow.xy), q = p.xz - uFlow.xy * uTime * 1.15; vec3 u = vec3(dot(q, a) * .8, dot(q, vec2(-a.y, a.x)) * 2.1, uTime * .5);
     float big = n31(u * .7), l1 = 1. - abs(n31(u * 2.3 + big * 1.5) * 2. - 1.), l2 = 1. - abs(n31(u * 6.1 + l1) * 2. - 1.), l3 = 1. - abs(n31(u * 15.) * 2. - 1.);
     float f = smoothstep(.64, .95, l1 * .5 + l2 * .33 + l3 * .17 + .34 * smoothstep(.9, 0., (z2 - t) * abs(dir.y)) + .3 * (big - .5)) * uFlow.z * smoothstep(34., 6., t);
-    vec3 lit = uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .032 / (ld + .5); for (int i = 0; i < 4; i++){ vec3 g = uGlowP[i] - p; lit += uGlowC[i] * .05 / (dot(g, g) + .6); }
+    vec3 lit = uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .019 / (ld + .5); for (int i = 0; i < 4; i++){ vec3 g = uGlowP[i] - p; lit += uGlowC[i] * .05 / (dot(g, g) + .6); }
     col = mix(col, lit, f * .75); }
   gl_FragColor = vec4(col, 1.);
 }`;

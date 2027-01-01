@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Stage, OLD, TIERS } from './stage.js';
 import { shared } from './rock.js';
+import { APP } from './store.js';
 import { Player, P, wakes } from './player.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
@@ -20,6 +21,7 @@ import { Shake } from './shake.js';
 import { Battery, gives, SWAP } from './battery.js';
 import { End, Crowd } from './end.js';
 import { Spares } from './spares.js';
+import { reads, says } from './note.js';
 
 const q = new URLSearchParams(location.search);
 const store = {
@@ -41,8 +43,8 @@ const store = {
 const coarse = matchMedia('(pointer: coarse)').matches;
 // a headset (its own browser, or ?vr on a PC with one): everything is made for two eyes from the start
 const worn = /OculusBrowser|PicoBrowser|Wolvic/i.test(navigator.userAgent);
-const vr = !!navigator.xr && q.get('vr') !== '0' && (q.has('vr') || worn);
-const phone = worn || /Android|Mobile/i.test(navigator.userAgent);
+const vr = !!navigator.xr && q.get('vr') !== '0' && (q.has('vr') || worn || APP === 'meta');
+const phone = worn || APP === 'meta' || /Android|Mobile/i.test(navigator.userAgent);
 const wanted = vr ? (TIERS[q.get('q')]?.vr ? q.get('q') : phone ? 'vr' : 'vrpc') : null;
 const flat = (k) => TIERS[k] && !TIERS[k].vr;
 const tier = wanted || (flat(q.get('q')) ? q.get('q') : flat(store.get('q')) ? store.get('q') : coarse ? 'low' : 'high');
@@ -75,8 +77,9 @@ class Game {
 
   async boot() {
     const s = this.stage;
-    ui.loading(0.02);
-    await s.load((k) => ui.loading(k * 0.7));
+    const bar = (k) => (ui.loading(k), window.FIRST?.step(k)); // (an app in the headset: the sign one sees there, vr/first.js)
+    bar(0.02);
+    await s.load((k) => bar(k * 0.7));
     this.cave = s.cave;
     this.sound = new Sound(this.cave);
     this.sound.volume = store.get('vol', 0.9);
@@ -100,7 +103,7 @@ class Game {
     addEventListener('resize', fit);
     this.reset(0);
     await s.rooms.keep(0);
-    ui.loading(0.9);
+    bar(0.9);
     this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
       .then((v) => {
         this.view = v;
@@ -119,8 +122,9 @@ class Game {
     this.title();
     window.PITCH.ready = true;
     // (you came here from inside another page in the headset: no need to take it off and press a button)
+    if (vr && (await window.FIRST?.ready)) return void this.head.enter(window.FIRST).catch(() => this.title());
     if (vr) navigator.xr.addEventListener?.('sessiongranted', () => this.head.enter().catch(() => {}));
-    else if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => ok && ((this.canVR = true), this.state === 'title' && this.title()), () => {});
+    else if (APP !== 'steam' && navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => ok && ((this.canVR = true), this.state === 'title' && this.title()), () => {});
   }
 
   /** before the headset goes on: everything that moves is here and every material has been drawn once */
@@ -128,6 +132,7 @@ class Game {
     const s = this.stage;
     await this.handsReady;
     ui.loading(0.95);
+    window.FIRST?.step(0.95);
     this.hands.plate = this.head.wrist.o;
     this.hands.arrange(this.head.set.hook);
     kit.toEye(s.scene);
@@ -243,17 +248,17 @@ class Game {
   title() {
     this.state = 'title';
     ui.veil(false);
-    const text = 'A hole in the forest, 260 metres deep. The only way out is at the bottom. Something lives on the walls: it is blind, but it does not miss a light.';
+    const text = 'A hole in the forest, 260 metres deep. A team went down and did not come back. Something lives on the walls: it is blind, but it does not miss a light.';
     if (vr && !this.head.on)
       return ui.card({
         title: 'Pitch',
         text,
-        buttons: [['Enter VR', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)], ['Main menu', () => this.leave()]],
+        buttons: [['Enter VR', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)], ...this.out()],
       });
     ui.card({
       title: 'Pitch',
       text,
-      buttons: [['Go down', () => this.play(), true], ...(this.canVR ? [['Play in VR', () => location.assign(`${location.pathname}?vr`)]] : []), ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ['Main menu', () => this.leave()]],
+      buttons: [['Go down', () => this.play(), true], ...(this.canVR ? [['Play in VR', () => location.assign(`${location.pathname}?vr`)]] : []), ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ...this.out()],
       settings: this.settings(),
       keys: true,
     });
@@ -265,8 +270,21 @@ class Game {
 
   /** back to The Lantern, whose main menu leads here */
   leave() {
+    if (APP) {
+      // (an app: this is the main menu)
+      this.state = 'title';
+      this.reset(0);
+      return this.title();
+    }
     this.head?.exit();
     location.assign(new URL('../abyssal-tether-3d/index.html', location.href).href);
+  }
+
+  /** the last button of the first sheet: the way out */
+  out() {
+    if (!APP) return [['Main menu', () => this.leave()]];
+    if (this.head?.on) return [['Quit', () => this.head.exit()]];
+    return window.app ? [['Quit', () => window.app.quit()]] : [];
   }
 
   deepest() {
@@ -292,6 +310,7 @@ class Game {
     this.input.active = true;
     this.input.once.clear();
     if (!this.head?.on) this.input.lock();
+    if (!this.run.t && this.check === 0) this.note = { text: 'A team went down. You were sent to bring them back.', t: 6.5 };
     ui.play();
   }
 
@@ -699,6 +718,7 @@ class Game {
       if (this.hid > 2) learn('dark');
     }
     if (this.note && (this.note.t -= this.dt) > 0) return ui.tell(this.note.text);
+    if (id === 'camp' && !m.inPlay && this.lit && reads({ x: p.x, y: p.eyeY, z: p.z }, p.dir(DIR), this.cave)) return ui.tell(says);
     const swap = k('R', 'Battery', 'Torch trigger');
     if (C.cell < 0.2 && !C.changing && !(m.inPlay && m.distance < 15)) {
       if (C.could && !(C.cell > 0.05 && know('cell'))) return ui.tell(t === 2 ? `The torch is going out. Hold the ${swap} for a new battery.` : `The torch is going out. ${swap} puts in a new battery.`);

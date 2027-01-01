@@ -342,11 +342,12 @@ diffuseColor.rgb = c.rgb;`,
 export function crystalMaterial(tier) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.1, metalness: 0, ior: 1.52, specularIntensity: 1, transmission: tier.glass ? 1 : 0, thickness: 0.35, attenuationColor: new THREE.Color(0.86, 0.9, 0.86), attenuationDistance: 1.4 });
   m.name = 'crystal';
+  if (!tier.glass) m.defines.SOLID = 1;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aThin;\nattribute vec4 aLight, aMix, aKind;\nvarying vec4 vLight; varying vec3 vW, vN; flat varying vec3 vAx;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vAx = aMix.xyz * 2. - 1. + (vec3(aKind.y, aThin * .5 + .5, aMix.w) * vec3(255., 254., 255.) - vec3(128., 127., 128.)) / 32385.; vW = position; vN = normal.xyz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec4 vLight; varying vec3 vW, vN; flat varying vec3 vAx; uniform vec3 uLampPos, uLampDir, uLampCol; uniform float uTime;\n${NOISE}\n${AMBIENT}\nfloat clear, veil, dirt, rib;`)
+      .replace('#include <common>', `#include <common>\nvarying vec4 vLight; varying vec3 vW, vN; flat varying vec3 vAx; uniform vec3 uLampPos, uLampDir, uLampCol; uniform float uTime;\n#ifdef SOLID\n#define SEEN .5\n#else\n#define SEEN 1.\n#endif\n${NOISE}\n${AMBIENT}\nfloat clear, veil, dirt, rib;`)
       .replace('#include <normal_fragment_begin>', '')
       .replace('#include <map_fragment>', /* glsl */ `
   vec3 gN = normalize(vN), ax = normalize(vAx), ac = normalize(cross(ax, gN) + 1e-5);
@@ -369,7 +370,10 @@ export function crystalMaterial(tier) {
   float worn = n31(vW * 17.) * .55 + n31(vW * 53.) * .45; // its skin is old: etched, chalky, clay in the ribs
   dirt = smoothstep(.42, .78, n31(vW * 1.1 + 5.) * .55 + n31(vW * 9.) * .25 + (1. - rib) * .16 + max(gN.y, 0.) * .2);
   clear = (1. - veil * .85) * (1. - dirt * .8) * .78;
-  diffuseColor.rgb = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn);`)
+  diffuseColor.rgb = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn);
+  #ifdef SOLID
+    diffuseColor.rgb *= .72 - clear * .78;
+  #endif`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.20 + .22 * rib * rib + .55 * dirt + .34 * worn * worn, .2, 1.);')
       .replace(
         '#include <lights_fragment_begin>',
@@ -384,7 +388,15 @@ export function crystalMaterial(tier) {
   vec3 inside = refract(-V, wn, .66);
   float glow = .05 + .45 * pow(saturate(dot(inside, l) * .5 + .5), 3.) + .75 * pow(1. - saturate(dot(V, gN)), 2.5); glow *= (.45 + 1.4 * veil) * (1. - .8 * dirt);
   vec3 warm = mix(vec3(1., .84, .66), vec3(.95, .98, 1.), veil);
-  reflectedLight.directDiffuse += (uLampCol * cone / (q + 3.2) * .19 + bounce(vW + inside * .8, -inside) * .7) * glow * warm;
+  reflectedLight.directDiffuse += (uLampCol * cone / (q + 3.2) * .19 + bounce(vW + inside * .8, -inside) * .7) * glow * warm * SEEN;
+  #ifdef SOLID
+    // nothing is drawn behind it here, so it is worked out what one would see in it: the rock a good way in, bent; planes it would split along, that catch the light; its edges
+    vec3 bp = vW + refract(-V, gN, .66) * .9, bd = bp - V * .9 - uLampPos; float bq = dot(bd, bd), rk = n31(bp * 3.1) * .6 + n31(bp * 9.) * .4;
+    vec3 back = mix(vec3(.045, .036, .028), vec3(.36, .30, .23), smoothstep(.25, .8, rk)) * (uLampCol * smoothstep(.72, .95, dot(bd / sqrt(bq), uLampDir)) / (bq + 3.2) * .2 + b * 1.1);
+    float pl = flank * smoothstep(.64, .74, n31(vec3(dot(bp, ac) * 27., along * .12, id))) * (.4 + .6 * n31(vec3(along * 1.3, id, dot(bp, ac) * 4.)));
+    reflectedLight.directDiffuse += back * (1. + 1.8 * pl) * clear * (1. - fr);
+    reflectedLight.directSpecular += uLampCol * cone / (q + 3.2) * (.11 * pow(1. - saturate(dot(V, gN)), 3.) + .05 * pl * clear) * (1. - dirt);
+  #endif
 }`,
       )
       .replace('#include <transmission_fragment>', THREE.ShaderChunk.transmission_fragment.replace('material.transmission = transmission;', 'material.transmission = transmission * clear;'));

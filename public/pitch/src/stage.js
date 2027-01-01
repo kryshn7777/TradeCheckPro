@@ -7,6 +7,8 @@ import { Lamp, Embers, Flares } from './lamp.js';
 import { Post } from './post.js';
 import { sky, Dust, Drips, glowWorms, Things } from './dressing.js';
 import { Fall } from './fall.js';
+import { CAMPS, NOTE } from './places.js';
+import { sheet } from './note.js';
 
 const NIGHT = [0.0058, 0.0068, 0.0082]; // what an eye makes of nothing
 const AT = new THREE.Vector3();
@@ -99,7 +101,9 @@ export class Stage {
       group.add(d.o);
       this.drips.set(room.index, d);
     }
-    if (head.things.length) this.things.place(head.things, group, this.embers);
+    const camp = CAMPS[room.id] ? Things.camp(CAMPS[room.id], this.cave) : [];
+    if (head.things.length + camp.length) this.things.place([...head.things, ...camp], group, this.embers);
+    if (NOTE.room === room.id) group.add(sheet(camp[NOTE.on], this.renderer));
     for (const o of group.children) if (!o.geometry?.boundingSphere) o.userData.keep = true;
     return { dispose: () => (this.drips.delete(room.index), group.userData.off?.()) };
   }
@@ -121,7 +125,7 @@ export class Stage {
     const id = this.cave.rooms[i].id;
     const M = { mouth: [0.05, 0.055, 0.06], choke: [0.0016, 0.0018, 0.002], glow: [0.0006, 0.005, 0.008], sump: [0.0004, 0.0008, 0.0012], river: [0.0022, 0.0032, 0.0042], hall: [0.0007, 0.0011, 0.0015] }[id] || [0.0003, 0.0003, 0.0003];
     const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3, river: 0.5, hall: 0.34 }[id];
-    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45, river: 1.7, hall: 1.7 }[id] || 1.25;
+    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, camp: 0.84, dripstone: 1.1, sump: 1.75, throat: 1.45, river: 1.7, hall: 1.7 }[id] || 1.25;
     const k = 1 - Math.exp(-dt * 1.4);
     // without a light the eye gets used to the dark, slowly, and sees a little: shapes, no more. It forgets that at once
     const dark = this.lamp.now < 0.06 && i > 0 ? 1 : 0;
@@ -157,7 +161,7 @@ export class Stage {
     this.renderer.info.reset();
     this.mood(dt);
     this.rooms.keep(this.here);
-    this.rooms.cull(c.position, this.tier.far);
+    this.rooms.cull(c.position, this.cave.rooms[this.here]?.id === 'hall' ? Math.max(58, this.tier.far) : this.tier.far); // (the last hall is wide, and for a moment one sees all of it)
     const near = mason?.body.visible && mason.distance < 40;
     this.lamp.update(dt, c, this.cave, 0, this.time, near ? mason.body.head : null);
     this.lamp.ambient(near ? AT.set(mason.x, mason.y, mason.z) : c.position, this.amb, near ? 0.22 : 1); // (the light on its face comes back from the rock behind it, weakly)

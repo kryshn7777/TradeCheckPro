@@ -77,7 +77,7 @@ function shape(rnd, sharp) {
  * returns { raw, n: corners, list: [{ x, y, z, r, k: [which ball each level is, -1: none], lod: [Uint32Array, ..], first: [its first corner, ..] }] } : corner numbers start at 0
  */
 export function stones({ min, max, raw, index, ranges, round, deep = -1e9, dist, seed, much = 1, clear = [] }) {
-  const rnd = dice(seed * 7919 + 17);
+  const rnd = dice((seed === 11 ? 13 : seed) * 7919 + 17); // (from 11 the dice run in a small circle, and every stone is laid three times)
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const sc = [0, 1, 2].map((a) => (max[a] - min[a]) / 65535);
   const at = (v) => [0, 1, 2].map((a) => min[a] + dv.getUint16(v * 20 + a * 2, true) * sc[a]);

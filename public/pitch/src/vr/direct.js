@@ -149,8 +149,8 @@ export class Direct {
             float foam = 0.;
             if (uFlow.z > .2){ vec2 d = normalize(uFlow.xy), w = p - uFlow.xy * uTime * 1.15; vec3 u = vec3(dot(w, d) * .8, dot(w, vec2(-d.y, d.x)) * 2.1, uTime * .5);
               float big = n31(u * .7), l1 = 1. - abs(n31(u * 2.3 + big * 1.5) * 2. - 1.), l2 = 1. - abs(n31(u * 6.1 + l1) * 2. - 1.);
-              foam = smoothstep(.64, .95, l1 * .6 + l2 * .4 + .34 * smoothstep(.9, 0., vH) + .3 * (big - .5)) * uFlow.z * .75 * smoothstep(34., 6., t);
-              c = mix(c, bounce(vW, n) * .6 + uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .032 / (ld + .5), foam); }
+              foam = smoothstep(.6, 1.08, l1 * .5 + l2 * .5 + .34 * smoothstep(.9, 0., vH) + .34 * (big - .5)) * (.45 + .55 * n31(u * 17.)) * uFlow.z * .9 * smoothstep(34., 6., t);
+              c = mix(c, bounce(vW, n) * .6 + uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .0075 / (ld + .5), foam); }
             gl_FragColor = vec4(c, 1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
