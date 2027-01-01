@@ -182,7 +182,7 @@ void main(){
   c *= uExp * (1. - .5 * smoothstep(.12, .6, r2));
   float top = max(c.r, max(c.g, c.b)); if (top > .7) c *= (.7 + .4 * log(1. + (top - .7) * 2.5)) / top; // (what stands in the full beam keeps its colour and its marks)
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
-  c = dirt(film(c * 1.05));
+  c = grade(film(c * 1.05));
   c = pow(c, vec3(1. / 2.2));
   float l = dot(c, vec3(.33)); c += (ign(gl_FragCoord.xy + fract(uTime * 7.3) * 311.) - .5) * uGrain * (.5 + (1. - l) * .6);
   gl_FragColor = vec4(c * uFade, 1.);

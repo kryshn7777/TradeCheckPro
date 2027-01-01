@@ -15,7 +15,8 @@ every menu here has one that leads back.
   hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
   another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows two small mandibles out of its chin and puts
   a few fingertips of the model back on the right finger. Lost voices (`assets/sfx/lost_*.ogg`) call from the dark.
-- **Old dirt over everything** (`src/grade.js`): one colour grade for the screen and the headset, a little less colour, a little yellow and brown.
+- **Graded like a camera's picture** (`src/grade.js`): one colour grade for the screen and the headset. The dark is pale and a little cold, the stone keeps its colour and a little old
+  dirt, light goes toward white. The numbers are in `TONE`.
 - **The cave comes loose** (`src/debris.js`): stones break off the roof, bounce, roll and break; grit and dust follow. Roars, blows and time set it off. `src/shake.js` is what goes
   through you then: on a screen the view trembles (a setting); in a headset the view never moves by itself, there the hands feel it and the torch fails.
 - **The waterfall is a fluid** (`src/water-sim.js`, drawn by `src/fall.js`): up to 2,400 parcels of water that drag each other along on their way down, and shallow water on the real rock

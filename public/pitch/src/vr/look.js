@@ -13,7 +13,7 @@ const FILM = /* glsl */ `${GRADE}
 vec3 CustomToneMapping( vec3 color ) {
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   float l = max(color.r, max(color.g, color.b)) * toneMappingExposure; if (l > .7) color *= (.7 + .36 * log(1. + (l - .7) * 2.78)) / l; // (what stands in the full beam keeps its colour and its marks)
-  vec3 x = a * (color * toneMappingExposure * 1.05); x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return dirt(clamp(b * x, 0., 1.)); }`;
+  vec3 x = a * (color * toneMappingExposure * 1.05); x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return grade(clamp(b * x, 0., 1.)); }`;
 
 /** noise from a picture: the lattice of random numbers n31 makes with arithmetic, sixty-four cells a side */
 const NOISE3 = /* glsl */ `
