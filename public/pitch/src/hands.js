@@ -8,10 +8,11 @@ import { shared, NOISE, AMBIENT } from './rock.js';
 const E = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** held close to the eye: drawn in front of the rock, however near that is, and lit by what comes back off the rock and leaks from the lamp */
+let NEAR = true; // (not in a headset: two eyes see how far away a hand is)
 const front = (m, more) => {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = position;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z = (gl_Position.z + gl_Position.w) * .12 - gl_Position.w;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = position;').replace('#include <project_vertex>', `#include <project_vertex>\n${NEAR ? 'gl_Position.z = (gl_Position.z + gl_Position.w) * .12 - gl_Position.w;' : ''}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vO; uniform vec3 uLampPos, uLampDir, uLampCol;\n${NOISE}\n${AMBIENT}`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${more || ''}`)
@@ -73,7 +74,10 @@ export class Hands {
     this.muzzle = new THREE.Vector3();
   }
 
-  async load(renderer, old) {
+  /** own: they are somebody's real hands (a headset) */
+  async load(renderer, old, own = false) {
+    NEAR = !own;
+    this.own = own;
     const k = new KTX2Loader().setTranscoderPath(`${old}vendor/three/addons/libs/basis/`).detectSupport(renderer);
     const g = await new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder).loadAsync(`${old}assets/models/player_arms.glb`);
     k.dispose();
@@ -93,8 +97,10 @@ export class Hands {
     });
     this.left = find('Arm_L');
     this.right = find('Arm_R');
-    find('Launcher_R_Rig')?.removeFromParent();
-    this.mouth = find('Muzzle_L');
+    this.gun = { left: find('Launcher_L_Rig'), right: find('Launcher_R_Rig') };
+    this.muzzles = { left: find('Muzzle_L'), right: find('Muzzle_R') };
+    if (!own) this.gun.right?.removeFromParent();
+    this.mouth = this.muzzles.left;
     this.torch = torch();
     this.right.add(this.torch);
     this.o.add(this.left, this.right);
@@ -110,6 +116,49 @@ export class Hands {
       return m;
     });
     this.ready = true;
+  }
+
+  /** which hand throws the hook; the other has the torch */
+  arrange(side) {
+    if (!this.ready) return;
+    this.side = side;
+    const other = side === 'left' ? 'right' : 'left';
+    this.gun[side].visible = true;
+    this.gun[other].visible = false;
+    this.mouth = this.muzzles[side];
+    this[other].add(this.torch);
+    if (this.plate) this[side].add(this.plate);
+    this[side].traverse((o) => o.isMesh && o !== this.plate && (o.castShadow = true)); // (the launcher in the beam throws its shadow on the wall)
+    this[other].traverse((o) => o.isMesh && (o.castShadow = false));
+  }
+
+  /** in a headset: where your hands are; one that holds on to rock stays there */
+  hold(dt, head, p, on, lamp) {
+    this.o.visible = !!this.ready && on;
+    EYE.value.copy(head.s.camera.matrixWorld);
+    if (!this.ready) return;
+    this.o.position.set(0, 0, 0);
+    this.o.quaternion.identity();
+    this.kick *= Math.exp(-dt * 9);
+    if (p.hook && !this.shot) this.kick = 1;
+    this.shot = !!p.hook;
+    [head.left, head.right].forEach((h, i) => {
+      const a = this[h.side];
+      a.visible = h.live;
+      a.position.copy(h.at || h.p);
+      a.quaternion.copy(h.q);
+      if (h.side === this.side) a.translateZ(this.kick * 0.045);
+      const act = this.mix[i].act;
+      const t = h.side === this.side ? Math.max(this.kick, h.b[0] || 0) : 0;
+      const open = h.at ? 0.8 : 0;
+      act.Trigger?.setEffectiveWeight(t * (1 - open));
+      act.Open?.setEffectiveWeight(open);
+      act.Grip?.setEffectiveWeight(Math.max(0.001, (1 - t) * (1 - open)));
+      this.mix[i].update(dt);
+    });
+    this.torch.userData.glass.visible = this.torch.userData.rim.visible = lamp;
+    this.mouth.updateWorldMatrix(true, false);
+    this.mouth.getWorldPosition(this.muzzle);
   }
 
   /** p: the player; on: whether there is someone to see them */

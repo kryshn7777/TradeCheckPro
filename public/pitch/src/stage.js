@@ -14,16 +14,21 @@ export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
   medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true, fine: true },
   high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true, fine: true, glass: true },
+  // for a headset (src/vr/): one pass, two eyes
+  vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 4 },
+  vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 12, fine: true, full: true },
 };
 
 export class Stage {
-  constructor(canvas, tierName) {
+  /** kit: what a headset draws with instead (src/vr/kit.js) */
+  constructor(canvas, tierName, kit) {
     this.tier = TIERS[tierName];
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
+    this.kit = kit;
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !!kit, powerPreference: 'high-performance', stencil: false }));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
-    r.toneMapping = THREE.NoToneMapping;
-    r.outputColorSpace = THREE.LinearSRGBColorSpace;
+    r.toneMapping = kit ? THREE.CustomToneMapping : THREE.NoToneMapping;
+    r.outputColorSpace = kit ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
     r.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0, 0, 0);
@@ -32,7 +37,7 @@ export class Stage {
     this.lamp = new Lamp(this.scene, this.tier);
     this.embers = new Embers(this.scene, 3);
     this.flares = new Flares(this.scene, this.embers);
-    this.post = new Post(r, this.tier, shared);
+    this.post = kit ? new kit.Direct(r, this.tier, this.scene, this.lamp.light) : new Post(r, this.tier, shared);
     this.dust = new Dust(this.scene, this.tier.dust);
     this.scene.add((this.sky = sky()));
     this.things = new Things('assets/prop/', OLD);
@@ -46,6 +51,7 @@ export class Stage {
     this.cave = await Cave.load('data/');
     step?.(0.15);
     this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.45));
+    if (this.kit) return this.kit.load(this, step);
     if (this.tier.fine) setTimeout(() => this.stone.finer().catch((e) => console.warn('[pitch] fine stone', e.message)), 1200); // (the small ones are good to start with)
     const crystal = crystalMaterial(this.tier);
     this.mats = new Map();
@@ -74,7 +80,7 @@ export class Stage {
   }
 
   resize(w, h, scale = 1) {
-    const k = Math.min(window.devicePixelRatio || 1, Math.sqrt(this.tier.px / (w * h))) * scale;
+    const k = Math.min(window.devicePixelRatio || 1, Math.sqrt((this.tier.px || 1.3e6) / (w * h))) * scale;
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(Math.round(w * k), Math.round(h * k), false);
     this.post.size(Math.round(w * k), Math.round(h * k));
@@ -109,13 +115,15 @@ export class Stage {
       A.uFall.value.set(4.2, -100, -44.4, i === 3 ? 6 : 0);
     }
     const w = this.cave.water.find((q) => Math.abs(q.room - i) <= 1);
-    P.pool = w && p.y < w.y + 22 ? w : null;
+    // (lower than the water is not yet in the water: the crawl runs on below the lake)
+    const dry = w && p.y < w.y && (i !== w.room || Math.hypot(p.x - w.c[0], p.z - w.c[1]) > w.r);
+    P.pool = w && p.y < w.y + 22 && !dry ? w : null;
   }
 
   frame(dt, mason) {
     this.time += dt;
     shared.uTime.value = this.time;
-    const c = this.camera;
+    const c = this.camera; // (in a headset: where the head is; the two eyes are the headset's business)
     c.updateMatrixWorld();
     this.renderer.info.reset();
     this.mood(dt);
@@ -127,6 +135,6 @@ export class Stage {
     this.embers.update(c.position, this.post.u.uGlowP.value, this.post.u.uGlowC.value);
     this.dust.u.uCam.value.copy(c.position);
     this.sky.visible = this.here <= 1;
-    this.post.render(this.scene, c, this.lamp.light);
+    this.post.render(this.scene, this.eyes || c, this.lamp.light, this.here);
   }
 }

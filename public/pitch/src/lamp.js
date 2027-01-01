@@ -57,10 +57,34 @@ export class Lamp {
     this.bounce = new THREE.Color();
     this.tone = new THREE.Color(0.43, 0.43, 0.44);
     this.set = false;
+    this.hand = null; // in a headset: the hand that holds it { p, q }
   }
 
   /** the lamp follows the hand, the hand follows the eye (a little late) */
   update(dt, cam, cave, sway = 0, time = 0, beast = null) {
+    const quat = (this.hand || cam).q || cam.quaternion;
+    if (this.hand) this.held(cam, cave);
+    else this.carried(dt, cam, cave, sway, time);
+    const want = this.on ? this.level : 0;
+    this.now = (this.now ?? want) + (want - (this.now ?? want)) * (1 - Math.exp(-dt * 22));
+    const L = this.light;
+    this.shine(L, quat, cave, beast, dt);
+  }
+
+  /** in a hand of its own: it shines where that points, as long as the hand is not inside the rock */
+  held(cam, cave) {
+    const { p, q } = this.hand;
+    this.dir.set(0, 0.02, -1).applyQuaternion(q).normalize();
+    this.pos.copy(p).addScaledVector(V.set(0, 1, 0).applyQuaternion(q), 0.068).addScaledVector(this.dir, 0.06);
+    V.subVectors(this.pos, cam.position);
+    const l = V.length() || 1;
+    V.divideScalar(l);
+    const d = cave.ray(cam.position.x, cam.position.y, cam.position.z, V.x, V.y, V.z, l, 0.05);
+    if (d < l) this.pos.copy(cam.position).addScaledVector(V, Math.max(0, d));
+    this.set = true;
+  }
+
+  carried(dt, cam, cave, sway, time) {
     V.set(0.235, -0.2, -0.43).applyQuaternion(cam.quaternion);
     let k = 1;
     const l = V.length();
@@ -75,9 +99,9 @@ export class Lamp {
     const ahead = cave.ray(this.pos.x, this.pos.y, this.pos.z, this.dir.x, this.dir.y, this.dir.z, 1.3, 0.02);
     this.back = (this.back ?? 0) + (Math.max(0, 1.2 - Math.min(1.2, ahead)) - (this.back ?? 0)) * (1 - Math.exp(-dt * 12));
     if (this.back > 0.01) this.pos.lerp(V.copy(cam.position).addScaledVector(this.dir, -0.22), Math.min(1, this.back * 0.95));
-    const want = this.on ? this.level : 0;
-    this.now = (this.now ?? want) + (want - (this.now ?? want)) * (1 - Math.exp(-dt * 22));
-    const L = this.light;
+  }
+
+  shine(L, quat, cave, beast, dt) {
     L.position.copy(this.pos);
     L.target.position.copy(this.pos).add(this.dir);
     L.target.updateMatrixWorld();
@@ -93,7 +117,7 @@ export class Lamp {
     let e = 0;
     let first = 40;
     for (const [a, b] of [[0, 0], [0.2, 0.05], [-0.2, 0.05], [0, 0.22], [0, -0.22]]) {
-      V.set(a, b, -1).applyQuaternion(cam.quaternion).normalize();
+      V.set(a, b, -1).applyQuaternion(quat).normalize();
       let d = Math.min(cave.ray(this.pos.x, this.pos.y, this.pos.z, V.x, V.y, V.z, 40, 0.02), 40);
       if (beast) {
         // (the Mason in the beam counts as something near, too)

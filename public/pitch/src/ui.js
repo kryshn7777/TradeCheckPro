@@ -36,6 +36,14 @@ export class UI {
     this.black = $('div', 'black');
     root.append(this.hud, this.touch, this.menu, this.black);
     this.hintQ = '';
+    this.also = null; // a headset shows the same (main.js)
+  }
+
+  /** dark (asleep, dead) or white (out) over everything */
+  veil(on, white = false) {
+    this.black.classList.toggle('white', on && white);
+    this.black.classList.toggle('on', on);
+    this.also?.veil(on, white);
   }
 
   setKind(k) {
@@ -65,7 +73,9 @@ export class UI {
   }
 
   /** the title, the pause and the ends share one card: { title, text, buttons: [[label, fn, main?]], keys, settings } */
-  card({ title, text = '', buttons, keys, settings, veil = true }) {
+  card(cfg) {
+    const { title, text = '', buttons, keys, settings, veil = true } = cfg;
+    this.also?.card(cfg);
     this.bar = null;
     this.menu.innerHTML = `<div class="card"><h1>${title}</h1>${text ? `<p class="sub">${text}</p>` : ''}<div class="btns"></div>${settings ? '<div class="set"></div>' : ''}${keys ? this.keys() : ''}</div>`;
     const box = this.menu.querySelector('.btns');
@@ -103,12 +113,14 @@ export class UI {
   }
 
   play() {
+    this.also?.play();
     this.menu.classList.remove('on');
     this.hud.classList.add('on');
     this.touch.classList.add('on');
   }
 
   say(room, depth) {
+    this.also?.say(room, depth);
     this.place.innerHTML = `<b>${room}</b><span>${depth} m down</span>`;
     this.place.classList.remove('on');
     void this.place.offsetWidth;
@@ -118,6 +130,7 @@ export class UI {
   tell(text) {
     if (text === this.hintQ) return;
     this.hintQ = text;
+    this.also?.tell(text);
     if (text) this.hint.innerHTML = text;
     this.hint.classList.toggle('on', !!text);
   }

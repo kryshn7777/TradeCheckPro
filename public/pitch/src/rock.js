@@ -6,9 +6,9 @@ import * as THREE from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 export const CLIFFS = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'marble_cliff_04']; // whole cliffs, at the size they are: bake.py cut their relief into the rock in the same place
-const SPAN = [10, 8.14, 5, 9]; // metres one picture covers (tools/pitch/field.py has the same)
+export const CLIFF_SPAN = [10, 8.14, 5, 9]; // metres one picture covers (tools/pitch/field.py has the same)
 export const CLOSE = ['marble_rock_01', 'rock_face_03', 'lichen_rock', 'rocky_trail', 'ganges_river_pebbles', 'mossy_rock', 'gray_rocks']; // stone from an arm's length, and what lies on the ground
-const CLOSE_SPAN = [2, 2.7, 2, 2, 2.16, 3, 1.8];
+export const CLOSE_SPAN = [2, 2.7, 2, 2, 2.16, 3, 1.8];
 
 /** the pictures of one kind, stacked into one GPU texture */
 function stack(list) {
@@ -70,11 +70,14 @@ export const shared = {
   uShy: { value: new THREE.Vector4() }, // the glow-worms go dark where the Mason passes
 };
 
-export const NOISE = /* glsl */ `
+export let NOISE = /* glsl */ `
 float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float n31(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x), mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
     mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x), mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
+
+/** a headset takes its noise from a picture (vr/look.js); to be said before any material is made */
+export const noiseFrom = (glsl) => (NOISE = glsl);
 
 /** light that is not the lamp's own beam: baked + what the beam throws back off the rock it hits */
 export const AMBIENT = /* glsl */ `
@@ -102,27 +105,39 @@ vec3 calcite(vec3 p, out vec3 b, out float rough, out float cav){
   return c * .68;
 }`;
 
-export function rockMaterial(stone, room, tier, rooms) {
+/** what makes one room's stone its own (and the headset's, too) */
+export function roomLook(room, rooms) {
   const L = room.look;
   const before = rooms[Math.max(0, room.index - 1)].look;
   const after = rooms[Math.min(rooms.length - 1, room.index + 1)].look;
   const mid = (o) => new THREE.Vector3(...L.tint.map((v, i) => (v + o.tint[i]) / 2));
+  return {
+    before: before.b,
+    kd: L.d === 2 ? 0.48 : 0.72,
+    ka: L.a === 0 && L.b === 2 ? 0.8 : 1,
+    kb: L.a === 2 && L.b === 0 ? 0.55 : L.a === 0 && L.b === 2 ? 1.55 : 1,
+    u: {
+      uTint: { value: new THREE.Vector3(...L.tint) },
+      uTintA: { value: mid(before) },
+      uTintB: { value: mid(after) },
+      uWetK: { value: { throat: 0.7, sump: 0.8, pitch: 0.9, crystal: 0.75 }[room.id] ?? 0.9 },
+      uDrip: { value: new THREE.Vector3(...({ throat: [0.5, 0.42, 0.38], sump: [0.62, 0.66, 0.68], pitch: [0.6, 0.62, 0.63], glow: [0.72, 0.77, 0.78] }[room.id] || [1, 1, 1])) },
+      uWater: { value: room.water ? room.water.y : -1e4 },
+    },
+  };
+}
+
+export function rockMaterial(stone, room, tier, rooms) {
+  const L = room.look;
+  const k = roomLook(room, rooms);
+  const { before } = k;
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   m.name = `rock:${room.id}`;
-  const u = {
-    ...shared,
-    ...stone.u,
-    uTint: { value: new THREE.Vector3(...L.tint) },
-    uTintA: { value: mid(before) },
-    uTintB: { value: mid(after) },
-    uWetK: { value: { throat: 0.7, sump: 0.8, pitch: 0.9, crystal: 0.75 }[room.id] ?? 0.9 },
-    uDrip: { value: new THREE.Vector3(...({ throat: [0.5, 0.42, 0.38], sump: [0.62, 0.66, 0.68], pitch: [0.6, 0.62, 0.63], glow: [0.72, 0.77, 0.78] }[room.id] || [1, 1, 1])) },
-    uWater: { value: room.water ? room.water.y : -1e4 },
-  };
+  const u = { ...shared, ...stone.u, ...k.u };
   const f = (v) => v.toFixed(4);
   m.defines = {
-    LA: `${L.a}.`, LB: `${L.b}.`, LP: `${before.b}.`, LN: `${L.b}.`, SA: f(1 / SPAN[L.a]), SB: f(1 / SPAN[L.b]), SP: f(1 / SPAN[before.b]), SN: f(1 / SPAN[L.b]),
-    LD: `${L.d}.`, KD: L.d === 2 ? '.48' : '.72', KA: L.a === 0 && L.b === 2 ? '.80' : '1.', KB: L.a === 2 && L.b === 0 ? '.55' : L.a === 0 && L.b === 2 ? '1.55' : '1.', SD: f(1 / CLOSE_SPAN[L.d]), LF: `${L.floor}.`, SF: f(1 / CLOSE_SPAN[L.floor]), LE: `${L.extra}.`, SE: f(1 / CLOSE_SPAN[L.extra]),
+    LA: `${L.a}.`, LB: `${L.b}.`, LP: `${before}.`, LN: `${L.b}.`, SA: f(1 / CLIFF_SPAN[L.a]), SB: f(1 / CLIFF_SPAN[L.b]), SP: f(1 / CLIFF_SPAN[before]), SN: f(1 / CLIFF_SPAN[L.b]),
+    LD: `${L.d}.`, KD: f(k.kd), KA: f(k.ka), KB: f(k.kb), SD: f(1 / CLOSE_SPAN[L.d]), LF: `${L.floor}.`, SF: f(1 / CLOSE_SPAN[L.floor]), LE: `${L.extra}.`, SE: f(1 / CLOSE_SPAN[L.extra]),
     ...(L.flow > 0 ? { FLOW: 1 } : {}), ...(tier.grain ? { GRAIN: 1 } : {}),
   };
   m.onBeforeCompile = (s) => {

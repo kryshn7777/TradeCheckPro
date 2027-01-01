@@ -1561,7 +1561,7 @@ export class UI3D {
       if (!this._vrFirst()) d.startBtn.classList.add('btn-primary');
     }
     d.caveBtn.hidden = BUILD.channel === 'release'; // (the store build carries this game alone)
-    d.caveSub.textContent = `A separate level · 255 m down through real rock${this._vrFirst() ? ' · flat screen' : ''}`;
+    d.caveSub.textContent = `A separate level · 255 m down through real rock${this._vrFirst() ? ' · in VR too' : ''}`;
     d.updateBtn.hidden = !this._updateReady || this._xr;
     d.aboutSub.hidden = !this._updateReady;
     // With VR first on the menu, the flat run says what it is.
@@ -4247,7 +4247,13 @@ export class UI3D {
       const b = this._best(k);
       return `${DIFFICULTY[k].label} ${b != null ? fmtTime(b) : '—'}`;
     });
-    this._btn(ctx, this._region(x0, 634, w, 88, 'records'), 'Records', bests.join('  ·  '), { size: 30 });
+    if (BUILD.channel === 'release') this._btn(ctx, this._region(x0, 634, w, 88, 'records'), 'Records', bests.join('  ·  '), { size: 30 });
+    else {
+      // (the store build carries this game alone; the web page also leads to PITCH, which has a headset version of its own)
+      const one = this._best(key);
+      this._btn(ctx, this._region(x0, 634, hw, 88, 'records'), 'Records', one != null ? `${DIFFICULTY[key].label} · ${fmtTime(one)}` : 'Your best times', { size: 30 });
+      this._btn(ctx, this._region(x0 + hw + 16, 634, hw, 88, 'cave'), 'Pitch', 'The cave level', { size: 30 });
+    }
     if (this._updateReady) txt(ctx, 'Update ready: it installs next time you start the game', cx, 752, `500 28px ${F_UI}`, COL.amber, 'center', 0.02);
     else if (!this._settings().brightnessChecked) txt(ctx, 'A dark game: check Settings › Display › Brightness', cx, 752, `500 28px ${F_UI}`, COL.ink3, 'center', 0.02);
     else txt(ctx, 'Point and pull the trigger', cx, 752, `500 28px ${F_UI}`, COL.ink4, 'center', 0.02);

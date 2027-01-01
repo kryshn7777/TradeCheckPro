@@ -30,7 +30,14 @@ const store = {
   },
 };
 const coarse = matchMedia('(pointer: coarse)').matches;
-const tier = TIERS[q.get('q')] ? q.get('q') : TIERS[store.get('q')] ? store.get('q') : coarse ? 'low' : 'high';
+// a headset (its own browser, or ?vr on a PC with one): everything is made for two eyes from the start
+const worn = /OculusBrowser|PicoBrowser|Wolvic/i.test(navigator.userAgent);
+const vr = !!navigator.xr && q.get('vr') !== '0' && (q.has('vr') || worn);
+const phone = worn || /Android|Mobile/i.test(navigator.userAgent);
+const wanted = vr ? (TIERS[q.get('q')]?.vr ? q.get('q') : phone ? 'vr' : 'vrpc') : null;
+const flat = (k) => TIERS[k] && !TIERS[k].vr;
+const tier = wanted || (flat(q.get('q')) ? q.get('q') : flat(store.get('q')) ? store.get('q') : coarse ? 'low' : 'high');
+const [{ kit }, { Headset }] = vr ? await Promise.all([import('./vr/kit.js'), import('./vr/headset.js')]) : [{}, {}];
 
 const ui = new UI(document.getElementById('ui'));
 ui.setKind(coarse ? 'touch' : 'keys');
@@ -40,7 +47,7 @@ const DIR = {};
 
 class Game {
   constructor() {
-    this.stage = new Stage(canvas, tier);
+    this.stage = new Stage(canvas, tier, kit);
     this.input = new Input(canvas, ui);
     this.input.sens = store.get('sens', 1);
     this.state = 'load';
@@ -63,11 +70,12 @@ class Game {
     this.nav = CaveNav.from(this.cave, { p: nav.at('p', Float32Array), n: nav.at('n', Float32Array) });
     this.player = new Player(this.cave);
     this.rope = new RopeView(s.scene);
+    if (vr) this.head = new Headset(this, kit, store);
     this.glow = new Glow();
     s.embers.list.push(this.glow.e);
     this.wake = wakes(this.cave);
     this.exit();
-    const fit = () => s.resize(innerWidth, innerHeight, this.scale);
+    const fit = () => this.head?.on || s.resize(innerWidth, innerHeight, this.scale);
     fit();
     addEventListener('resize', fit);
     this.reset(0);
@@ -77,12 +85,62 @@ class Game {
       .then((v) => (this.view = v))
       .catch((e) => console.warn('[pitch] mason', e));
     this.hands = new Hands(s.scene);
-    if (tier !== 'low') this.handsReady = this.masonReady.then(() => this.hands.load(s.renderer, OLD)).catch((e) => console.warn('[pitch] hands', e));
+    if (tier !== 'low') this.handsReady = this.masonReady.then(() => this.hands.load(s.renderer, OLD, vr)).catch((e) => console.warn('[pitch] hands', e));
+    if (vr) await this.dress();
     this.look();
     s.frame(0.016);
     s.frame(3);
     this.title();
     window.PITCH.ready = true;
+    // (you came here from inside another page in the headset: no need to take it off and press a button)
+    if (vr) navigator.xr.addEventListener?.('sessiongranted', () => this.head.enter().catch(() => {}));
+    else if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => ok && ((this.canVR = true), this.state === 'title' && this.title()), () => {});
+  }
+
+  /** before the headset goes on: everything that moves is here and every material has been drawn once */
+  async dress() {
+    const s = this.stage;
+    await this.handsReady;
+    ui.loading(0.95);
+    this.hands.plate = this.head.wrist.o;
+    this.hands.arrange(this.head.set.hook);
+    kit.toEye(s.scene);
+    const all = [];
+    s.scene.traverse((o) => o.visible || (all.push(o), (o.visible = true)));
+    await s.renderer.compileAsync(s.scene, s.camera);
+    for (const o of all) o.visible = false;
+  }
+
+  // ---- the headset goes on, comes off
+
+  entered() {
+    ui.also = {
+      card: (c) => this.head.panel.card(c, this.stage.camera),
+      play: () => this.head.panel.close(),
+      say: (n, d) => this.head.note.say(n, d),
+      tell: (h) => this.head.note.tell(h),
+      veil: (on, white) => this.head.veil(on, white),
+    };
+    ui.kind = 'vr';
+    this.sound.start();
+    this.sound.ctx?.resume();
+    // (the sheet is put before you as soon as it is known where you look)
+    this.greet = true;
+  }
+
+  came_out() {
+    ui.also = null;
+    ui.kind = null;
+    ui.setKind(coarse ? 'touch' : 'keys');
+    this.stage.resize(innerWidth, innerHeight, 1);
+    if (['play', 'dead', 'pause'].includes(this.state)) {
+      if (this.state === 'dead') {
+        this.reset(this.check);
+        this.mason.onRespawn(this.body());
+      }
+      this.state = 'play'; // (the way back in is a button on the page, not on the sheet)
+      this.pause();
+    } else if (this.state === 'title') this.title();
   }
 
   /** a crack of daylight at the end */
@@ -126,22 +184,35 @@ class Game {
     this.immune = 0;
     this.stage.camera.position.set(this.player.x, this.player.eyeY, this.player.z);
     this.stage.lamp.set = false;
+    if (this.head?.on) this.head.face(this.player.yaw);
   }
 
   title() {
     this.state = 'title';
-    ui.black.classList.remove('on', 'white');
+    ui.veil(false);
+    const text = 'A hole in the forest, 260 metres deep. The only way out is at the bottom, and something lives on the walls.';
+    if (vr && !this.head.on)
+      return ui.card({
+        title: 'Pitch',
+        text,
+        buttons: [['Enter VR', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)], ['Main menu', () => this.leave()]],
+      });
     ui.card({
       title: 'Pitch',
-      text: 'A hole in the forest, 260 metres deep. The only way out is at the bottom, and something lives on the walls.',
-      buttons: [['Go down', () => this.play(), true], ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ['Main menu', () => this.leave()]],
+      text,
+      buttons: [['Go down', () => this.play(), true], ...(this.canVR ? [['Play in VR', () => location.assign(`${location.pathname}?vr`)]] : []), ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ['Main menu', () => this.leave()]],
       settings: this.settings(),
       keys: true,
     });
   }
 
+  wear() {
+    this.head.enter().catch((e) => ui.card({ title: 'Pitch', text: `The headset did not answer: ${e.message}`, buttons: [['Try again', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)]] }));
+  }
+
   /** back to The Lantern, whose main menu leads here */
   leave() {
+    this.head?.exit();
     location.assign(new URL('../abyssal-tether-3d/index.html', location.href).href);
   }
 
@@ -150,9 +221,11 @@ class Game {
   }
 
   settings() {
+    const sound = { name: 'Sound', min: 0, max: 1, get: () => this.sound.volume, set: (v) => (store.set('vol', (this.sound.volume = v)), this.sound.out && (this.sound.out.gain.value = v)) };
+    if (vr) return [...this.head.settings(), sound];
     return [
       { name: 'Picture', values: [['low', 'Fast'], ['medium', 'Good'], ['high', 'Best']], get: () => tier, set: (v) => (store.set('q', v), v !== tier && location.assign(`${location.pathname}?q=${v}`)) },
-      { name: 'Sound', min: 0, max: 1, get: () => this.sound.volume, set: (v) => (store.set('vol', (this.sound.volume = v)), this.sound.out && (this.sound.out.gain.value = v)) },
+      sound,
       { name: 'Look speed', min: 0.3, max: 2.5, get: () => this.input.sens, set: (v) => store.set('sens', (this.input.sens = v)) },
     ];
   }
@@ -162,7 +235,7 @@ class Game {
     this.state = 'play';
     this.input.active = true;
     this.input.once.clear();
-    this.input.lock();
+    if (!this.head?.on) this.input.lock();
     ui.play();
   }
 
@@ -171,7 +244,8 @@ class Game {
     this.state = 'pause';
     this.input.active = false;
     this.input.free();
-    this.sound.ctx?.suspend();
+    if (!this.head?.on) this.sound.ctx?.suspend();
+    if (vr && !this.head.on) return ui.card({ title: 'Pause', buttons: [['Back into VR', () => this.wear(), true], ['Main menu', () => this.leave()]] });
     ui.card({ title: 'Pause', buttons: [['Go on', () => this.play(), true], ['Back to the last ledge', () => (this.reset(this.check), this.mason.onRespawn(this.body()), this.play())], ['Start again', () => (this.reset(0), this.play())], ['Main menu', () => this.leave()]], settings: this.settings(), keys: true });
   }
 
@@ -180,12 +254,13 @@ class Game {
     this.state = 'dead';
     this.run.deaths++;
     this.sound.play(why === 'mason' ? 'bite' : 'body_fall', { gain: -2 });
-    setTimeout(() => ui.black.classList.add('on'), why === 'mason' ? 350 : 700);
+    setTimeout(() => ui.veil(true), this.head?.on ? 120 : why === 'mason' ? 350 : 700);
     setTimeout(() => {
+      if (this.state !== 'dead') return; // (the headset came off in between)
       this.reset(this.check);
       this.mason.onRespawn(this.body());
       this.state = 'play';
-      ui.black.classList.remove('on');
+      ui.veil(false);
     }, 2300);
   }
 
@@ -193,7 +268,7 @@ class Game {
     this.state = 'end';
     this.input.active = false;
     this.input.free();
-    ui.black.classList.add('white', 'on');
+    ui.veil(true, true);
     store.set('room', 0);
     const t = Math.round(this.run.t);
     setTimeout(() => {
@@ -201,7 +276,7 @@ class Game {
       ui.card({
         title: 'Daylight',
         text: `You came out on the other side of the hill, ${Math.floor(t / 60)} min ${t % 60} s after you went in. ${this.run.deaths ? `The cave killed you ${this.run.deaths === 1 ? 'once' : `${this.run.deaths} times`}.` : 'The cave never had you.'}`,
-        buttons: [['Go down again', () => (ui.black.classList.remove('on', 'white'), this.reset(0), this.play()), true], ['Main menu', () => this.leave()]],
+        buttons: [['Go down again', () => (ui.veil(false), this.reset(0), this.play()), true], ['Main menu', () => this.leave()]],
       });
     }, 1500);
   }
@@ -236,9 +311,10 @@ class Game {
     this.immune = 2.6;
     this.run.hits++;
     V.set(p.x - at.x, 0.5, p.z - at.z).normalize();
-    p.vx += V.x * 5;
-    p.vy += 2.4;
-    p.vz += V.z * 5;
+    const k = this.head?.on ? 0.5 : 1; // (half as hard where your own stomach comes along)
+    p.vx += V.x * 5 * k;
+    p.vy += 2.4 * k;
+    p.vz += V.z * 5 * k;
     this.sound.play('punch', { gain: 2, rate: 0.75 });
     p.damage(34, 'mason');
   }
@@ -251,8 +327,8 @@ class Game {
   update(dt) {
     this.dt = dt;
     const p = this.player;
-    const i = this.input.read(dt);
-    if (i.pause) return this.pause();
+    const i = this.head?.on ? this.head.wishes(dt) : this.input.read(dt);
+    if (i.pause && (this.state === 'play' || !this.head)) return this.pause();
     if (this.state === 'play') {
       this.run.t += dt;
       p.look(i.look[0], i.look[1]);
@@ -264,12 +340,19 @@ class Game {
       if (i.flare && this.flares > 0) {
         this.flares--;
         p.dir(DIR);
-        this.stage.flares.throw(V.set(p.x + DIR.x * 0.4, p.eyeY - 0.15 + DIR.y * 0.4, p.z + DIR.z * 0.4), new THREE.Vector3(DIR.x * 9 + p.vx * 0.6, DIR.y * 9 + 1.6 + p.vy * 0.6, DIR.z * 9 + p.vz * 0.6));
+        V.set(p.x + DIR.x * 0.4, p.eyeY - 0.15 + DIR.y * 0.4, p.z + DIR.z * 0.4);
+        if (p.hand) {
+          DIR.x = p.hand.dx;
+          DIR.y = p.hand.dy;
+          DIR.z = p.hand.dz;
+          V.copy(p.hand);
+        }
+        this.stage.flares.throw(V, new THREE.Vector3(DIR.x * 9 + p.vx * 0.6, DIR.y * 9 + 1.6 + p.vy * 0.6, DIR.z * 9 + p.vz * 0.6));
         this.sound.play('whoosh', { gain: -8 });
         this.sound.play('flame', { gain: -6, rate: 1.4 });
       }
     }
-    p.update(dt, this.state === 'play' ? i : { fx: 0, fz: 0 });
+    p.update(dt, this.state === 'play' ? i : { fx: 0, fz: 0, tall: i.tall });
     if (p.y > 3.6) {
       p.y = 3.6; // the rim: not back up
       p.vy = Math.min(p.vy, 0);
@@ -326,8 +409,8 @@ class Game {
   hints(room) {
     const p = this.player;
     const id = this.cave.rooms[room].id;
-    const t = ui.kind === 'touch';
-    const k = (a, b) => `<kbd>${t ? b : a}</kbd>`;
+    const t = ui.kind === 'touch' ? 1 : ui.kind === 'vr' ? 2 : 0;
+    const k = (...a) => `<kbd>${a[t]}</kbd>`;
     let h = '';
     const know = (n) => this.told.has(n);
     const learn = (n) => {
@@ -340,14 +423,14 @@ class Game {
     if (!p.rope) this.ropeY = p.y;
     if (p.hold && (this.held = (this.held || 0) + 0.016) > 1.5) learn('grip');
     if (!know('rope')) {
-      if (p.rope) h = `Step off the edge. ${k('C', 'Down')} lets out rope, ${k('Space', 'Up')} pulls you up, ${k('Left click', 'Hook')} lets go.`;
-      else if (this.run.t > 1.5) h = `Aim at rock and throw the hook: ${k('Left click', 'Hook')}. A long fall kills.`;
+      if (p.rope) h = `Step off the edge. ${k('C', 'Down', 'B')} lets out rope, ${k('Space', 'Up', 'A')} pulls you up, ${k('Left click', 'Hook', 'Trigger')} lets go.`;
+      else if (this.run.t > 1.5) h = `Aim ${t === 2 ? 'the launcher ' : ''}at rock and throw the hook: ${k('Left click', 'Hook', 'Trigger')}. A long fall kills.`;
     } else if (!know('grip') && (id === 'choke' || id === 'dripstone' || this.run.t > 50) && !p.rope) {
-      h = `Close to a wall, hold ${k('Right click', 'Hold')} to hang on to it and climb. Your grip tires.`;
+      h = t === 2 ? `Put a hand on the rock and squeeze the ${k('', '', 'Grip')}: it holds, and you pull yourself along. Your grip tires.` : `Close to a wall, hold ${k('Right click', 'Hold')} to hang on to it and climb. Your grip tires.`;
       this.gt = (this.gt || 0) + 0.016;
       if (this.gt > 12) learn('grip');
     } else if (this.mason.inPlay && !know('flare')) {
-      h = `It hunts what it sees and hears. Throw a flare to draw it away: ${k('G', 'Flare')}. It does not fit through the narrow holes.`;
+      h = `It hunts what it sees and hears. Throw a flare to draw it away: ${k('G', 'Flare', 'X')}. It does not fit through the narrow holes.`;
       this.fl = (this.fl || 0) + 0.016;
       if (this.fl > 9 || this.flares < 3) learn('flare');
     }
@@ -359,6 +442,7 @@ class Game {
     const p = this.player;
     const here = this.cave.rooms[this.stage.here ?? 0].id;
     for (const e of p.events) {
+      if (this.head?.on) this.head.feel(e);
       if (e.t === 'step') S.play(e.wet || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { gain: -13 + e.v * 1.1, wet: 0.8 });
       else if (e.t === 'land') S.play(e.v > 7 ? 'body_fall' : 'step_grit', { gain: Math.min(2, -16 + e.v * 1.4) });
       else if (e.t === 'throw') {
@@ -381,6 +465,7 @@ class Game {
       } else if (e.t === 'hurt') S.play(e.n > 20 ? 'gasp' : 'punch', { gain: -5 });
       else if (e.t === 'dead') this.die(e.why);
     }
+    if (p.health <= 0 && this.state === 'play') this.die('fall'); // (no death goes unnoticed, whatever the order things happened in)
     if (p.rope && !p.ground && (i.up || i.down)) {
       this.reelT = (this.reelT || 0) - dt;
       if (this.reelT <= 0) {
@@ -428,7 +513,8 @@ class Game {
     r[this.ri].set(x, z, this.time);
   }
 
-  look() {
+  look(dt = 0) {
+    if (this.head?.on) return this.head.place(dt);
     const p = this.player;
     const c = this.stage.camera;
     c.position.set(p.x, p.eyeY, p.z);
@@ -441,12 +527,23 @@ class Game {
     }
   }
 
-  frame(dt) {
+  /** seen: the headset's frame, when one is worn */
+  frame(dt, seen) {
     const s = this.stage;
     const p = this.player;
+    const on = this.head?.on;
     this.time = s.time;
+    if (on) this.head.track(seen, dt);
     if (this.state === 'play' || this.state === 'dead') this.update(dt);
-    this.look();
+    this.look(dt);
+    if (on && this.greet) {
+      this.greet = false;
+      if (this.state === 'pause') {
+        this.state = 'play';
+        this.pause();
+      }
+      else if (this.state === 'title') this.title();
+    }
     const m = this.mason;
     if (this.state === 'play' || this.state === 'dead') {
       const b = this.body();
@@ -476,14 +573,27 @@ class Game {
     s.lamp.level = near > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - near * 1.5 ? 0.35 : 1;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
-    this.hands.update(dt, s.camera, p, this.state === 'play', s.lamp.on);
+    if (on) {
+      this.hands.hold(dt, this.head, p, this.state !== 'end', s.lamp.on);
+      s.lamp.hand = this.head.torch.live ? { p: this.head.torch.at || this.head.torch.p, q: this.head.torch.q } : null;
+    } else {
+      if (vr) {
+        this.hands.o.visible = false; // (on the screen the headset's page only shows where you are)
+        s.lamp.hand = null;
+        kit.frusta([[s.camera.projectionMatrix, s.camera.matrixWorld]], s.rooms.frusta);
+        s.post.pixels.value = 2 / (s.camera.projectionMatrix.elements[5] * s.renderer.domElement.height);
+      } else this.hands.update(dt, s.camera, p, this.state === 'play', s.lamp.on);
+    }
     this.rope.update(dt, p, s.camera, s.amb, this.hands.o.visible ? this.hands.muzzle : null);
+    if (on) this.head.frame(dt);
+    if (vr) s.post.torchGlow.value.set(s.lamp.pos.x, s.lamp.pos.y, s.lamp.pos.z, s.lamp.now > 0.1 && on ? 2.4 * Math.max(0.04, V.subVectors(s.camera.position, s.lamp.pos).normalize().dot(s.lamp.dir)) : 0);
     s.frame(dt, m);
     if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares);
   }
 
   /** keep it fluent: fewer pixels before fewer frames */
   pace(ms) {
+    if (vr) return this.head.pace(ms);
     this.ms = (this.ms ?? 16) + (ms - (this.ms ?? 16)) * 0.04;
     this.paceT = (this.paceT || 0) + ms;
     if (this.paceT < 2200 || q.has('fixed')) return;
@@ -501,17 +611,18 @@ window.PITCH = { game, stage: game.stage, THREE, shared, P };
 try {
   await game.boot();
   let last = performance.now();
-  const loop = (t) => {
-    requestAnimationFrame(loop);
+  const loop = (t, seen) => {
+    if (!vr) requestAnimationFrame(loop);
     if (window.PITCH.hold) return;
     const ms = Math.min(120, t - last);
     last = t;
-    if (document.hidden || ms <= 0) return;
-    game.frame(ms / 1000);
+    if ((document.hidden && !game.head?.on) || ms <= 0) return;
+    game.frame(ms / 1000, seen);
     game.pace(ms);
   };
-  requestAnimationFrame(loop);
-  document.addEventListener('visibilitychange', () => document.hidden && game.pause());
+  if (vr) game.stage.renderer.setAnimationLoop(loop); // (the headset's own beat, when it is worn)
+  else requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', () => document.hidden && !game.head?.on && game.pause());
 } catch (e) {
   console.error(e);
   ui.card({ title: 'Pitch', text: `The cave could not be opened: ${e.message}. It needs a browser with WebGL 2.`, buttons: [['Try again', () => location.reload(), true]] });
