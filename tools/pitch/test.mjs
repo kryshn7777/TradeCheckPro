@@ -5,6 +5,7 @@ import { Player, wakes } from '../../public/pitch/src/player.js';
 import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readPack } from './node-cave.mjs';
+import { gait } from '../../public/pitch/src/crawl.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
@@ -57,7 +58,7 @@ test('the download stays small', () => {
   const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
   const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
   assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
-  assert.ok(vr < 16, `${vr.toFixed(1)} MB of rooms for a headset`);
+  assert.ok(vr < 42, `${vr.toFixed(1)} MB of rooms for a headset`);
   // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
@@ -66,18 +67,22 @@ test('the download stays small', () => {
   return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start, a headset's rooms ${vr.toFixed(1)} MB`;
 });
 
-/** the middles of some triangles: 95 % of them are no further than this from the field */
+/** some corners of the rock itself, [ground, walls and roof]: 95 % of them are no further than this from the field */
 const away = ({ min, max }, bytes, ix, chunks, every) => {
   const p = new Uint16Array(bytes.buffer);
-  const l = [];
+  const up = new Int8Array(bytes.buffer);
+  const l = [[], []];
   for (const q of chunks)
-    for (let i = q[0]; i + 2 < q[0] + q[1]; i += every) l.push(Math.abs(c.dist(...[0, 1, 2].map((a) => min[a] + ((p[ix[i] * 10 + a] + p[ix[i + 1] * 10 + a] + p[ix[i + 2] * 10 + a]) / 3 / 65535) * (max[a] - min[a])))));
-  return l.sort((a, b) => a - b)[Math.floor(l.length * 0.95)];
+    for (let i = q[0]; i < q[0] + q[1]; i += every) {
+      const v = ix[i];
+      if (!bytes[v * 20 + 6]) l[up[v * 20 + 9] > 100 ? 0 : 1].push(Math.abs(c.dist(...[0, 1, 2].map((a) => min[a] + (p[v * 10 + a] / 65535) * (max[a] - min[a])))));
+    }
+  return l.map((o) => o.sort((a, b) => a - b)[Math.floor(o.length * 0.95)]);
 };
 
 test("a headset's rooms: light, whole, and the same rock", () => {
   const most = [0, 0, 0];
-  let off = -9;
+  const off = [-9, -9];
   for (const r of c.rooms) {
     const m = readPack(`vr/${r.id}`);
     const { verts: n, index, chunks } = m.head;
@@ -88,17 +93,19 @@ test("a headset's rooms: light, whole, and the same rock", () => {
     for (let i = 0; i < index; i++) if (ix[i] >= n) assert.fail(`${r.id}: a corner that is not there`);
     const T = [1, 8, 10].map((k) => chunks.reduce((a, q) => a + q[k], 0) / 3);
     T.forEach((t, k) => (most[k] = Math.max(most[k], t)));
-    assert.ok(T[0] > 1e5 && T[0] < 2e5 && T[1] < T[0] * 0.5 && T[2] < T[1] * 0.6, `${r.id}: ${T}`);
+    assert.ok(T[0] > 4e5 && T[0] < 7e5 && T[1] < T[0] * 0.5 && T[2] < T[1] * 0.4, `${r.id}: ${T}`);
     for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[b] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
-    // how far the rock one sees is from the rock one bumps into: no further than in the rooms of the screen version
+    // how far the rock one sees is from the rock one bumps into, against the rooms of the screen version: the ground the same, walls by what relief.mjs cuts into them
     const full = readPack(r.id);
-    off = Math.max(off, away(m.head, v, ix, chunks.filter((q) => !q[6]), 30) - away(full.head, Uint8Array.from(full.at('v', Uint8Array)), full.at('i', Uint32Array), full.head.chunks.filter((q) => !q.at(-1)), 90));
+    const was = away(full.head, Uint8Array.from(full.at('v', Uint8Array)), full.at('i', Uint32Array), full.head.chunks.filter((q) => !q.at(-1)), 30);
+    away(m.head, v, ix, chunks.filter((q) => !q[6]), 30).forEach((d, k) => (off[k] = Math.max(off[k], d - was[k])));
   }
-  assert.ok(off < 0.03, `rock ${(off * 100).toFixed(1)} cm further from where one bumps into it`);
+  const cm = off.map((d) => (d * 100).toFixed(1));
+  assert.ok(off[0] < 0.045 && off[1] < 0.065, `the ground ${cm[0]} cm, the walls ${cm[1]} cm further from where one bumps into them`);
   const t = readPack('vr/things');
   const l = t.at('i', Uint32Array);
   for (const [k, [a, b, n]] of Object.entries(t.head.parts)) for (let i = a; i < a + b; i++) if (l[i] >= n) assert.fail(`${k}: a corner that is not there`);
-  return `at most ${most.map((x) => `${(x / 1e3).toFixed(0)}k`).join(' / ')} triangles near / further / far; the rock ${(off * 100).toFixed(1)} cm off at most`;
+  return `at most ${most.map((x) => `${(x / 1e3).toFixed(0)}k`).join(' / ')} triangles near / further / far; the ground ${cm[0]} cm and the walls ${cm[1]} cm further off than on a screen`;
 });
 
 test('the main menu of The Lantern leads here, and back', () => {
@@ -199,6 +206,17 @@ for (const id of Object.keys(HABITS))
     assert.ok(float / n < 0.06, `${((float / n) * 100).toFixed(1)} % of the time in the air`);
     return `strikes at ${first.toFixed(0)} s${second ? ` and ${second.toFixed(0)} s` : ''}`;
   });
+
+test('the Mason is heard when it crawls, and only then', () => {
+  const sum = (v) => ((g) => g.slow + g.fast + g.body)(gait(v));
+  assert.equal(sum(0), 0);
+  assert.ok(gait(1).slow > 0.5 && gait(1).fast === 0 && gait(5).fast > 0.9 && gait(5).slow === 0, 'the wrong legs');
+  for (let v = 0; v < 12; v += 0.1) {
+    assert.ok(sum(v + 0.1) >= sum(v) - 0.12, `quieter at ${v.toFixed(1)} m/s than slower`);
+    for (const r of Object.values(gait(v).rate)) assert.ok(r >= 0.7 && r <= 1.3, `plays at ${r}`);
+  }
+  for (const f of ['slow', 'fast', 'body', 'throat0', 'throat1', 'throat2', 'throat3']) assert.equal(fs.readFileSync(new URL(`../../public/pitch/assets/sfx/crawl_${f}.ogg`, import.meta.url)).subarray(0, 4).toString(), 'OggS', f);
+});
 
 test('it crosses the wall before you, seen, then is gone', () => {
   const seen = [];

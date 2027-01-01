@@ -6,6 +6,7 @@ import { Player, P, wakes } from './player.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Sound } from './sound.js';
+import { Crawl } from './crawl.js';
 import { RopeView } from './rope.js';
 import { unpack } from './cave.js';
 import { CaveMason, CaveNav } from './mason-sim.js';
@@ -291,7 +292,8 @@ class Game {
     if (t === 'creature:step') {
       if (this.time - (this.lastStep || 0) < 0.07 || o.distance > 45) return;
       this.lastStep = this.time;
-      S.play('pick_stone', { at, gain: -15 + 9 * o.intensity, rate: 0.72 + Math.random() * 0.2, ref: 3 });
+      // (one foot put down hard now and then, over what crawl.js plays all the time)
+      S.play('pick_stone', { at, gain: (this.crawl?.loop ? -23 : -15) + 9 * o.intensity, rate: 0.72 + Math.random() * 0.2, ref: 3 });
       if (Math.random() < 0.12) S.play('pebbles', { at, gain: -20, ref: 3 });
     } else if (t === 'creature:call' || t === 'creature:stare') S.play(`mason_roar${v}`, { at, gain: -3 + 6 * (o.intensity ?? 0.6), ref: 9, wet: 1.6 });
     else if (t === 'creature:burst') S.play('bone_crack', { at, gain: 0, rate: 0.75, ref: 4 });
@@ -505,6 +507,7 @@ class Game {
     S.set('fall', Math.min(0.3, 1.1 / (3 + wd * wd * 0.11)), 1200 + 1400 / (1 + wd * 0.2));
     const m = this.mason;
     S.set('low', m.inPlay ? Math.min(0.9, 7 / (2 + m.distance)) : 0);
+    (this.crawl ||= new Crawl(S)).update(dt, m, m.inPlay || !!m.parade);
   }
 
   ring(x, z) {

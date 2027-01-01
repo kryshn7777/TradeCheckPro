@@ -9,6 +9,7 @@ export const CLIFFS = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'ma
 export const CLIFF_SPAN = [10, 8.14, 5, 9]; // metres one picture covers (tools/pitch/field.py has the same)
 export const CLOSE = ['marble_rock_01', 'rock_face_03', 'lichen_rock', 'rocky_trail', 'ganges_river_pebbles', 'mossy_rock', 'gray_rocks']; // stone from an arm's length, and what lies on the ground
 export const CLOSE_SPAN = [2, 2.7, 2, 2, 2.16, 3, 1.8];
+export const CLOSE_HIGH = [0.06, 0.07, 0.05, 0.07, 0.07, 0.06, 0.08]; // how far their tops stand over their gaps
 
 /** the pictures of one kind, stacked into one GPU texture */
 function stack(list) {

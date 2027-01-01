@@ -19,12 +19,14 @@ export const kit = {
     const { cave, scene, tier, renderer } = stage;
     const look = looks(stage.stone, cave, tier);
     stage.post.pixels = look.base.uPix;
-    stage.rooms = new HeadRooms(scene, cave, 'data/', look, tier.full, (room, head, file, group) => {
+    stage.rooms = new HeadRooms(scene, cave, 'data/', look, (room, head, file, group) => {
       const e = stage.dress(room, head, file, group);
       toEye(group);
       return e;
     });
     stage.rooms.near = tier.near;
+    stage.rooms.most = tier.most;
+    stage.rooms.stay();
     // everything heavy before the headset goes on: nothing may stall while someone wears it
     const few = tier.full ? null : await unpack('data/vr/things.bin.gz');
     await Promise.all(Object.values(Things.name).map((n) => {

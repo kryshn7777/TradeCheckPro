@@ -4,7 +4,7 @@
  * eye and rock, the sun's column, the torch's beam in the mist) is worked out per corner, what one sees up close per pixel, noise comes out of a small 3D picture.
  */
 import * as THREE from 'three';
-import { shared, noiseFrom, CLIFF_SPAN, CLOSE_SPAN, AMBIENT, roomLook } from '../rock.js';
+import { shared, noiseFrom, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, roomLook } from '../rock.js';
 
 /** the lens's own curve (post.js, film), for every material that is drawn straight to the eye */
 const FILM = /* glsl */ `vec3 CustomToneMapping( vec3 color ) {
@@ -104,7 +104,7 @@ vec4 haze(vec3 o, vec3 p){
 void main(){
   vec3 p = uLo + aPos.xyz * uSize; float k = aPos.w * 65535. + .5, b = floor(k / 256.);
   vW = p; vN = aNor.xyz; vLight = aLight; vMix = aMix;
-  vK = vec3(floor(mod(k, 256.) / 64. + .1), max(aNor.w, 0.), (b - 128.) / 127.);
+  float kd = floor(mod(k, 256.) / 64. + .002); vK = vec3(kd + (mod(k, 256.) - kd * 64.) / 91., max(aNor.w, 0.), (b - 128.) / 127.); // (what is left over: which loose stone, stones.js)
   #ifdef CRYSTAL
   vAx = aMix.xyz * 2. - 1. + (vec3(b, aNor.w * 127. + 127., aMix.w * 255.) - vec3(128., 127., 128.)) / 32385.;
   #endif
@@ -117,17 +117,25 @@ precision highp sampler2DShadow;
 varying highp vec3 vW; varying vec3 vN; varying vec4 vLight, vMix; varying vec3 vK; varying vec4 vAir;
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform float uTime, uLampOn;
 uniform vec3 uGlowP[4]; uniform vec3 uGlowC[4]; uniform int uGlows;
-uniform sampler2DShadow tShade; uniform sampler2D tCookie; uniform mat4 uShadeM; uniform float uShadePx;
+uniform sampler2DShadow tShade; uniform sampler2D tCookie; uniform mat4 uShadeM; uniform float uShadePx, uBias;
+// two levels of detail change places grain by grain: what one of them leaves out, the other draws
+#ifdef FADE
+uniform float uFade, uOld;
+#define CHANGE float ig = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))); if (uOld > .5 ? ig < uFade : ig >= uFade) discard;
+#else
+#define CHANGE
+#endif
 ${NOISE3}
 ${AMBIENT}
 /** what of the torch arrives: its picture, its reach, the shadow */
 vec3 torch(vec3 n, out vec3 l, out float ln){
   vec3 d = uLampPos - vW; float q = dot(d, d); l = d * inversesqrt(q); ln = dot(n, l);
   float a = dot(-l, uLampDir); if (uLampOn < .5 || a < .607) return vec3(0);
-  vec4 c = uShadeM * vec4(vW + n * (.012 + .004 * sqrt(q)), 1.); c.xyz /= c.w; c.z -= .0009;
+  // (asked a little above the rock, more where the light comes in flat: a face must not stand in its own corner's light, in teeth)
+  vec4 c = uShadeM * vec4(vW + n * (.01 + .05 * (1. - clamp(ln, 0., 1.)) + .004 * sqrt(q)), 1.); c.xyz /= c.w; c.z -= uBias;
   float s = texture(tShade, c.xyz + vec3(-.94, -.40, 0.) * uShadePx) + texture(tShade, c.xyz + vec3(.40, -.94, 0.) * uShadePx) + texture(tShade, c.xyz + vec3(.94, .40, 0.) * uShadePx) + texture(tShade, c.xyz + vec3(-.40, .94, 0.) * uShadePx);
   float w = 1. - min(q * q / 1.296e7, 1.);
-  return uLampCol * texture2D(tCookie, c.xy).rgb * (s * .25 * smoothstep(.606, .851, a) * w * w / (q + 3.2));
+  return uLampCol * texture2D(tCookie, c.xy).rgb * (s * .25 * smoothstep(0., .12, ln + .02) * smoothstep(.606, .851, a) * w * w * 1.15 / (q + 7.));
 }
 float ggx(float nh, float nl, float nv, float r){ float a = r * r, a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return .5 * a2 / (3.14159 * d * d * max(mix(2. * nl * nv, nl + nv, a), .04)); }
 `;
@@ -140,13 +148,10 @@ uniform vec4 uLay, uLayS; // a, b, before, after: which cliff, and one over its 
 uniform vec4 uClo, uCloS; // close, floor, extra
 uniform vec3 uKs; // how much of each
 ${LIGHT}
-vec3 gN; ivec2 gAx; vec2 gA, gB; float wa, wb, gLod;
-#ifdef FINE
-vec2 dAx, dAy, dBx, dBy;
-#define PIC(t, p, px, py, l, s, big) textureGrad(t, vec3((p) * (s), l), (px) * (s), (py) * (s))
-#else
-#define PIC(t, p, px, py, l, s, big) textureLod(t, vec3((p) * (s), l), gLod + log2((s) * (big)))
-#endif
+vec3 gN; ivec2 gAx; vec2 gA, gB, dAx, dAy, dBx, dBy; float wa, wb, gLod;
+uniform float uRich; // 2: height you can look into; 1: pictures stay sharp on a slope, grain up close; 0: the plain way, for a headset that cannot keep up
+uniform vec3 uHigh; // how far the tops stand over the gaps, in metres: close, floor, extra
+#define PIC(t, p, px, py, l, s, big) (uRich > .5 ? textureGrad(t, vec3((p) * (s), l), (px) * (s), (py) * (s)) : textureLod(t, vec3((p) * (s), l), gLod + log2((s) * (big))))
 vec2 side(vec3 v, int k){ return k == 0 ? vec2(v.z, -v.y) : k == 1 ? v.xz : vec2(v.x, -v.y); }
 vec3 lift(vec2 t, int k){ return k == 0 ? vec3(0, t.y, t.x) : k == 1 ? vec3(t.x, 0, -t.y) : vec3(t.x, t.y, 0); }
 const vec3 PUT = vec3(0., 5.3, 11.7);
@@ -158,34 +163,66 @@ vec3 NRM(sampler2DArray t, float l, float s, float big, out vec2 ra){
   if (wb > .04) b = PIC(t, gB, dBx, dBy, l, s, big);
   ra = a.zw * wa + b.zw * wb; return nrm(a, b);
 }
+// height that is not there: the line of sight is followed down between the stones until it meets one, for each eye by itself (so two eyes see it deep);
+// then from there back up towards the torch, to see whether a stone stands in its way
+float gPit = 0., gSelf = 1., pL, pS, pH = 0., pLod;
+float pit(vec2 p){ return 1. - textureLod(tDC, vec3(p * pS, pL), pLod).a; }
+void sink(vec3 V, float l, float s, float high, float far){
+  pL = l; pS = s; pH = high; pLod = max(gLod + .35 + log2(s * 1024.), 0.);
+  // (measured on the plane the picture is laid on from, not on every bump of the rock: else the stones swirl)
+  float nz = max(abs(V[gAx.x]), .2), n = floor(mix(float(DIG), 5., clamp(far / 6.5, 0., 1.))), dz = 1. / n, z = 0., h = pit(gA), z0 = 0., h0 = h;
+  vec2 way = -side(V, gAx.x) / nz * high; way *= min(1., high * 2.6 / (length(way) + 1e-4));
+  for (int i = 0; i < DIG; i++){ if (z >= h || z > .999) break; z0 = z; h0 = h; z += dz; h = pit(gA + way * z); }
+  float a = h0 - z0, b = z - h; if (z > 0.) z = mix(z0, z, clamp(a / max(a + b, 1e-4), 0., 1.));
+  gPit = z; gA += way * z;
+}
+void hide(vec3 l){
+  if (pH <= 0. || gPit < .04) return;
+  vec2 way = side(l, gAx.x) / max(abs(l[gAx.x]), .2) * pH * gPit; way *= min(1., .16 / (length(way) + 1e-4)); float o = 0.;
+  for (int i = 1; i <= SHY; i++){ float t = (float(i) - .35) / float(SHY); o = max(o, (gPit * (1. - t) - pit(gA + way * t)) * (1.3 - t * .6)); }
+  gSelf = 1. - smoothstep(.03, .26, o) * .88 * min(1., pH * 40.);
+}
 #ifdef FLOW
 float drops(vec3 p){ float r = n31(vec3(p.xz * 7., p.y * 1.1)); return n31(vec3(p.xz * 2.2, p.y * 30. + r * 5.)) * .55 + r * .9; }
 #endif
 void main(){
+  CHANGE
   vec3 V = cameraPosition - vW; float far = length(V); V /= far;
-  gN = normalize(vN); vec3 a = abs(gN);
+  gN = normalize(vN); vec3 dx = dFdx(vW), dy = dFdy(vW), fN = cross(dx, dy); fN *= inversesqrt(dot(fN, fN) + 1e-20); if (dot(fN, V) < 0.) fN = -fN;
+  vec3 a = abs(normalize(gN + fN * .9)); // (pictures are laid on from the side the face itself looks to, not only its corners: else they are drawn out long on a ledge)
   int i = a.x > a.y ? (a.x > a.z ? 0 : 2) : (a.y > a.z ? 1 : 2), s = a.x < a.y ? (a.x < a.z ? 0 : 2) : (a.y < a.z ? 1 : 2), j = 3 - i - s; if (i == s) j = (i + 1) % 3;
   gAx = ivec2(i, j); gA = side(vW, i) + PUT[i]; gB = side(vW, j) + PUT[j];
   float w0 = clamp((a[i] - .5773) * 2.366, 0., 1.), w1 = clamp((a[j] - .5773) * 2.366, 0., 1.), t = w0 + w1 + 1e-4; wa = w0 / t; if (wa < .04) wa = 0.; if (wa > .96) wa = 1.; wb = 1. - wa;
-  #ifdef FINE
-  vec3 dx = dFdx(vW), dy = dFdy(vW); dAx = side(dx, i); dAy = side(dy, i); dBx = side(dx, j); dBy = side(dy, j);
-  #endif
+  dAx = side(dx, i); dAy = side(dy, i); dBx = side(dx, j); dBy = side(dy, j);
   // one picture point for one point on the glass, between what it is along and across the slope
   gLod = log2(far * uPix / sqrt(max(abs(dot(V, gN)), .12))) - .35;
-  float drip = step(1.5, vK.x), fl = vMix.y, ex = vMix.z, seam = abs(vK.z), relief = .5, soft = 0.; vec2 ra = vec2(.8, 1.), r1; vec3 bump = vec3(0); vec4 c = vec4(0);
+  float drip = step(1.5, vK.x), loose = vK.x > .008 && vK.x < .9 ? vK.x * 2.9 : 0., fl = vMix.y, ex = vMix.z, seam = abs(vK.z), relief = .5, soft = 0.; vec2 ra = vec2(.8, 1.), r1; vec3 bump = vec3(0); vec4 c = vec4(0);
   vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
+  if (uRich > 1.5 && far < 7.5 && drip < .5 && loose == 0. && wa > .55){
+    float on = (1. - smoothstep(4., 7.5, far)) * smoothstep(.55, .8, wa);
+    if (fl > .42) sink(V, uClo.y, uCloS.y, uHigh.y * on * smoothstep(.42, .75, fl), far);
+    #ifndef FLOW
+    else if (ex > .55 && gN.y > .45) sink(V, uClo.z, uCloS.z, uHigh.z * on * smoothstep(.55, .8, ex), far);
+    #endif
+    else sink(V, uClo.x, uCloS.x, uHigh.x * on * (1. - smoothstep(.2, .42, fl)) * (1. - seam), far);
+  }
   #ifdef FLOW
   float cal = drip > .5 ? 1. : step(.02, ex) * .5 + step(.93, ex) * .5;
   #else
   float cal = drip;
   #endif
-  if (cal < .98){
+  if (loose > 0.){ // a stone that lies there: the colour of the ground it came from, each a little its own
+    vec3 m = textureLod(tDC, vec3(.5, .5, uClo.y), 9.).rgb, own = textureLod(tDC, vec3(.5, .5, uClo.x), 9.).rgb; c = COL(tDC, uClo.x, uCloS.x * 1.6, 1024.);
+    c.rgb = mix(m, own * .8, .15 + .5 * fract(loose * 7.3)) * clamp(c.rgb / (own + .01), .4, 1.7); relief = c.a; bump = NRM(tDN, uClo.x, uCloS.x * 1.6, 1024., ra) * 1.3; cal = 0.;
+  } else if (cal < .98 && fl < .975){ // (under a full floor there is nothing to see of the cliff)
     float wB = vMix.x, k2 = (n31(vW * 1.7) * .5 + n31(vW * 6.1) * .25 - .375) * .8 * step(.02, wB);
     vec4 cA = vec4(0), cB = vec4(0);
     if (wB < .98) cA = COL(tMC, uLay.x, uLayS.x, 1024.) * vec4(vec3(uKs.y), 1.);
     if (wB > .02) cB = COL(tMC, uLay.y, uLayS.y, 1024.) * vec4(vec3(uKs.z), 1.);
+    if (uLay.x == 1.) cA.rgb = mix(vec3(dot(cA.rgb, vec3(.34))), cA.rgb, .55) * vec3(.90, .88, .86); // (this cliff is the yellow of old paper: less of that)
+    if (uLay.y == 1.) cB.rgb = mix(vec3(dot(cB.rgb, vec3(.34))), cB.rgb, .55) * vec3(.90, .88, .86);
     float hA = cA.a + (1. - wB) * 1.3, hB = cB.a + (wB + k2) * 1.3, m0 = max(hA, hB) - .6; vec2 ab = max(vec2(hA, hB) - m0, 0.); ab /= ab.x + ab.y;
-    c = cA * ab.x + cB * ab.y; ra = vec2(0);
+    c = cA * ab.x + cB * ab.y; c.rgb *= .95 * pow(dot(c.rgb, vec3(.33)) + .01, .3); ra = vec2(0); // (not as white as paper)
     if (ab.x > .06){ bump += NRM(tMN, uLay.x, uLayS.x, 1024., r1) * ab.x; ra += r1 * ab.x; }
     if (ab.y > .06){ bump += NRM(tMN, uLay.y, uLayS.y, 1024., r1) * ab.y; ra += r1 * ab.y; }
     ra /= max(ab.x * step(.06, ab.x) + ab.y * step(.06, ab.y), .1);
@@ -193,35 +230,40 @@ void main(){
       float l = vK.z > 0. ? uLay.w : uLay.z, k = vK.z > 0. ? uLayS.w : uLayS.z; vec4 e = COL(tMC, l, k, 1024.); float q = smoothstep(.35, .65, seam + (e.a - c.a) * .4);
       if (q > .03){ c = mix(c, e, q); bump = mix(bump, NRM(tMN, l, k, 1024., r1), q); ra = mix(ra, r1, q); }
     }
-    bump *= 1.1;
+    bump *= 1.3;
     float near = 1. - smoothstep(6., 15., far);
     if (near > .01){
       vec4 d = COL(tDC, uClo.x, uCloS.x, 1024.); relief = mix(.5, d.a, near);
       c.rgb *= mix(vec3(1.), clamp(d.rgb / (textureLod(tDC, vec3(.5, .5, uClo.x), 9.).rgb + .01), .25, 2.2), uKs.x * near * (1. - seam * .8));
-      bump += NRM(tDN, uClo.x, uCloS.x, 1024., r1) * near * 1.05; ra = vec2(mix(ra.x, r1.x, .5 * near), ra.y * mix(1., r1.y, near));
+      bump += NRM(tDN, uClo.x, uCloS.x, 1024., r1) * near * 1.45; c.rgb *= mix(1., .5 + .5 * smoothstep(.08, .5, d.a), near * .8); ra = vec2(mix(ra.x, r1.x, .5 * near), ra.y * mix(1., r1.y, near));
     }
   }
   #ifdef FLOW
-  if (drip < .5) cal = smoothstep(.34, .60, ex + (n31(vW * vec3(9., 1.4, 9.)) * .6 + n31(vW * vec3(31., 6., 31.)) * .4 - .5) * .42 - (relief - .5) * .3) * (1. - smoothstep(.45, .8, fl));
+  if (drip < .5 && loose == 0.) cal = smoothstep(.34, .60, ex + (n31(vW * vec3(9., 1.4, 9.)) * .6 + n31(vW * vec3(31., 6., 31.)) * .4 - .5) * .42 - (relief - .5) * .3) * (1. - smoothstep(.45, .8, fl));
   #endif
   if (fl > .03 && drip < .5){
     vec4 f = COL(tDC, uClo.y, uCloS.y, 1024.); float q = smoothstep(.30, .70, fl + (f.a - relief) * .55);
-    if (q > .03){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), q); bump = mix(bump, NRM(tDN, uClo.y, uCloS.y, 1024., r1) * 1.25, q); ra = mix(ra, r1, q); relief = mix(relief, f.a, q); cal *= 1. - q; }
+    if (q > .03){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), q); bump = mix(bump, NRM(tDN, uClo.y, uCloS.y, 1024., r1) * 1.55, q); r1.y *= mix(.45, 1., smoothstep(.05, .6, f.a)); ra = mix(ra, r1, q); relief = mix(relief, f.a, q); cal *= 1. - q; }
   }
   #ifndef FLOW
   if (ex > .05 && drip < .5){
     vec4 f = COL(tDC, uClo.z, uCloS.z, 1024.); float up = smoothstep(.1, .6, gN.y), q = smoothstep(.36, .66, ex * mix(uClo.z == 5. ? .75 : .25, 1., up) + (f.a - relief) * .5);
-    if (q > .03){ c = mix(c, f, q); bump = mix(bump, NRM(tDN, uClo.z, uCloS.z, 1024., r1) * 1.2, q); ra = mix(ra, r1, q); relief = mix(relief, f.a, q); }
+    if (q > .03){ c = mix(c, f, q); bump = mix(bump, NRM(tDN, uClo.z, uCloS.z, 1024., r1) * 1.5, q); r1.y *= mix(.5, 1., smoothstep(.05, .6, f.a)); ra = mix(ra, r1, q); relief = mix(relief, f.a, q); }
   }
   #endif
-  c.rgb *= tint;
+  // the grain of the stone itself, from arm's length
+  if (uRich > .5 && far < 7. && cal < .6){
+    float k = (1. - smoothstep(2., 7., far)) * (1. - cal) * (1. - .6 * fl); vec4 g = PIC(tDN, gA, dAx, dAy, uClo.x, 1.57, 1024.), m = PIC(tDC, gA, dAx, dAy, uClo.x, 1.57, 1024.);
+    bump += lift(g.xy * 2. - 1., gAx.x) * 1.05 * k; c.rgb *= mix(vec3(1.), clamp(m.rgb / (textureLod(tDC, vec3(.5, .5, uClo.x), 9.).rgb + .01), .35, 1.7) * (.55 + .5 * g.w), .75 * k);
+  }
+  c.rgb *= tint * (loose > 0. ? .62 + .8 * loose : 1.);
   if (cal > .03){ // flowstone: a skin at a time, over the marks of stone
     float slow = n31(vW * vec3(.9, .28, .9) + 3.), rust = smoothstep(.45, .8, n31(vec3(vW.xz * 2.6, vW.y * .5) + 9.) * .75 + slow * .35), h = .7;
     vec3 b = vec3(0), k = mix(vec3(.60, .52, .42), vec3(.80, .76, .69), slow); k = mix(k, vec3(.47, .27, .13), rust * .62);
     #ifdef FLOW
-    if (far < 14.){ const float e = .012; h = drops(vW); vec3 t1 = normalize(cross(gN, vec3(.02, 1., .03))), t2 = cross(gN, t1); b = -(t1 * (drops(vW + t1 * e) - h) + t2 * (drops(vW + t2 * e) - h)) / e * .019 * (1. - smoothstep(7., 14., far)); }
+    if (far < 14.){ const float e = .012; h = drops(vW); vec3 t1 = normalize(cross(gN, vec3(.02, 1., .03))), t2 = cross(gN, t1); b = -(t1 * (drops(vW + t1 * e) - h) + t2 * (drops(vW + t2 * e) - h)) / e * .027 * (1. - smoothstep(7., 14., far)); }
     #endif
-    k *= (.80 + .26 * h) * .68; k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
+    k *= (.72 + .36 * h) * .56 * mix(1., .55 + .8 * n31(vW * vec3(2.3, 5., 2.3) + 17.), .8); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
     vec4 e4 = COL(tMC, 3., .1111, 1024.); float l = dot(e4.rgb, vec3(.33)); k *= mix(1., clamp(l * 2.6, .35, 1.35), .62); k = mix(k, k * vec3(1.05, .82, .60), smoothstep(.5, .15, l) * .6);
     vec2 r2; b += NRM(tMN, 3., .1111, 1024., r2) * .45;
     c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(mix(.42, r2.x, .35), clamp(.62 + h * .34, 0., 1.)), cal); soft = cal;
@@ -234,7 +276,8 @@ void main(){
   c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * kw)) * (1. - .28 * kw);
   bump *= 1. - .3 * wet; bump -= gN * dot(bump, gN); vec3 n = normalize(gN + bump);
   // light: the torch, what it throws back, what was there before, small fires
-  float ao = vLight.a * mix(.35, 1., cav), nv = max(dot(n, V), .03), ln; vec3 l, T = torch(gN, l, ln); ln = max(dot(n, l), 0.);
+  float ao = vLight.a * mix(.35, 1., cav), nv = max(dot(n, V), .03), ln; vec3 l, T = torch(gN, l, ln);
+  if (T.r + T.g > 0.) hide(l); T *= gSelf; ln = max(dot(n, l), 0.);
   float fr = pow(1. - nv, 4.); vec3 sum = vec3(0);
   vec3 base = (vLight.rgb * vLight.rgb * 4. * (.72 + .28 * max(dot(n, gN), 0.)) * mix(1., cav, .6) + bounce(vW, n) * mix(ao, 1., .06));
   sum += base * c.rgb * mix(1., cav, .15) + base * (.35 + 1.2 * fr) * (1. - rough) * (.04 + .5 * fr * (1. - rough));
@@ -261,6 +304,7 @@ const CRYSTAL = /* glsl */ `
 ${LIGHT}
 flat varying vec3 vAx;
 void main(){
+  CHANGE
   vec3 V = cameraPosition - vW; float far = length(V); V /= far;
   vec3 gN = normalize(vN), ax = normalize(vAx), ac = normalize(cross(ax, gN) + 1e-5), cr = cross(ax, ac);
   float id = floor(fract(dot(floor(ax * 60. + .5), vec3(.137, .391, .713))) * 200.), along = dot(vW, ax), across = dot(vW, ac), fine = 1. - smoothstep(2., 9., far);
@@ -289,26 +333,33 @@ void main(){
 export function looks(stone, cave, tier) {
   const n = { AIR_N: tier.mist };
   const inv = (v) => 1 / v;
-  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 } };
+  if (!tier.full) for (const t of Object.values(stone.u)) t.value.anisotropy = Math.min(4, t.value.anisotropy); // (each of these costs four looks at a picture, on a slope)
+  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 }, uRich: { value: 2 }, uBias: { value: 0.00025 } };
+  // the same stone while it changes its level of detail: the old one leaves, the new one comes (lots.js)
+  const pair = (m) => {
+    m.userData.change = [1, 0].map((old) => Object.assign(new THREE.ShaderMaterial({ vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, defines: { ...m.defines, FADE: 1 }, uniforms: { ...m.uniforms, uFade: { value: 0 }, uOld: { value: old } } }), { userData: { eye: true }, name: m.name }));
+    return m;
+  };
   const made = (fragmentShader, defines, uniforms) => Object.assign(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, defines: { ...n, ...defines }, uniforms: { ...base, ...uniforms } }), { userData: { eye: true } }); // (toEye has nothing to add)
   return {
     base,
     rock(room, lo, size) {
       const k = roomLook(room, cave.rooms);
       const L = room.look;
-      const m = made(ROCK, { ...(L.flow > 0 ? { FLOW: 1 } : {}), ...(tier.fine ? { FINE: 1 } : {}) }, {
+      const m = made(ROCK, { ...(L.flow > 0 ? { FLOW: 1 } : {}), DIG: tier.fine ? 16 : 9, SHY: tier.fine ? 6 : 4 }, {
         ...stone.u, ...k.u, uLo: { value: lo }, uSize: { value: size },
         uLay: { value: new THREE.Vector4(L.a, L.b, k.before, L.b) }, uLayS: { value: new THREE.Vector4(...[L.a, L.b, k.before, L.b].map((q) => inv(CLIFF_SPAN[q]))) },
         uClo: { value: new THREE.Vector4(L.d, L.floor, L.extra, 0) }, uCloS: { value: new THREE.Vector4(...[L.d, L.floor, L.extra].map((q) => inv(CLOSE_SPAN[q])), 0) },
+        uHigh: { value: new THREE.Vector3(...[L.d, L.floor, L.extra].map((q) => CLOSE_HIGH[q])) },
         uKs: { value: new THREE.Vector3(k.kd, k.ka, k.kb) },
       });
       m.name = `rock:${room.id}`;
-      return m;
+      return pair(m);
     },
     crystal(room, lo, size) {
       const m = made(CRYSTAL, { CRYSTAL: 1 }, { uLo: { value: lo }, uSize: { value: size } });
       m.name = 'crystal';
-      return m;
+      return pair(m);
     },
     depth(lo, size) {
       return new THREE.ShaderMaterial({
