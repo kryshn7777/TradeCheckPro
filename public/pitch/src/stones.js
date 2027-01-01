@@ -36,6 +36,12 @@ function ball(n) {
   return (balls[n] = { v, f: f.flat() });
 }
 
+/** into which corner of the next simpler ball each corner of this one goes, so that the simpler one is what is left */
+export function simpler(n) {
+  const [a, b] = [ball(n).v, ball(n - 1).v];
+  return a.map((p) => b.reduce((m, q, i) => ((q = p[0] * q[0] + p[1] * q[1] + p[2] * q[2]) > m[0] + 1e-6 ? [q, i] : m), [-2, 0])[1]);
+}
+
 /** one stone's corners round its middle: r(direction). sharp: how broken */
 function shape(rnd, sharp) {
   const cuts = [];
@@ -68,7 +74,7 @@ function shape(rnd, sharp) {
 
 /**
  * room: { min, max, raw (20 bytes a corner), index, chunks [[start, count, .., crystal?]], round (river stones), deep (y of its water or -1e9), dist(x, y, z) to rock, seed, much }
- * returns { raw, n: corners, list: [{ x, y, z, r, lod: [Uint32Array, ..] }] } : corner numbers start at 0
+ * returns { raw, n: corners, list: [{ x, y, z, r, k: [which ball each level is, -1: none], lod: [Uint32Array, ..], first: [its first corner, ..] }] } : corner numbers start at 0
  */
 export function stones({ min, max, raw, index, ranges, round, deep = -1e9, dist, seed, much = 1, clear = [] }) {
   const rnd = dice(seed * 7919 + 17);
@@ -133,12 +139,13 @@ export function stones({ min, max, raw, index, ranges, round, deep = -1e9, dist,
     const byte = (k) => Math.round(V.reduce((s, v, i) => s + raw[v * 20 + k] * b[i], 0));
     const host = [12, 13, 14, 15, 16, 17, 18, 19].map(byte);
     const seam = raw[V[0] * 20 + 7];
-    const lods = size > 0.13 ? [2, 1, 0] : size > 0.055 ? [1, 0, -1] : [0, 0, -1];
+    const lods = size > 0.15 ? [2, 1, 0] : size > 0.06 ? [1, 0, -1] : [0, 0, -1];
     const made = new Map();
-    const one = { x: mid[0], y: mid[1], z: mid[2], r: size * 1.35, lod: [] };
+    const one = { x: mid[0], y: mid[1], z: mid[2], r: size * 1.35, k: lods, lod: [], first: [] };
     for (const k of lods) {
       if (k < 0) {
         one.lod.push(new Uint32Array(0));
+        one.first.push(-1);
         continue;
       }
       if (!made.has(k)) {
@@ -173,9 +180,10 @@ export function stones({ min, max, raw, index, ranges, round, deep = -1e9, dist,
         });
         out.bytes.push(buf);
         out.n += pts.length;
-        made.set(k, Uint32Array.from(B.f, (i) => i + first));
+        made.set(k, [Uint32Array.from(B.f, (i) => i + first), first]);
       }
-      one.lod.push(made.get(k));
+      one.lod.push(made.get(k)[0]);
+      one.first.push(made.get(k)[1]);
     }
     out.list.push(one);
   }

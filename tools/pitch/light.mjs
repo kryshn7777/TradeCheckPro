@@ -1,8 +1,9 @@
 /**
  * PITCH - light.mjs: the rooms again, light enough for a headset (public/pitch/data/vr/*.bin.gz). Run after bake.py:
  *   python3 tools/pitch/heights.py WORK && npm i --no-save meshoptimizer && WORK=... node tools/pitch/light.mjs [room ...]
- * Out of each room's finished mesh: finer where one comes near, with the relief of the scans (relief.mjs); loose stones (stones.js); three levels of detail for every
- * cell of four and a half metres (near, over there, far; the edges of a cell never change, so there are no cracks between them), ordered for the GPU, packed with meshopt's codec.
+ * Out of each room's finished mesh: finer where one comes near, with the relief of the scans (relief.mjs); loose stones (stones.js); three levels of detail, each folded out
+ * of the one before (fold.mjs) and with corners of its own. Every corner of a finer level knows which corner of the coarser one it becomes: the headset (vr/look.js) leads it
+ * there as you step back, and by the time a cell of three metres changes over, the two are the same. No cracks, nothing that jumps, nothing to hide. Packed with meshopt's codec.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,17 +11,16 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { MeshoptSimplifier as S, MeshoptEncoder as E } from 'meshoptimizer';
 import { loadCave } from './node-cave.mjs';
-import { stones } from '../../public/pitch/src/stones.js';
+import { stones, simpler } from '../../public/pitch/src/stones.js';
 import { wakes } from '../../public/pitch/src/player.js';
 import { relief } from './relief.mjs';
-import { melt, pack, MELT } from './melt.mjs';
+import { fold, pieces } from './fold.mjs';
+import { pack } from './pack.mjs';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
 const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump'];
-const CELL = 4.5; // metres
-const HERE = 250e3; // triangles a room has close up, within reach of the way through it
-const THERE = 180e3; // and everywhere else
-const LOD = [[0.3, 0.05], [0.05, 0.3]]; // of those: how many are left, and how much may change (metres, with what light and bumps are worth counted in)
+const CELL = 3; // metres
+const MANY = [400e3, 88e3, 24e3]; // triangles of a room's rock, near / over there / far
 await Promise.all([S.ready, E.ready]);
 const heights = new Float32Array(Uint8Array.from(fs.readFileSync(path.join(process.env.WORK, 'heights.bin'))).buffer);
 const SPANS = { cliff: [10, 8.14, 5, 9], close: [2, 2.7, 2, 2, 2.16, 3, 1.8] }; // (rock.js: CLIFF_SPAN, CLOSE_SPAN)
@@ -89,7 +89,6 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   let raw = Uint8Array.from(at('v'));
   let I = new Uint32Array(Uint8Array.from(at('i')).buffer);
   const sc = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
-  const ext = Math.max(...[0, 1, 2].map((a) => head.max[a] - head.min[a]));
   let P = new Float32Array(N * 3);
   let A = new Float32Array(N * 11);
   let kind = new Uint8Array(N);
@@ -105,8 +104,21 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     for (let a = 0; a < 8; a++) A[v * 11 + 3 + a] = raw[v * 20 + 12 + a] / 255;
   }
   let rock = [];
-  const glass = [];
-  for (const c of head.chunks) for (let i = c[0]; i < c[0] + c[1]; i++) (c[6] ? glass : rock).push(I[i]);
+  const glass = head.chunks.filter((c) => c[6]);
+  {
+    // (corners in one place are one)
+    const one = new Map();
+    const own = (v) => {
+      const k = `${dv.getUint32(v * 20, true)},${dv.getUint32(v * 20 + 4, true) & 0xc0ffff}`;
+      if (!one.has(k)) one.set(k, v);
+      return one.get(k);
+    };
+    for (const c of head.chunks)
+      for (let i = c[0]; !c[6] && i < c[0] + c[1]; i += 3) {
+        const t = [own(I[i]), own(I[i + 1]), own(I[i + 2])];
+        if (t[0] !== t[1] && t[1] !== t[2] && t[2] !== t[0]) rock.push(...t);
+      }
+  }
   // the skin's own edges, where the next room begins, stay where they are
   const edge = new Map();
   for (let i = 0; i < rock.length; i += 3)
@@ -140,136 +152,278 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   };
   const N0 = N;
   const more = relief({ P, A, kind, seam, thin, T: rock, lock, H: heights, look: room.look, before: cave.rooms[Math.max(0, room.index - 1)].look.b, spans: SPANS, dist: (x, y, z) => cave.dist(x, y, z), fine: (p) => Math.min(0.3, 0.052 + 0.02 * Math.max(0, reach(p) - 2)) });
-  {
-    const b = new Uint8Array(more.n * 20);
-    b.set(raw);
-    dv = new DataView(b.buffer);
-    for (let v = 0; v < more.n; v++) {
-      if (v < N0 && more.kind[v] !== 0) continue; // (crystals say other things with these bytes, and stay what they were)
-      const o = v * 20;
-      for (let a = 0; a < 3; a++) dv.setUint16(o + a * 2, Math.max(0, Math.min(65535, Math.round((more.P[v * 3 + a] - head.min[a]) / sc[a]))), true);
-      if (v >= N0) {
-        b[o + 6] = more.kind[v] * 64;
-        b[o + 7] = Math.round(more.seam[v] * 127 + 128);
-      }
-      for (let a = 0; a < 3; a++) dv.setInt8(o + 8 + a, Math.round(more.A[v * 11 + a] * 127));
-      for (let a = 0; a < 8; a++) b[o + 12 + a] = Math.round(more.A[v * 11 + 3 + a] * 255);
+  // ---- three levels. Each: the corners' places (from the room's middle), their eleven numbers, the two bytes that say what they are, how thin it is there, and the triangles
+  const mid = [0, 1, 2].map((a) => (head.min[a] + head.max[a]) / 2);
+  const kindOf = more.kind;
+  const seamOf = more.seam;
+  const C = new Float64Array(more.n * 3);
+  for (let v = 0; v < more.n; v++) for (let a = 0; a < 3; a++) C[v * 3 + a] = more.P[v * 3 + a] - mid[a];
+  const near = new Float32Array(more.n);
+  for (let v = 0; v < more.n; v++) near[v] = Math.min(0.034, 0.006 + 0.008 * Math.max(0, reach([more.P[v * 3], more.P[v * 3 + 1], more.P[v * 3 + 2]]) - 2.6));
+  const seamed = Uint8Array.from({ length: more.n }, (_, v) => +(more.lock[v] === 1)); // (where the next room begins)
+  const say = [];
+  const levels = [];
+  /** how large every boulder and every dripstone is: { lo, hi, n: triangles, size, thick }, by the number pieces() gives it */
+  const sizes3 = (T, part, kinds, at) => {
+    const box = new Map();
+    for (const v of T) {
+      if (!kinds[v]) continue;
+      if (!box.has(part[v])) box.set(part[v], { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], n: 0, deep: -1, d: 1e9 });
+      const b = box.get(part[v]);
+      for (let a = 0; a < 3; a++) (b.lo[a] = Math.min(b.lo[a], at[v * 3 + a])), (b.hi[a] = Math.max(b.hi[a], at[v * 3 + a]));
+      b.n += 1 / 3;
     }
-    for (let v = N0; v < more.n; v++) dv.setInt8(v * 20 + 11, Math.round(more.thin[v]));
-    raw = b;
-    ({ P, A, kind, lock, T: rock } = more);
-    N = more.n;
-  }
-  // what a difference in an attribute is worth, in metres
-  const W = [0.035, 0.035, 0.035, 0.12, 0.12, 0.12, 0.05, 0.04, 0.04, 0.04, 0.02].map((m) => m / ext);
-
-  // dripstone on its own: a curtain three centimetres thick is torn paper if its rim may move by two
-  const split = (t) => {
-    const o = [[], []];
-    for (let i = 0; i < t.length; i += 3) o[kind[t[i]] === 2 ? 1 : 0].push(t[i], t[i + 1], t[i + 2]);
-    return o.map((q) => Uint32Array.from(q));
+    for (const b of box.values()) (b.size = Math.hypot(...b.hi.map((h, a) => h - b.lo[a]))), (b.mid = b.hi.map((h, a) => (h + b.lo[a]) / 2)), (b.full = b.skin = 0);
+    for (let i = 0; i < T.length; i += 3) {
+      const b = box.get(part[T[i]]);
+      if (!b) continue;
+      const [p, q, r] = [0, 1, 2].map((k) => [0, 1, 2].map((a) => at[T[i + k] * 3 + a] - b.mid[a]));
+      const n = [0, 1, 2].map((a) => (q[(a + 1) % 3] - p[(a + 1) % 3]) * (r[(a + 2) % 3] - p[(a + 2) % 3]) - (q[(a + 2) % 3] - p[(a + 2) % 3]) * (r[(a + 1) % 3] - p[(a + 1) % 3]));
+      b.full += (p[0] * n[0] + p[1] * n[1] + p[2] * n[2]) / 6;
+      b.skin += Math.hypot(...n) / 2;
+    }
+    for (const b of box.values()) b.thick = Math.max(0.01, (2 * Math.abs(b.full)) / (b.skin + 1e-9)); // (of a curtain: how thick it is; of a dripstone: as good as half of that)
+    return box;
   };
-  const less = (t, keep, err, flags, hold = null) => (t.length < 120 ? [t, 0] : S.simplifyWithAttributes(t, P, 3, A, 11, W, hold, Math.min(t.length, Math.ceil(keep / 3) * 3), err, [...flags, 'ErrorAbsolute']));
-  const [stone, drip] = split(rock);
-  const sheer = [[], []];
-  for (let i = 0; i < drip.length; i += 3) sheer[raw[drip[i] * 20 + 11] > 70 ? 0 : 1].push(drip[i], drip[i + 1], drip[i + 2]);
-  const d0 = [...less(Uint32Array.from(sheer[0]), 12e3 * 3, 0.014, [], lock)[0], ...less(Uint32Array.from(sheer[1]), 30e3 * 3, 0.035, [], lock)[0]];
-  // and the rock in two parts: small pieces where you walk and climb, large ones where you never are (the line between them stays as it is)
-  const by = [[], []];
-  for (let i = 0; i < stone.length; i += 3) by[reach([P[stone[i] * 3], P[stone[i] * 3 + 1], P[stone[i] * 3 + 2]]) < 2.8 ? 0 : 1].push(stone[i], stone[i + 1], stone[i + 2]);
-  const [n0, e0] = less(Uint32Array.from(by[0]), HERE * 3, 0.006, ['LockBorder'], lock);
-  const [n1, e1] = less(Uint32Array.from(by[1]), THERE * 3, 0.06, ['LockBorder'], lock);
-  const near = Uint32Array.from([...n0, ...n1, ...d0]);
-
-  // cells of four and a half metres; each in three levels
-  const cells = new Map();
-  for (let i = 0; i < near.length; i += 3) {
-    const k = [0, 1, 2].map((a) => Math.floor((P[near[i] * 3 + a] + P[near[i + 1] * 3 + a] + P[near[i + 2] * 3 + a]) / 3 / CELL)).join();
-    if (!cells.has(k)) cells.set(k, []);
-    cells.get(k).push(near[i], near[i + 1], near[i + 2]);
-  }
-  const lots = [...cells.values()].map((t) => ({ cr: 0, lod: [Uint32Array.from(t)] }));
-  for (const c of head.chunks) if (c[6]) lots.push({ cr: 1, lod: [I.slice(c[0], c[0] + c[1])] });
-  const tris = [0, 0, 0];
-  for (const c of lots) {
-    const full = c.lod[0];
-    for (const [keep, err] of LOD) {
-      const last = c.lod.at(-1);
-      if (c.cr) {
-        const [t] = less(last, full.length * keep, err, ['LockBorder', 'Sparse']);
-        c.lod.push(t.length ? t : last);
-        continue;
-      }
-      const [a, b] = split(last);
-      const [a0, b0] = split(full);
-      c.lod.push(Uint32Array.from([...less(a, a0.length * keep, err, ['LockBorder', 'Sparse'])[0], ...less(b, b0.length * keep, err / 3, ['LockBorder', 'Sparse'])[0]]));
+  // (what may be taken from a stone goes by its size, and some of its faces stay, or a pebble ends as one triangle that hangs in the air)
+  const LEAST = [[70, 240], [48, 90], [20, 40]];
+  const OF = [0.022, 0.06, 0.12];
+  const THICK = [0.25, 0.4, 0.8]; // (nor may one side of a thin thing come through the other)
+  const less = (b, k) => Math.min(b.size * OF[k], b.thick * THICK[k]);
+  {
+    const part = pieces(more.T, more.n);
+    const box = sizes3(more.T, part, kindOf, C);
+    let f = fold({
+      P: C, A: more.A, T: more.T, fixed: seamed, want: MANY[0],
+      most: (v) => (kindOf[v] ? Math.min(near[v], less(box.get(part[v]), 0)) : near[v]),
+      least: (p) => ((b) => (b ? Math.min(b.n, LEAST[0][0] + (LEAST[0][1] - LEAST[0][0]) * Math.min(1, b.size)) : 0))(box.get(p)),
+    });
+    say.push(f.err);
+    // (a long shaft has more rock than a headset should carry: then a little more may go, where nobody comes near)
+    for (let more_ = 1.4; f.T.length / 3 > MANY[0] * 1.18 && more_ < 5; more_ *= 1.4) {
+      const again = pieces(f.T, more.n);
+      const size = sizes3(f.T, again, kindOf, C);
+      f = fold({ P: C, A: more.A, T: f.T, fixed: seamed, want: MANY[0] * 1.15, most: (v) => (near[v] < 0.012 ? near[v] : kindOf[v] ? Math.min(near[v] * more_, less(size.get(again[v]), 0)) : near[v] * more_), least: (p) => size.get(p)?.n || 0 });
+      say[0] = more_;
     }
-    c.lod.forEach((t, k) => (tris[k] += t.length / 3));
-    const lo = [1e9, 1e9, 1e9];
-    const hi = [-1e9, -1e9, -1e9];
-    for (const v of full) for (let a = 0; a < 3; a++) (lo[a] = Math.min(lo[a], P[v * 3 + a])), (hi[a] = Math.max(hi[a], P[v * 3 + a]));
-    c.c = lo.map((v, a) => (v + hi[a]) / 2);
-    c.r = 0;
-    for (const v of full) c.r = Math.max(c.r, Math.hypot(P[v * 3] - c.c[0], P[v * 3 + 1] - c.c[1], P[v * 3 + 2] - c.c[2]));
+    const no = new Int32Array(more.n).fill(-1);
+    const used = [];
+    for (const v of f.T) if (no[v] < 0) (no[v] = used.length), used.push(v);
+    levels.push({
+      n: used.length,
+      P: Float64Array.from({ length: used.length * 3 }, (_, i) => C[used[(i / 3) | 0] * 3 + (i % 3)]),
+      A: Float32Array.from({ length: used.length * 11 }, (_, i) => more.A[used[(i / 11) | 0] * 11 + (i % 11)]),
+      kind: Uint8Array.from(used, (v) => kindOf[v]), seam: Float32Array.from(used, (v) => seamOf[v]), thin: Float32Array.from(used, (v) => more.thin[v]), fixed: Uint8Array.from(used, (v) => seamed[v]),
+      T: Uint32Array.from(f.T, (v) => no[v]),
+    });
+  }
+  for (const k of [1, 2]) {
+    const L = levels[k - 1];
+    const part = pieces(L.T, L.n);
+    // how large each piece is; the small ones sink into the ground
+    const box = sizes3(L.T, part, L.kind, L.P);
+    const gone = (v) => L.kind[v] === 1 && box.get(part[v]).size < [0, 0.1, 0.24][k];
+    const T = [];
+    const which = [];
+    for (let i = 0; i < L.T.length; i += 3) {
+      if (!gone(L.T[i])) which.push(i / 3), T.push(L.T[i], L.T[i + 1], L.T[i + 2]);
+      else
+        for (let j = 0; j < 3; j++) {
+          const v = L.T[i + j];
+          const b = box.get(part[v]);
+          const d = cave.dist(L.P[v * 3] + mid[0], L.P[v * 3 + 1] + mid[1], L.P[v * 3 + 2] + mid[2]);
+          if (d < b.d) (b.d = d), (b.deep = v);
+        }
+    }
+    const f = fold({
+      P: L.P, A: L.A, T, fixed: L.fixed, want: MANY[k],
+      most: (v) => (L.kind[v] ? Math.min([0, 0.09, 0.45][k], less(box.get(part[v]), k)) : [0, 0.09, 0.45][k]),
+      least: (p) => ((b) => (b ? Math.min(b.n * 0.7, LEAST[k][0] + (LEAST[k][1] - LEAST[k][0]) * Math.min(1, b.size)) : 0))(box.get(p)),
+    });
+    say.push(f.err);
+    // the next level's corners: where they were, but what they are is the mean of all that went into them
+    const no = new Int32Array(L.n).fill(-1);
+    const used = [];
+    const into = Int32Array.from({ length: L.n }, (_, v) => (L.kind[v] === 1 && box.get(part[v])?.deep >= 0 ? box.get(part[v]).deep : f.to[v]));
+    for (let v = 0; v < L.n; v++) if (no[into[v]] < 0) (no[into[v]] = used.length), used.push(into[v]);
+    L.to = Int32Array.from(into, (v) => no[v]);
+    const M = { n: used.length, P: new Float64Array(used.length * 3), A: new Float32Array(used.length * 11), kind: Uint8Array.from(used, (v) => L.kind[v]), seam: new Float32Array(used.length), thin: new Float32Array(used.length), fixed: Uint8Array.from(used, (v) => L.fixed[v]) };
+    const w = new Float64Array(L.n);
+    for (let i = 0; i < L.T.length; i += 3) {
+      const [a, b, c] = [L.T[i] * 3, L.T[i + 1] * 3, L.T[i + 2] * 3];
+      const u = [0, 1, 2].map((q) => L.P[b + q] - L.P[a + q]);
+      const x = [0, 1, 2].map((q) => L.P[c + q] - L.P[a + q]);
+      const s = Math.hypot(u[1] * x[2] - u[2] * x[1], u[2] * x[0] - u[0] * x[2], u[0] * x[1] - u[1] * x[0]) + 1e-9;
+      for (const v of [a, b, c]) w[v / 3] += s;
+    }
+    const sum = new Float64Array(M.n);
+    for (let v = 0; v < L.n; v++) {
+      const t = L.to[v];
+      if (M.fixed[t]) continue;
+      sum[t] += w[v];
+      for (let q = 0; q < 11; q++) M.A[t * 11 + q] += L.A[v * 11 + q] * w[v];
+      M.seam[t] += L.seam[v] * w[v];
+      M.thin[t] += L.thin[v] * w[v];
+    }
+    used.forEach((v, t) => {
+      for (let a = 0; a < 3; a++) M.P[t * 3 + a] = L.P[v * 3 + a];
+      const s = M.fixed[t] || !(sum[t] > 0) ? 0 : 1 / sum[t];
+      for (let q = 0; q < 11; q++) M.A[t * 11 + q] = s ? M.A[t * 11 + q] * s : L.A[v * 11 + q];
+      M.seam[t] = s ? M.seam[t] * s : L.seam[v];
+      M.thin[t] = s ? M.thin[t] * s : L.thin[v];
+      const l = Math.hypot(M.A[t * 11], M.A[t * 11 + 1], M.A[t * 11 + 2]) || 1;
+      for (let q = 0; q < 3; q++) M.A[t * 11 + q] /= l;
+    });
+    M.T = Uint32Array.from(f.T, (v) => no[v]);
+    M.from = Uint32Array.from(f.id, (t) => which[t]); // (which triangle of the finer level each one was)
+    levels.push(M);
   }
 
-  // loose stones: each belongs to the cell it lies in, and has its own three levels there
-  const loose = stones({ min: head.min, max: head.max, raw, index: near, ranges: [[0, near.length]], round: room.look.floor === 4, deep: room.water?.y, dist: (x, y, z) => cave.dist(x, y, z), seed: room.index + 1, clear: [wake[room.index]] });
+  // ---- as the headset wants them: twenty bytes a corner, one level after the other, the loose stones with them
+  const raws = levels.map((L) => {
+    const b = new Uint8Array(L.n * 20);
+    const d = new DataView(b.buffer);
+    for (let v = 0; v < L.n; v++) {
+      const o = v * 20;
+      for (let a = 0; a < 3; a++) d.setUint16(o + a * 2, Math.max(0, Math.min(65535, Math.round((L.P[v * 3 + a] + mid[a] - head.min[a]) / sc[a]))), true);
+      b[o + 6] = L.kind[v] * 64;
+      b[o + 7] = Math.round(L.seam[v] * 127 + 128);
+      for (let a = 0; a < 3; a++) d.setInt8(o + 8 + a, Math.round(L.A[v * 11 + a] * 127));
+      d.setInt8(o + 11, Math.round(L.thin[v]));
+      for (let a = 0; a < 8; a++) b[o + 12 + a] = Math.round(Math.max(0, Math.min(1, L.A[v * 11 + 3 + a])) * 255);
+    }
+    return b;
+  });
+  // cells of three metres: a triangle of a coarser level belongs to the cell of the one it was
+  const cells = new Map();
+  const cellOf = [];
+  levels.forEach((L, k) => {
+    cellOf[k] = new Int32Array(L.T.length / 3);
+    for (let i = 0; i < L.T.length; i += 3) {
+      let c;
+      if (k) c = cellOf[k - 1][L.from[i / 3]];
+      else {
+        const key = [0, 1, 2].map((a) => Math.floor((L.P[L.T[i] * 3 + a] + L.P[L.T[i + 1] * 3 + a] + L.P[L.T[i + 2] * 3 + a]) / 3 / CELL)).join();
+        if (!cells.has(key)) cells.set(key, { no: cells.size, cr: 0, lod: [[], [], []] });
+        c = cells.get(key).no;
+      }
+      cellOf[k][i / 3] = c;
+    }
+  });
+  const lots = [...cells.values()];
+  levels.forEach((L, k) => cellOf[k].forEach((c, t) => lots[c].lod[k].push(L.T[t * 3], L.T[t * 3 + 1], L.T[t * 3 + 2])));
+  for (const c of lots) {
+    c.lo = [1e9, 1e9, 1e9];
+    c.hi = [-1e9, -1e9, -1e9];
+    for (const v of c.lod[0]) for (let a = 0; a < 3; a++) (c.lo[a] = Math.min(c.lo[a], levels[0].P[v * 3 + a] + mid[a])), (c.hi[a] = Math.max(c.hi[a], levels[0].P[v * 3 + a] + mid[a]));
+  }
+  const loose = stones({ min: head.min, max: head.max, raw: raws[0], index: levels[0].T, ranges: [[0, levels[0].T.length]], round: room.look.floor === 4, deep: room.water?.y, dist: (x, y, z) => cave.dist(x, y, z), seed: room.index + 1, clear: [wake[room.index]] });
+  const extra = [[], [], []]; // corners of stones, twenty bytes each, and where each goes
+  const goes = [[], [], []];
   const mine = [0, 0, 0];
-  const own = lots.filter((c) => !c.cr).map((c) => ({ c, more: [[], [], []] }));
   for (const s of loose.list) {
     let best = null;
     let far = 1e9;
-    for (const o of own) {
-      const d = Math.hypot(o.c.c[0] - s.x, o.c.c[1] - s.y, o.c.c[2] - s.z) - o.c.r;
+    for (const o of lots) {
+      const d = Math.hypot(...[s.x, s.y, s.z].map((x, a) => Math.max(o.lo[a] - x, 0, x - o.hi[a])));
       if (d < far) (far = d), (best = o);
     }
-    best.c.r = Math.max(best.c.r, Math.hypot(best.c.c[0] - s.x, best.c.c[1] - s.y, best.c.c[2] - s.z) + s.r);
-    s.lod.forEach((t, k) => {
-      for (const v of t) best.more[k].push(v + N);
-      mine[k] += t.length / 3;
-    });
-  }
-  for (const { c, more } of own) c.lod = c.lod.map((t, k) => (more[k].length ? Uint32Array.from([...t, ...more[k]]) : t));
-  mine.forEach((t, k) => (tris[k] += t));
-  const both = new Uint8Array(raw.length + loose.raw.length);
-  both.set(raw);
-  both.set(loose.raw, raw.length);
-
-  // corners in the order they are used; triangles in the order a GPU likes
-  const map = new Int32Array(N + loose.n).fill(-1);
-  const order = [];
-  const chunks = [];
-  const ix = [];
-  let n = 0;
-  for (const c of lots) {
-    c.at = [];
-    for (const t of c.lod) {
-      const o = Uint32Array.from(t);
-      const [to, used] = E.reorderMesh(o, true, false); // (numbers the corners anew: turned back here)
-      const back = new Uint32Array(used);
-      to.forEach((k, v) => k !== 0xffffffff && (back[k] = v));
-      for (let i = 0; i < o.length; i++) {
-        const v = back[o[i]];
-        if (map[v] < 0) (map[v] = order.length), order.push(v);
-        ix.push(map[v]);
+    [s.x, s.y, s.z].forEach((x, a) => ((best.lo[a] = Math.min(best.lo[a], x - s.r)), (best.hi[a] = Math.max(best.hi[a], x + s.r))));
+    const start = [0, 1, 2].map((k) => levels[k].n + extra[k].length);
+    for (let k = 0; k < 3 && s.k[k] >= 0; k++) {
+      const count = new Set(s.lod[k]).size;
+      for (let v = 0; v < count; v++) extra[k].push(loose.raw.subarray((s.first[k] + v) * 20, (s.first[k] + v + 1) * 20));
+      for (const v of s.lod[k]) best.lod[k].push(v - s.first[k] + start[k]);
+      mine[k] += s.lod[k].length / 3;
+      if (k === 2) continue;
+      if (s.k[k + 1] >= 0) {
+        const [a, b] = [s.k[k], s.k[k + 1]];
+        const way = a === b ? null : simpler(a);
+        for (let v = 0; v < count; v++) goes[k].push(start[k + 1] + (way ? way[v] : v));
+      } else {
+        // it sinks into the ground: one corner under it, that all of it goes to
+        const b = Uint8Array.from(loose.raw.subarray(s.first[k] * 20, (s.first[k] + 1) * 20));
+        const d = new DataView(b.buffer);
+        [s.x, s.y - s.r * 1.1, s.z].forEach((x, a) => d.setUint16(a * 2, Math.max(0, Math.min(65535, Math.round((x - head.min[a]) / sc[a]))), true));
+        for (let v = 0; v < count; v++) goes[k].push(start[k + 1]);
+        extra[k + 1].push(b);
+        if (k === 0) goes[1].push(-1);
       }
+    }
+  }
+  const sizes = levels.map((L, k) => L.n + extra[k].length);
+  const base = [0, sizes[0], sizes[0] + sizes[1]];
+  const glassAt = base[2] + sizes[2];
+  // (crystals: few triangles, and what their corners say cannot be added up: the same ones at every distance)
+  const shard = new Map();
+  for (const c of glass) {
+    const t = [];
+    for (let i = c[0]; i < c[0] + c[1]; i++) {
+      if (!shard.has(I[i])) shard.set(I[i], shard.size);
+      t.push(shard.get(I[i]));
+    }
+    const at = [0, 1, 2].map((a) => Array.from(I.subarray(c[0], c[0] + c[1]), (v) => P[v * 3 + a]));
+    lots.push({ cr: 1, lod: [t], lo: at.map((l) => l.reduce((m, x) => Math.min(m, x))), hi: at.map((l) => l.reduce((m, x) => Math.max(m, x))) });
+  }
+  const total = glassAt + shard.size;
+  const both = new Uint8Array(total * 20);
+  const to = new Uint32Array(total);
+  for (let k = 0; k < 3; k++) {
+    both.set(raws[k], base[k] * 20);
+    extra[k].forEach((b, i) => both.set(b, (base[k] + levels[k].n + i) * 20));
+    for (let v = 0; v < sizes[k]; v++) {
+      const t = k === 2 ? -1 : v < levels[k].n ? levels[k].to[v] : goes[k][v - levels[k].n];
+      to[base[k] + v] = t < 0 ? base[k] + v : base[k + 1] + t;
+    }
+  }
+  for (const [v, i] of shard) both.set(raw.subarray(v * 20, v * 20 + 20), (glassAt + i) * 20), (to[glassAt + i] = glassAt + i);
+
+  // corners in the order they are used, level by level; triangles in the order a GPU likes
+  const map = new Int32Array(total).fill(-1);
+  const order = [];
+  const ix = [];
+  const tris = [0, 0, 0];
+  let n = 0;
+  const put = (v) => {
+    if (map[v] < 0) (map[v] = order.length), order.push(v);
+    return map[v];
+  };
+  for (const k of [0, 1, 2]) {
+    for (const c of lots) {
+      c.at ||= [];
+      if (c.cr && k) {
+        c.at.push(c.at[0]);
+        tris[k] += c.at[0][1] / 3;
+        continue;
+      }
+      const o = Uint32Array.from(c.lod[k], (v) => v + (c.cr ? glassAt : base[k]));
+      const [re, used] = o.length ? E.reorderMesh(o, true, false) : [[], 0]; // (numbers the corners anew: turned back here)
+      const back = new Uint32Array(used);
+      re.forEach((q, v) => q !== 0xffffffff && (back[q] = v));
+      for (let i = 0; i < o.length; i++) ix.push(put(back[o[i]]));
       c.at.push([n, o.length]);
       n += o.length;
+      tris[k] += o.length / 3;
     }
-    chunks.push([...c.at[0], ...c.c.map((v) => +v.toFixed(2)), +c.r.toFixed(2), c.cr, ...c.at[1], ...c.at[2]]);
+    for (let v = base[k]; v < base[k] + sizes[k]; v++) if (k) put(v); // (the ones no triangle uses, but some corner goes to)
   }
+  const chunks = lots.map((c) => {
+    const m = c.lo.map((v, a) => (v + c.hi[a]) / 2);
+    const h = c.lo.map((v, a) => (c.hi[a] - v) / 2);
+    return [...c.at[0], ...m.map((v) => +v.toFixed(2)), +(Math.hypot(...h) + 0.01).toFixed(2), c.cr, ...c.at[1], ...c.at[2], ...h.map((v) => +(v + 0.01).toFixed(2))];
+  });
   const V = new Uint8Array(order.length * 20);
-  order.forEach((v, i) => V.set(both.subarray(v * 20, v * 20 + 20), i * 20));
+  const W = new Uint32Array(order.length);
+  const level = (v) => (v >= glassAt ? 3 : v >= base[2] ? 2 : v >= base[1] ? 1 : 0);
+  order.forEach((v, i) => (V.set(both.subarray(v * 20, v * 20 + 20), i * 20), (W[i] = map[to[v]] * 4 + level(v))));
   const index = Uint32Array.from(ix);
   const blobs = {
     v: E.encodeVertexBufferLevel(V, order.length, 20, 3, 0),
     i: E.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4),
+    m: E.encodeVertexBufferLevel(new Uint8Array(W.buffer), order.length, 4, 3, 0),
   };
   if (head.worms) blobs.w = Uint8Array.from(at('w'));
-  const out = { ...head, verts: order.length, tris: tris[0], index: index.length, chunks, packed: 1, melt: MELT };
-  const way = melt(out, V, index); // (how each level turns into the next)
-  blobs.m = E.encodeVertexBufferLevel(way.m, order.length, 12, 3, 0);
-  const z = write(id, out, blobs);
-  console.log(id.padEnd(10), `${head.tris} -> ${rock.length / 3} -> ${tris.join(' / ')} triangles, ${order.length} corners, ${lots.length} cells, ${loose.list.length} stones (${mine.join(' / ')}) on ${loose.ground.toFixed(0)} m2, ${d0.length / 3} of them dripstone, ${n0.length / 3} within reach, error ${e0.toFixed(4)} there and ${e1.toFixed(4)} elsewhere, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB; ${way.say}`);
+  const wide = chunks.reduce((m, c) => (c[6] ? m : Math.max(m, 2 * c[5])), 0);
+  const z = write(id, { ...head, verts: order.length, tris: tris[0], index: index.length, chunks, packed: 1, wide: +wide.toFixed(2) }, blobs);
+  console.log(id.padEnd(10), `${head.tris} -> ${more.T.length / 3} -> ${tris.join(' / ')} triangles, ${sizes.join(' / ')} corners, ${lots.length} cells up to ${wide.toFixed(1)} m, ${loose.list.length} stones (${mine.join(' / ')}) on ${loose.ground.toFixed(0)} m2, steps of ${say.map((e) => e.toFixed(2)).join(' / ')} of what is allowed, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB`);
 }

@@ -8,13 +8,14 @@ import { Post } from './post.js';
 import { sky, Dust, Drips, glowWorms, Things } from './dressing.js';
 import { Fall } from './fall.js';
 
+const NIGHT = [0.0058, 0.0068, 0.0082]; // what an eye makes of nothing
 const AT = new THREE.Vector3();
 export const OLD = '../abyssal-tether-3d/';
 
 export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
   medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, mirror: 0.5, grain: true, fine: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true, full: true },
   // for a headset (src/vr/): one pass, two eyes
   vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 2.6, most: 300e3 },
   vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 7, most: 1.5e6, fine: true, full: true },
@@ -50,7 +51,7 @@ export class Stage {
       };
     }
     this.scene.add((this.sky = sky()));
-    this.things = new Things('assets/prop/', OLD);
+    this.things = new Things('assets/prop/', this.tier.full ? null : 'data/vr/things.bin.gz');
     this.exposure = 1;
     this.amb = [0, 0, 0];
     this.time = 0;
@@ -77,6 +78,18 @@ export class Stage {
       crystal,
       (room, head, file, group) => this.dress(room, head, file, group),
     );
+    setTimeout(() => this.ready().catch((e) => console.warn('[pitch] things', e.message)), 2500);
+  }
+
+  /** what lies further down, made ready while you look about at the top: a picture at a time, then the programs. Nothing stalls when you come to the camp */
+  async ready() {
+    await this.things.ready(this.renderer, () => new Promise((r) => setTimeout(r, 80)));
+    const stay = new THREE.Group();
+    stay.visible = false;
+    this.scene.add(stay);
+    await this.things.oneOfEach(this.cave.spawn, stay);
+    await this.renderer.compileAsync(stay, this.camera, this.scene);
+    this.warm = true;
   }
 
   dress(room, head, file, group) {
@@ -110,10 +123,13 @@ export class Stage {
     const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3 }[id];
     const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45 }[id] || 1.25;
     const k = 1 - Math.exp(-dt * 1.4);
-    for (let a = 0; a < 3; a++) this.amb[a] += (M[a] - this.amb[a]) * k;
+    // without a light the eye gets used to the dark, slowly, and sees a little: shapes, no more. It forgets that at once
+    const dark = this.lamp.now < 0.06 && i > 0 ? 1 : 0;
+    this.night = (this.night ?? 0) + (dark - (this.night ?? 0)) * (1 - Math.exp(-dt * (dark ? 0.55 : 7)));
+    for (let a = 0; a < 3; a++) this.amb[a] += (M[a] + NIGHT[a] * this.night - this.amb[a]) * (this.night > 0.02 ? 1 - Math.exp(-dt * 6) : k);
     // the eye closes a little before what is near and bright
     const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.1, ((this.lamp.reach ?? 6) / 6.5) ** 1.3)) : 1;
-    this.exposure += (ex * near - this.exposure) * (1 - Math.exp(-dt * 3.2));
+    this.exposure += (ex * near * (1 + 0.7 * this.night) - this.exposure) * (1 - Math.exp(-dt * 3.2));
     this.fog = (this.fog ?? fog) + (fog - (this.fog ?? fog)) * k;
     const P = this.post;
     P.u.uAmb.value.setRGB(...this.amb);

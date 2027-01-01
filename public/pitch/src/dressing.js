@@ -1,6 +1,8 @@
 /** PITCH - dressing.js: what is in the cave besides stone: sky over the mouth, ferns, falling water, drops, dust, glow-worms, what people left. */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { unpack } from './cave.js';
 import { shared } from './rock.js';
 
 export const NOISE2 = /* glsl */ `
@@ -24,8 +26,8 @@ export function sky() {
       fragmentShader: `varying vec3 vP; uniform float uTime; ${NOISE2}
       void main(){ vec2 p = vP.xy + vec2(sin(uTime * .3) * .08, cos(uTime * .23) * .06); float r = length(p);
         vec3 c = mix(vec3(2.6, 2.75, 2.9), vec3(3.6, 3.3, 2.8), smoothstep(14., 0., length(p - vec2(5., -4.)))) * (.72 + .5 * f2(p * .09));
-        float b = abs(n2(p * .62 + f2(p * .8) * 2.4) - .5) * 2.; float br = smoothstep(.05, .13, b + .5 * smoothstep(9., 2., r) - .1);
-        float leaf = smoothstep(.62, .5, f2(p * 1.7 + 9.) + .24 * smoothstep(3., 13., r) - .06);
+        float b = abs(n2(p * .62 + f2(p * .8) * 2.4) - .5) * 2.; float bv = b + .5 * smoothstep(9., 2., r) - .1, lv = f2(p * 1.7 + 9.) + .24 * smoothstep(3., 13., r) - .06, be = max(.04, fwidth(bv)), le = max(.06, fwidth(lv)); // (an edge is never harder than a point of the picture: else it crumbles into dots)
+        float br = smoothstep(.09 - be, .09 + be, bv), leaf = smoothstep(.56 + le, .56 - le, lv);
         gl_FragColor = vec4(c * mix(.05, 1., br * leaf), 1.); }`,
       uniforms: { uTime: shared.uTime },
     }),
@@ -192,18 +194,64 @@ export function glowWorms(w) {
   return o;
 }
 
+/** a thing with fewer triangles and one piece for every material it has */
+function lighter(name, g, few) {
+  g.scene.updateMatrixWorld(true);
+  const by = new Map();
+  g.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const q = o.geometry.clone();
+    const at = g.parser.associations.get(o);
+    const p = few?.head.parts[`${name}.${at.meshes}.${at.primitives ?? 0}`];
+    if (p && p[2] === q.attributes.position.count) q.setIndex(new THREE.BufferAttribute(new Uint32Array(few.at('i', Uint32Array).slice(p[0], p[0] + p[1])), 1));
+    else if (q.index) q.setIndex(new THREE.BufferAttribute(Uint32Array.from(q.index.array), 1));
+    for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv', 'tangent'].includes(k)) q.deleteAttribute(k);
+    q.applyMatrix4(o.matrixWorld);
+    by.set(o.material, [...(by.get(o.material) || []), q]);
+  });
+  const out = new THREE.Group();
+  for (const [m, l] of by) {
+    // (the lamp's brass says it is clear glass. For one such thing in sight the whole cave is drawn a second time: this was why the camp lagged)
+    if (m.transmission) m.transmission = 0;
+    const q = l.length > 1 ? mergeGeometries(l) : l[0];
+    if (q) out.add(new THREE.Mesh(q, m));
+  }
+  return out;
+}
+
 /** the things people brought down, and what is left of them */
 export class Things {
-  constructor(base, old) {
+  /** light: a list of fewer triangles for each (tools/pitch/light.mjs), or nothing: all of them */
+  constructor(base, light) {
     this.l = new GLTFLoader();
     this.base = base;
-    this.old = old;
+    this.light = light;
     this.files = new Map();
   }
 
   get(name) {
-    if (!this.files.has(name)) this.files.set(name, this.l.loadAsync(`${this.base}${name}/${name}.gltf`).then((g) => g.scene).catch((e) => (console.warn('[pitch]', name, e.message), null)));
+    this.few ||= this.light ? unpack(this.light).catch(() => null) : Promise.resolve(null);
+    if (!this.files.has(name)) this.files.set(name, this.l.loadAsync(`${this.base}${name}/${name}.gltf`).then(async (g) => (name === 'fern_02' ? g.scene : lighter(name, g, await this.few))).catch((e) => (console.warn('[pitch]', name, e.message), null)));
     return this.files.get(name);
+  }
+
+  /** everything here, its pictures on the graphics card: nothing stalls when somebody comes upon it. rest: a pause between two pictures, if the game is running already */
+  async ready(renderer, rest) {
+    const all = Object.values(Things.name).map((n) => this.get(n));
+    for (const wait of all) {
+      const seen = new Set();
+      (await wait)?.traverse((o) => {
+        for (const m of [o.material].flat()) for (const k in m || {}) if (m[k]?.isTexture) seen.add(m[k]);
+      });
+      for (const t of seen) {
+        renderer.initTexture(t);
+        await rest?.();
+      }
+    }
+  }
+
+  oneOfEach(at, group) {
+    return this.place(Object.keys(Things.name).map((k) => [k, ...at, 0, 1]), group, { list: [] });
   }
 
   static name = { lantern: 'Lantern_01', fern: 'fern_02', crate: 'old_military_crate', jerrycan: 'metal_jerrycan', radio: 'vintage_radio_transceiver', boots: 'rubber_boots' };

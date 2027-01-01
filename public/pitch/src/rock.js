@@ -110,6 +110,12 @@ vec3 bounce(vec3 p, vec3 n){
 }`;
 
 // a lamp has a size, and an eye closes: light does not grow without end as things come near it
+// Where a surface's bumps turn within one point of the picture, its shine is spread over what they turn through: else single points light up and go out as one moves, and
+// that looks like grain (three itself does this for the shape, not for the bumps)
+THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replace(
+  /float geometryRoughness = [^;]+;/,
+  'vec3 dnx = dFdx( normal ), dny = dFdy( normal ); float geometryRoughness = max( max( max( dxy.x, dxy.y ), dxy.z ), min( .5 * sqrt( dot( dnx, dnx ) + dot( dny, dny ) ), .45 ) );',
+);
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 3.2 )');
 
 /** flowstone: water left it there, a skin at a time */
@@ -192,8 +198,8 @@ void two(vec3 p, vec3 n){
   int s = a.x < a.y ? (a.x < a.z ? 0 : 2) : (a.y < a.z ? 1 : 2);
   int j = 3 - i - s; if (i == s) j = (i + 1) % 3;
   gAx = ivec2(i, j);
-  g2.a = side(p, i) + PUT[i]; g2.ax = side(dx, i); g2.ay = side(dy, i);
-  g2.b = side(p, j) + PUT[j]; g2.bx = side(dx, j); g2.by = side(dy, j);
+  g2.a = side(p, i) + PUT[i]; g2.ax = side(dx, i) * 1.2; g2.ay = side(dy, i) * 1.2; // (a picture point a little wider than a point on the glass: finer than that it only sparkles)
+  g2.b = side(p, j) + PUT[j]; g2.bx = side(dx, j) * 1.2; g2.by = side(dy, j) * 1.2;
   float w0 = pow(clamp((a[i] - .5773) / (1. - .5773), 0., 1.), 1.1), w1 = pow(clamp((a[j] - .5773) / (1. - .5773), 0., 1.), 1.1);
   float t = w0 + w1 + 1e-4; g2.wa = clamp(w0 / t, 0., 1.); g2.wb = 1. - g2.wa;
 }
@@ -246,7 +252,7 @@ if (cal < .98){
   c.rgb *= mix(vec3(1.), clamp(d.rgb / (mean + .01), .25, 2.2), KD * near * mine);
   bump += nrm(tDN, LD, SD, r1) * near * 1.05; ra = vec2(mix(ra.x, r1.x, .5), ra.y * mix(1., r1.y, near));
   #ifdef GRAIN
-  if (far < 6.){ vec2 r3; float k = 1. - smoothstep(1.5, 6., far); vec4 g = col(tDC, 1., 1.9); bump += nrm(tDN, 1., 1.9, r3) * .95 * k; c.rgb *= mix(vec3(1.), clamp(g.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r3.y * .5), k * .75); }
+  if (far < 6.){ vec2 r3; float k = 1. - smoothstep(1.5, 6., far); vec4 g = col(tDC, 1., 1.9); bump += nrm(tDN, 1., 1.9, r3) * .6 * k; c.rgb *= mix(vec3(1.), clamp(g.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .45, 1.5) * (.55 + r3.y * .5), k * .45); }
   #endif
 }
 #ifdef FLOW
@@ -271,7 +277,7 @@ if (cal > .02){
   k = mix(k * .6, mE * KA * tint * (.5 + dot(k, vec3(.33)) * .9), .5) * clamp(e.rgb / mE, .2, 1.9) * mix(vec3(1.), clamp(g.rgb / mG, .3, 1.9), .85 * near);
   b = b * .5 + nrm(tMN, LA, SA * 2.1, r2) * 1.2 + nrm(tDN, LD, SD * 1.6, r3) * 1.3 * near; v *= r2.y * mix(1., r3.y, near);
   #ifdef GRAIN
-  if (far < 6.){ vec2 r4; float q = 1. - smoothstep(1.5, 6., far); vec4 w = col(tDC, 1., 2.1); b += nrm(tDN, 1., 2.1, r4) * 1.1 * q; k *= mix(vec3(1.), clamp(w.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r4.y * .5), q * .8); }
+  if (far < 6.){ vec2 r4; float q = 1. - smoothstep(1.5, 6., far); vec4 w = col(tDC, 1., 2.1); b += nrm(tDN, 1., 2.1, r4) * .7 * q; k *= mix(vec3(1.), clamp(w.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .45, 1.5) * (.55 + r4.y * .5), q * .5); }
   #endif
   k *= 1. - .5 * smoothstep(.42, .1, g.a) * near; relief = mix(relief, g.a, cal); r = clamp((r2.x + r3.x) * .5 + .14, .76, 1.);
   c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); gSoft = cal;

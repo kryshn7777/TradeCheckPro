@@ -1,0 +1,306 @@
+/** PITCH - the checks of light and dark: the torch's batteries, where the spare ones lie, and what the Mason does about a light. node tools/pitch/dark.mjs (no browser) */
+import assert from 'node:assert/strict';
+import { Battery, LIFE, POCKET, SWAP, gives } from '../../public/pitch/src/battery.js';
+import { CaveNav } from '../../public/pitch/src/mason-sim.js';
+import { Mason, MIND } from '../../public/pitch/src/mason-mind.js';
+import { loadCave, loadNav } from './node-cave.mjs';
+import fs from 'node:fs';
+
+const c = loadCave();
+const net = loadNav();
+const nav = CaveNav.from(c, net);
+const diff = { key: 'normal', creature: { enabled: true, speed: 0.92, aggression: 1, staminaDrain: 1, staminaRegen: 1, killRadius: 2.2 } };
+// (the places without the picture of them: that needs a browser)
+const SPOTS = JSON.parse(`[${fs.readFileSync(new URL('../../public/pitch/src/spares.js', import.meta.url), 'utf8').match(/SPOTS = \[([\s\S]*?)\n\];/)[1].replace(/\/\/.*$/gm, '').trim().replace(/,\s*$/, '')}]`);
+let failed = 0;
+const test = (name, fn) => {
+  const t = performance.now();
+  try {
+    const note = fn();
+    console.log(`ok    ${name}${note ? ` (${note})` : ''} ${(performance.now() - t).toFixed(0)} ms`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 3).join('\n      ')}`);
+  }
+};
+
+test('a battery lasts some minutes, says when it runs low, and goes out', () => {
+  const b = new Battery(() => 0.5);
+  let t = 0;
+  let was = 1;
+  const at = {};
+  while (b.cell > 0 && t < 999) {
+    b.update(1 / 60, true);
+    t += 1 / 60;
+    const g = gives(b.cell);
+    assert.ok(g <= was + 1e-9, 'it gets brighter by itself');
+    was = g;
+    for (const e of b.events.splice(0)) at[e] = (at[e] || 0) + 1;
+  }
+  assert.ok(Math.abs(t - LIFE) < 1, `${t} s`);
+  assert.deepEqual(at, { low: 1, last: 1, empty: 1 });
+  assert.equal(b.power, 0);
+  return `${(t / 60).toFixed(1)} min`;
+});
+
+test('switched off it costs nothing; near its end it flickers and goes yellow', () => {
+  let s = 11;
+  const b = new Battery(() => (s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 600; i++) b.update(0.1, false);
+  assert.equal(b.cell, 1);
+  assert.equal(b.warm, 0);
+  b.cell = 0.1;
+  let dark = 0;
+  for (let i = 0; i < 60 * 8; i++) {
+    b.update(1 / 60, true);
+    if (b.dip > 0) dark++;
+  }
+  assert.ok(dark > 5 && dark < 240, `${dark}`);
+  assert.ok(b.warm > 0.6);
+});
+
+test('a new one: a moment without light, then all of it; the old one is kept if there is something in it', () => {
+  const b = new Battery();
+  assert.equal(b.swap(), false, 'a full one is not changed');
+  b.cell = 0.4;
+  assert.ok(b.swap() && !b.swap());
+  let t = 0;
+  while (b.changing > 0) {
+    assert.equal(b.power, 0);
+    b.update(1 / 60, true);
+    t += 1 / 60;
+  }
+  assert.ok(Math.abs(t - SWAP) < 0.05);
+  assert.deepEqual(b.events, ['open', 'in', 'done']);
+  assert.ok(b.cell === 1 && b.spares.length === 1 && b.spares[0] === 0.4);
+  b.cell = 0.01;
+  b.swap();
+  for (let i = 0; i < 200; i++) b.update(1 / 60, false);
+  assert.ok(b.cell === 0.4 && !b.spares.length, 'an empty one is thrown away');
+});
+
+test('you carry a few, and are never left without any light for good', () => {
+  const b = new Battery();
+  let n = 0;
+  while (b.take()) n++;
+  assert.equal(b.spares.length, POCKET);
+  assert.equal(n, POCKET - 1);
+  b.spares = [0.2, 1, 1];
+  assert.ok(b.take() && b.spares.length === POCKET, 'a full one for one that is nearly empty');
+  b.spares = [];
+  b.cell = 0;
+  for (let i = 0; i < 60 * 9; i++) b.update(1 / 60, false);
+  assert.ok(b.power > 0.05, 'left alone it has a last little bit');
+  b.cell = 0;
+  b.wake();
+  assert.ok(b.cell > 0.8);
+});
+
+test('the batteries others left: on dry flat stone, in sight of the way, never far to the next', () => {
+  const N = {};
+  const W = net.way;
+  const at = [];
+  for (const [x, y, z] of SPOTS) {
+    const name = `${x}, ${y}, ${z}`;
+    const d = c.ray(x, y + 0.6, z, 0, -1, 0, 3, 0);
+    assert.ok(Math.abs(d - 0.6) < 0.04, `${name}: ${(d - 0.6).toFixed(2)} m over the ground`);
+    c.normal(x, y + 0.05, z, N);
+    assert.ok(N.y > 0.85, `${name}: on a slope`);
+    assert.ok(!c.water.some((q) => y < q.y + 0.1 && Math.hypot(x - q.c[0], z - q.c[1]) < q.r), `${name}: in the water`);
+    let best = [99];
+    for (let i = 0; i < W.length / 3; i++) {
+      const l = Math.hypot(W[i * 3] - x, W[i * 3 + 1] - y, W[i * 3 + 2] - z);
+      if (l < best[0] && !c.blocked(W[i * 3], W[i * 3 + 1] + 1.5, W[i * 3 + 2], x, y + 0.2, z)) best = [l, i];
+    }
+    assert.ok(best[0] < 7, `${name}: ${best[0].toFixed(1)} m from the way`);
+    at.push(c.rooms[c.roomAt(x, y + 1, z)].id);
+  }
+  for (const r of c.rooms.slice(1, -1)) assert.ok(at.includes(r.id), `none in ${r.id}`);
+  assert.ok(SPOTS.at(-1)[1] < c.rooms.at(-1).y[0], 'none before the last water');
+  const all = ((SPOTS.length + 2) * LIFE) / 60;
+  assert.ok(all > 30 && all < 55);
+  return `${SPOTS.length}, with the two you have light for ${all.toFixed(0)} min`;
+});
+
+// ---- the Mason
+
+const HUNTS = ['crawl', 'crystal', 'throat', 'sump'];
+const QUIET = new Set(['creature:step', 'creature:state', 'creature:phase', 'creature:retreat']);
+/** somebody at a place of a room. lamp(m, t): is the torch on; walk(t): how fast he goes */
+const play = (id, { seed = 3, secs = 60, lamp, each = () => {}, at, fps = 30 } = {}) => {
+  const g = (c.rooms.find((q) => q.id === id) || c.rooms[0]).guide;
+  const p = at || g[Math.floor(g.length / 2)];
+  const b = { x: p[0], y: p[1] + 1.5, z: p[2], vx: 0, vy: 0, vz: 0, alive: true };
+  const all = [];
+  let t = 0;
+  const m = new Mason(c, nav, diff, { emit: (e, o) => !QUIET.has(e) && all.push({ t, e: e.slice(9), hit: o.hit, d: m?.distance }), on() {} }, { seed });
+  const R = { m, b, all, of: (e) => all.filter((q) => q.e === e), near: 99, hunted: 0, seen: 0, gone: 0 };
+  let was = null;
+  for (let i = 0; i < secs * fps; i++) {
+    t = i / fps;
+    m.setSight(true, lamp(m, t), false);
+    m.setGaze(1, 0, 0);
+    m.update(1 / fps, b, t);
+    if (m.caughtPlayer) m.bit();
+    if (m.about) R.near = Math.min(R.near, m.distance);
+    if (m.inPlay) R.hunted++;
+    const see = m.body.visible ? m.seenBy(b, 45) : 0;
+    if (see) R.seen++;
+    if (was && (was.see || see) && (m.body.visible ? was.on && m.state !== 'ATTACK' && Math.hypot(m.x - was.x, m.y - was.y, m.z - was.z) > 1.5 : was.see > 0)) R.gone++;
+    if (m.body.visible && c.dist(m.x, m.y, m.z) < 0) R.inside = (R.inside || 0) + 1;
+    was = { x: m.x, y: m.y, z: m.z, see, on: m.body.visible };
+    if (each(m, t, b) === false) break;
+  }
+  return R;
+};
+
+for (const id of HUNTS)
+  test(`${id}, torch off: it goes its way and does not notice you`, () => {
+    let seen = 0;
+    let near = 99;
+    let passed = 0;
+    for (const seed of [3, 8]) {
+      const R = play(id, { seed, secs: 75, lamp: () => false });
+      assert.equal(R.hunted, 0, 'it hunts in the dark');
+      assert.equal(R.of('turn').length + R.of('attack').length + R.of('strike').length, 0);
+      assert.equal(R.gone, 0, 'it was there and then it was not');
+      assert.ok(!R.inside, 'its head went into the rock');
+      assert.ok(R.near > 2, `it ran into you: ${R.near.toFixed(1)} m`);
+      seen += R.seen / 30;
+      near = Math.min(near, R.near);
+      passed++;
+    }
+    assert.ok(seen > 6 && near < 24, `seen for ${seen.toFixed(0)} s, ${near.toFixed(0)} m at the nearest`);
+    return `in view for ${(seen / passed).toFixed(0)} of 75 s, ${near.toFixed(0)} m at the nearest`;
+  });
+
+for (const id of HUNTS)
+  test(`${id}, torch on: near you it stops, its head comes round to you, and it comes`, () => {
+    let facing = 0;
+    let where = 0;
+    let turn = null;
+    const R = play(id, {
+      seed: 5, secs: 110, lamp: () => true,
+      each: (m, t, b) => {
+        if (m.mark) {
+          turn ||= t;
+          const d = m.distance || 1;
+          facing = ((b.x - m.x) * m.hx + (b.y - m.y) * m.hy + (b.z - m.z) * m.hz) / d;
+          where = d;
+          if (t - turn > 0.8) assert.ok(m.speed < 0.3, `it goes on walking: ${m.speed.toFixed(1)} m/s`);
+        }
+        return !m.caughtPlayer && !m._withdraw;
+      },
+    });
+    const at = (e) => R.of(e)[0]?.t;
+    assert.ok(turn && where <= MIND.near + 1, `it turned ${where.toFixed(0)} m away`);
+    assert.ok(facing > 0.9, `it looks past you: ${facing.toFixed(2)}`);
+    assert.equal(R.of('joint').length >= 3, true);
+    assert.ok(Math.abs(at('hunt') - at('turn') - MIND.first) < 0.2, 'the first time it takes its time');
+    const s = R.of('strike')[0]?.t;
+    assert.ok(s - at('hunt') > 1.2 && s - at('hunt') < 14, `strikes ${(s - at('hunt')).toFixed(1)} s later`);
+    return `${where.toFixed(0)} m away; strikes ${(s - at('turn')).toFixed(1)} s after it has stopped`;
+  });
+
+test('the light goes out while its head turns: it looks a moment longer, and goes on', () => {
+  for (const id of HUNTS) {
+    let out = false;
+    const R = play(id, { seed: 5, secs: 75, lamp: (m) => !(out ||= !!m.mark && m.mark.t > 1) });
+    assert.ok(out, `${id}: it never turned`);
+    assert.equal(R.hunted, 0, `${id}: it hunts all the same`);
+    assert.equal(R.of('lose').length, 1);
+    assert.equal(R.gone, 0);
+  }
+});
+
+test('the light goes out while it hunts: it strikes at nothing, searches, and goes on', () => {
+  const notes = [];
+  for (const id of HUNTS) {
+    let out = 0;
+    let t0 = 0;
+    const R = play(id, {
+      seed: 5, secs: 75,
+      lamp: (m, t) => {
+        if (!out && m.inPlay && m.distance < 10) out = t;
+        return !out;
+      },
+      each: (m, t) => {
+        if (out && !t0 && m.parade?.then === 'pass') t0 = t;
+        return !(t0 && t > t0 + 12);
+      },
+    });
+    assert.ok(out, `${id}: it never hunted`);
+    assert.equal(R.of('strike').filter((q) => q.hit).length, 0, `${id}: it struck you in the dark`);
+    assert.equal(R.of('sniff').length >= 1, true, `${id}: it does not search`);
+    assert.ok(t0 && t0 - out < 12, `${id}: it does not go away`);
+    assert.equal(R.gone, 0, `${id}: it was there and then it was not`);
+    notes.push((t0 - out).toFixed(0));
+  }
+  return `gone on after ${notes.join(', ')} s`;
+});
+
+test('on and off does not save you: each time it goes on where it was', () => {
+  const R = play('throat', { seed: 5, secs: 60, lamp: (m, t) => t % 1.2 < 0.8, each: (m) => !m.inPlay });
+  assert.ok(R.of('hunt').length, 'it never comes');
+});
+
+test('too late is too late: once it has drawn back it strikes at where it saw you. If you have gone on, at nothing', () => {
+  for (const go of [false, true]) {
+    let out = false;
+    const R = play('throat', {
+      seed: 5, secs: 60,
+      lamp: (m) => !(out ||= m.attack.phase === 'windup' && m.attack.windup - m.attack.t < 0.3),
+      each: (m, t, b) => {
+        if (out && go) b.z += 9 / 30;
+        return !m.caughtPlayer && !(out && m.parade);
+      },
+    });
+    assert.ok(out);
+    assert.equal(R.of('strike').some((q) => q.hit), !go, go ? 'you had gone on' : 'you stood still');
+  }
+});
+
+test('a flare is brighter than you: it turns to that, looks at it, and goes on', () => {
+  let at = null;
+  let near = 99;
+  const R = play('throat', {
+    seed: 3, secs: 60, lamp: () => false,
+    each: (m, t, b) => {
+      if (!at && m.calm && m.distance < 18 && t > 7) {
+        at = { x: m.x + (b.x - m.x) * 0.3, y: m.y + (b.y - m.y) * 0.3, z: m.z + (b.z - m.z) * 0.3 };
+        assert.ok(m.distract(at.x, at.y, at.z, { duration: 9, strength: 1 }));
+      }
+      if (at) near = Math.min(near, Math.hypot(m.x - at.x, m.y - at.y, m.z - at.z));
+    },
+  });
+  assert.ok(at && near < 6, `${near.toFixed(1)} m from it`);
+  assert.equal(R.hunted, 0);
+  assert.ok(R.of('sniff').length);
+});
+
+test('where it does not live it does not come, torch or no torch', () => {
+  for (const id of ['mouth', 'choke', 'dripstone', 'camp']) {
+    const R = play(id, { secs: 40, lamp: () => true });
+    assert.equal(R.hunted + R.seen, 0, id);
+  }
+});
+
+test('the two times it crosses the rock before you: with a light, and near, it turns as well', () => {
+  const g = c.rooms.find((q) => q.id === 'pitch').guide[3];
+  for (const lit of [true, false]) {
+    let went = false;
+    const R = play('pitch', {
+      at: g, seed: 5, secs: 50, lamp: () => lit,
+      each: (m, t, b) => {
+        for (let a = 0; a < 24 && !went && t > 0.1; a++) went = m.passNear(b, { x: Math.sin(a), y: 0, z: Math.cos(a) }, 5);
+        m.beam = true; // (you look at it)
+        return !m.caughtPlayer;
+      },
+    });
+    assert.ok(went);
+    assert.equal(R.of('hunt').length > 0, lit, lit ? 'it does not mind your light' : 'it hunts in the dark');
+  }
+});
+
+console.log(failed ? `${failed} failed` : 'all passed');
+process.exit(failed ? 1 : 0);
