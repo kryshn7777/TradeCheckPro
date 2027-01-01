@@ -17,6 +17,9 @@ const E = new THREE.Euler(0, 0, 0, 'YXZ');
 const UP = new THREE.Vector3(0, 1, 0);
 const STAND = P.tall - P.eye;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// what goes when a headset cannot keep up, the least missed first: how much coarser the rim of the view is, what the stone shader does (look.js, uRich),
+// how far full detail reaches, how far the lamp does, dust
+const EASE = [[0.45, 2, 1, 1, true], [1, 2, 0.85, 1, true], [1, 1, 0.7, 1, true], [1, 1, 0.5, 0.9, true], [1, 0, 0.35, 0.8, false]];
 
 /** a hand: where it is in the room you stand in, where that is in the cave, what its buttons say */
 class Hand {
@@ -63,7 +66,7 @@ export class Headset {
     this.xr = r.xr;
     this.xr.enabled = true;
     this.xr.setReferenceSpaceType('local-floor');
-    this.xr.setFramebufferScaleFactor?.(this.s.tier.full ? 1.15 : 0.9);
+    this.xr.setFramebufferScaleFactor?.(this.s.tier.full ? 1.15 : 1);
     this.rig = new THREE.Group();
     this.rig.name = 'rig';
     this.eyes = new THREE.PerspectiveCamera(90, 1, 0.05, 140); // (its place and its two pictures come from the headset)
@@ -102,7 +105,7 @@ export class Headset {
     this.white = { now: 0, to: 0 };
     this.narrow = 0;
     this.beat = 0;
-    this.set = { turn: store.get('vr.turn', 45), narrow: store.get('vr.narrow', 0.6), hook: store.get('vr.hook', 'left'), bright: store.get('vr.bright', 1) };
+    this.set = { turn: store.get('vr.turn', 45), narrow: store.get('vr.narrow', 0.6), hook: store.get('vr.hook', 'left'), bright: store.get('vr.bright', 1), look: store.get('vr.look', 0) };
     this.s.post.bright = this.set.bright;
     this.panel = new Panel(this.s.scene, this.kit);
     this.note = new Note(this.s.scene);
@@ -137,7 +140,7 @@ export class Headset {
         await this.xr.setSession(s);
       }
       this.session = s;
-      this.xr.setFoveation?.(this.s.tier.full ? 0.3 : 1);
+      this.ease(this.set.look === 2 ? EASE.length - 1 : this.set.look === 1 ? 0 : (this.step ?? this.store.get('vr.step', /Quest 2/.test(navigator.userAgent) ? 2 : 0)));
       s.addEventListener('visibilitychange', () => s.visibilityState !== 'visible' && this.g.pause());
       s.addEventListener('end', () => this.left_());
       if (s.supportedFrameRates?.includes?.(72)) s.updateTargetFrameRate(this.s.tier.full ? Math.max(...s.supportedFrameRates.filter((f) => f <= 90)) : 72).catch(() => {});
@@ -488,25 +491,36 @@ export class Headset {
     const rate = this.session.frameRate || 72;
     this.late = (this.late || 0) * 0.985 + (ms > 1400 / rate ? 1 : 0) * 0.015;
     this.pt = (this.pt || 0) + ms;
-    if (this.pt < 2500) return;
+    this.frames = (this.frames || 0) + 1;
+    this.spent = (this.spent || 0) + ms;
+    if (this.spent > 2500) {
+      this.fps = Math.round((1000 * this.frames) / this.spent);
+      this.frames = this.spent = 0;
+    }
+    if (this.pt < 2500 || this.set.look) return;
     const k = this.step || 0;
-    if (this.late > 0.22 && k < 3) this.ease(k + 1);
-    else if (this.late < 0.015 && k > 0 && this.pt > 25000 && !this.tired) {
+    if (this.late > 0.22 && k < EASE.length - 1) {
+      this.ease(Math.min(EASE.length - 1, k + (this.late > 0.5 ? 2 : 1))); // (far too slow: two at once)
+      this.store.set('vr.step', this.step); // (the next time it starts there)
+    } else if (this.late < 0.015 && k > 0 && this.pt > 25000 && !this.tired) {
       this.tired = true; // (once: no see-saw)
       this.ease(k - 1);
+      this.store.set('vr.step', this.step);
     }
   }
 
+  /** k steps of picture given up for speed */
   ease(k) {
     this.step = k;
     this.pt = 0;
     this.late = 0.05;
+    const [fov, rich, near, far, dust] = EASE[k];
     const t = this.s.tier;
-    this.s.rooms.near = t.near * [1, 0.7, 0.5, 0.35][k];
-    this.s.tier = { ...t, far: t.far0 || t.far, far0: t.far0 || t.far };
-    this.s.tier.far *= [1, 0.9, 0.8, 0.7][k];
-    this.s.dust.o.visible = k < 2;
-    this.half = k >= 2;
+    this.xr.setFoveation?.(t.full ? fov * 0.5 : fov);
+    this.s.rooms.look.base.uRich.value = rich;
+    this.s.rooms.near = t.near * near;
+    this.s.tier = { ...t, far0: t.far0 || t.far, far: (t.far0 || t.far) * far };
+    this.s.dust.o.visible = dust;
   }
 
   settings() {
@@ -516,6 +530,7 @@ export class Headset {
       row('Turning', 'turn', [[45, 'Steps'], [30, 'Small steps'], [0, 'Smooth']]),
       row('Narrow view', 'narrow', [[0, 'Off'], [0.6, 'A little'], [1, 'Much']]),
       row('Launcher', 'hook', [['left', 'Left hand'], ['right', 'Right hand']], () => this.g.hands.arrange?.(set.hook)),
+      row(this.fps ? `Picture (${this.fps} a second)` : 'Picture', 'look', [[0, 'By itself'], [1, 'Best'], [2, 'Fastest']], (v) => this.ease(v === 2 ? EASE.length - 1 : 0)),
       row('Brightness', 'bright', [[0.75, 'Dark'], [1, 'As meant'], [1.5, 'Bright'], [2.2, 'Brighter']], (v) => (this.s.post.bright = v)),
       { name: 'Your height', values: [[1, 'Measure again']], get: () => 0, set: () => this.measure() },
     ];

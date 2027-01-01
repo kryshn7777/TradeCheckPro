@@ -15,8 +15,8 @@ export const TIERS = {
   medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true, fine: true },
   high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true, fine: true, glass: true },
   // for a headset (src/vr/): one pass, two eyes
-  vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 4 },
-  vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 12, fine: true, full: true },
+  vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 2.6, most: 300e3 },
+  vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 7, most: 1.5e6, fine: true, full: true },
 };
 
 export class Stage {
