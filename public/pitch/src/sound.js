@@ -80,7 +80,8 @@ export class Sound {
       for (const s in p.slots) this.buf[s] = await Promise.all(p.slots[s].map(([at, n]) => this.ctx.decodeAudioData(b.slice(p.base + at, p.base + at + n))));
       for (const v of VOICE) {
         const k = v.replace(/_\d$/, '');
-        (this.buf[k] ||= []).push(await this.ctx.decodeAudioData(await (await fetch(`${BASE}${v}.mp3`)).arrayBuffer()));
+        const one = await this.ctx.decodeAudioData(await (await fetch(`${BASE}${v}.mp3`)).arrayBuffer());
+        (this.buf[k] ||= []).push(one); // (not before it is there)
       }
       // somebody it has taken, as it remembers them (tools/pitch/voice.py)
       for (let i = 0; i < 6; i++) this.buf[`lost${i}`] = [await this.ctx.decodeAudioData(await (await fetch(`assets/sfx/lost_${i}.ogg`)).arrayBuffer())];
@@ -277,7 +278,7 @@ export class Sound {
   /** a sound from the pack: at a place { x, y, z }, or one that stays with something that moves (follow), or goes along a path (k 0..1 in secs); without any of them, at yourself */
   play(slot, { at, follow, path, secs = 0, gain = 0, rate = 1, wet = 1, ref = 2.2, lp = 0, delay = 0 } = {}) {
     const list = this.buf[slot];
-    if (!list || !this.ctx || this.live > (this.few ? 24 : 34)) return null;
+    if (!list?.length || !this.ctx || this.live > (this.few ? 24 : 34)) return null;
     const c = this.ctx;
     const k = this.n++;
     const s = c.createBufferSource();

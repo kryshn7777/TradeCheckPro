@@ -9,6 +9,7 @@ import { gait } from '../../public/pitch/src/crawl.js';
 import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
 import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
 import { GRADE } from '../../public/pitch/src/grade.js';
+import { Sound } from '../../public/pitch/src/sound.js';
 import { Shake } from '../../public/pitch/src/shake.js';
 import { Fear, GESTURES, rotate } from '../../public/pitch/src/mason-fear.js';
 import { Appendages } from '../../public/abyssal-tether-3d/src/render/mason/masonAppendages.js';
@@ -539,6 +540,14 @@ test('the dirt in the picture is subtle: black stays black, grey turns a little 
   }
   const red = dirt([0.3, 0.02, 0.015]);
   assert.ok(Math.abs(red[0] - 0.3) < 0.02 && red[1] < 0.035);
+});
+
+test('a sound that is still on its way is not played, and breaks nothing', () => {
+  const s = new Sound({});
+  s.ctx = {}; // (anything it did with it would throw)
+  s.buf = { on_its_way: [] };
+  assert.equal(s.play('on_its_way', { at: { x: 0, y: 0, z: 0 } }), null);
+  assert.equal(s.play('not_there'), null);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

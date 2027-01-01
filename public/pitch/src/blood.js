@@ -62,7 +62,7 @@ export class Blood {
     g.setAttribute('position', this.P);
     g.setAttribute('normal', this.Q);
     g.setIndex(ix);
-    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.085, 0.0022, 0.0016), roughness: 0.12, metalness: 0, envMapIntensity: 0 });
+    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.05, 0.0014, 0.001), roughness: 0.12, metalness: 0, envMapIntensity: 0 });
     m.name = 'blood';
     // (the torch goes into it a little way and comes out red)
     m.onBeforeCompile = (s) => {
@@ -71,7 +71,7 @@ export class Blood {
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vBl; uniform vec3 uLampPos, uLampDir, uLampCol;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ vec3 d = uLampPos - vBl; float q = dot(d, d); d /= sqrt(q); float e = 1. - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) / (q + 3.2) * vec3(.0036, .00005, .00003) * (.3 + .7 * e * e); }`);
+{ vec3 d = uLampPos - vBl; float q = dot(d, d); d /= sqrt(q); float e = 1. - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) / (q + 3.2) * vec3(.0008, .00002, .00001) * (.3 + .7 * e * e); }`);
     };
     this.o = new THREE.Mesh(g, m);
     this.o.name = 'blood';
