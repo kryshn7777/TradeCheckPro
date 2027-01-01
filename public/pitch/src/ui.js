@@ -41,10 +41,11 @@ export class UI {
   }
 
   /** dark (asleep, dead) or white (out) over everything */
-  veil(on, white = false) {
+  veil(on, white = false, quick = false) {
+    this.black.classList.toggle('quick', on && quick);
     this.black.classList.toggle('white', on && white);
     this.black.classList.toggle('on', on);
-    this.also?.veil(on, white);
+    this.also?.veil(on, white, quick);
   }
 
   setKind(k) {
@@ -113,10 +114,16 @@ export class UI {
     if (this.kind !== 'touch') box.querySelector('.main')?.focus({ preventScroll: true });
   }
 
+  /** no marks and numbers: only what you see */
+  alone(on) {
+    this.bare = on;
+    this.hud.classList.toggle('on', !on);
+  }
+
   play() {
     this.also?.play();
     this.menu.classList.remove('on');
-    this.hud.classList.add('on');
+    this.hud.classList.toggle('on', !this.bare);
     this.touch.classList.add('on');
   }
 

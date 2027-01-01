@@ -33,10 +33,12 @@ export class Cave {
       sx: r.n[1] * r.n[2],
       sy: r.n[2],
     }));
+    /** the last room there is a way to; those after it one only falls into (end.js) */
+    this.last = this.rooms.findLastIndex((r) => !r.after);
     this.spawn = head.spawn;
     this.goal = head.goal;
     this.top = this.rooms[0].y[0];
-    this.bottom = this.rooms.at(-1).y[1];
+    this.bottom = this.rooms[this.last].y[1];
     this.water = this.rooms.filter((r) => r.water).map((r) => ({ ...r.water, room: r.index }));
   }
 

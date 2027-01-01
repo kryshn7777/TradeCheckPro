@@ -119,9 +119,9 @@ export class Stage {
     const p = this.camera.position;
     const i = (this.here = this.cave.roomAt(p.x, p.y, p.z));
     const id = this.cave.rooms[i].id;
-    const M = { mouth: [0.05, 0.055, 0.06], choke: [0.0016, 0.0018, 0.002], glow: [0.0006, 0.005, 0.008], sump: [0.0004, 0.0008, 0.0012] }[id] || [0.0003, 0.0003, 0.0003];
-    const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3 }[id];
-    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45 }[id] || 1.25;
+    const M = { mouth: [0.05, 0.055, 0.06], choke: [0.0016, 0.0018, 0.002], glow: [0.0006, 0.005, 0.008], sump: [0.0004, 0.0008, 0.0012], river: [0.0022, 0.0032, 0.0042], hall: [0.0007, 0.0011, 0.0015] }[id] || [0.0003, 0.0003, 0.0003];
+    const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3, river: 0.5, hall: 0.34 }[id];
+    const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45, river: 1.7, hall: 1.7 }[id] || 1.25;
     const k = 1 - Math.exp(-dt * 1.4);
     // without a light the eye gets used to the dark, slowly, and sees a little: shapes, no more. It forgets that at once
     const dark = this.lamp.now < 0.06 && i > 0 ? 1 : 0;
@@ -143,7 +143,7 @@ export class Stage {
       const F = this.fall.u.uFoot.value;
       A.uFall.value.set(F.x, F.y + 5, F.z, i === 3 ? 2 : 0);
     }
-    const w = this.cave.water.find((q) => Math.abs(q.room - i) <= 1);
+    const w = this.cave.water.find((q) => q.room === i) || this.cave.water.find((q) => Math.abs(q.room - i) <= 1);
     // (lower than the water is not yet in the water: the crawl runs on below the lake)
     const dry = w && p.y < w.y && (i !== w.room || Math.hypot(p.x - w.c[0], p.z - w.c[1]) > w.r);
     P.pool = w && p.y < w.y + 22 && !dry ? w : null;

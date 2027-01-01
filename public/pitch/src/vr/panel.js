@@ -38,7 +38,13 @@ function sheet(w, h, scale) {
 /** text in lines no wider than w; returns where the next line would stand */
 function lines(g, text, x, y, w, lh) {
   let l = '';
-  for (const word of text.split(' ')) {
+  for (const word of text.replace(/<br>/g, ' \n ').replace(/<[^>]+>/g, '').split(' ')) {
+    if (word === '\n') {
+      g.fillText(l, x, y);
+      l = '';
+      y += lh;
+      continue;
+    }
     if (l && g.measureText(`${l} ${word}`).width > w) {
       g.fillText(l, x, y);
       y += lh;

@@ -86,14 +86,14 @@ const WATER = /* glsl */ `
 #ifdef MIRROR
 uniform sampler2D tMirror; uniform mat4 uMirror; uniform float uMirrorOn;
 #endif
-uniform sampler2D tIn; uniform vec4 uPool; uniform vec3 uLampPos, uLampDir, uLampCol, uDeep, uAmb; uniform vec3 uRing[6]; uniform vec3 uGlowP[4]; uniform vec3 uGlowC[4];
-vec3 rip(vec2 p, float d){
-  vec2 g = vec2(0);
+uniform sampler2D tIn; uniform vec4 uPool; uniform vec3 uLampPos, uLampDir, uLampCol, uDeep, uAmb; uniform vec3 uRing[6]; uniform vec3 uGlowP[4]; uniform vec3 uGlowC[4]; uniform vec3 uFlow; // (where it runs, m/s, and how wild)
+vec3 rip(vec2 w, float d){
+  vec2 g = vec2(0), p = w - uFlow.xy * uTime;
   float e = .06, k = 1. / (1. + d * .09);
   float a = n31(vec3(p * 1.7, uTime * .28)), ax = n31(vec3((p + vec2(e, 0)) * 1.7, uTime * .28)), ay = n31(vec3((p + vec2(0, e)) * 1.7, uTime * .28));
   g += (vec2(ax, ay) - a) / e * .0085 * k;
   a = n31(vec3(p * 6.1, uTime * .5)); ax = n31(vec3((p + vec2(e, 0)) * 6.1, uTime * .5)); ay = n31(vec3((p + vec2(0, e)) * 6.1, uTime * .5));
-  g += (vec2(ax, ay) - a) / e * .0013 * k;
+  g += (vec2(ax, ay) - a) / e * .0013 * k; g *= 1. + 7. * uFlow.z; p = w;
   for (int i = 0; i < 6; i++){ float t = uTime - uRing[i].z; if (t < 0. || t > 5.) continue; vec2 v = p - uRing[i].xy; float r = length(v) + 1e-3, w = r - t * .85;
     g += v / r * sin(w * 21.) * exp(-w * w * 9.) * .16 * exp(-t * .9) / (.5 + r); }
   return normalize(vec3(-g.x, 1., -g.y));
@@ -136,6 +136,12 @@ void main(){
   vec3 l = uLampPos - p; float ld = dot(l, l); l /= sqrt(ld); vec3 H = normalize(l - dir);
   col += uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * pow(max(dot(n, H), 0.), 900.) * 26. * F / (ld + .5);
   for (int i = 0; i < 4; i++){ vec3 g = uGlowP[i] - p; float gd = dot(g, g); g /= sqrt(gd); col += uGlowC[i] * pow(max(dot(n, normalize(g - dir)), 0.), 500.) * 9. * F / (gd + .4); }
+  if (uFlow.z > .2){ // white water: lace, torn the way it runs, thick where a stone is close under it
+    vec2 a = normalize(uFlow.xy), q = p.xz - uFlow.xy * uTime * 1.15; vec3 u = vec3(dot(q, a) * .8, dot(q, vec2(-a.y, a.x)) * 2.1, uTime * .5);
+    float big = n31(u * .7), l1 = 1. - abs(n31(u * 2.3 + big * 1.5) * 2. - 1.), l2 = 1. - abs(n31(u * 6.1 + l1) * 2. - 1.), l3 = 1. - abs(n31(u * 15.) * 2. - 1.);
+    float f = smoothstep(.64, .95, l1 * .5 + l2 * .33 + l3 * .17 + .34 * smoothstep(.9, 0., (z2 - t) * abs(dir.y)) + .3 * (big - .5)) * uFlow.z * smoothstep(34., 6., t);
+    vec3 lit = uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .032 / (ld + .5); for (int i = 0; i < 4; i++){ vec3 g = uGlowP[i] - p; lit += uGlowC[i] * .05 / (dot(g, g) + .6); }
+    col = mix(col, lit, f * .75); }
   gl_FragColor = vec4(col, 1.);
 }`;
 
@@ -215,7 +221,7 @@ export class Post {
     this.ao = tier.ao && mk(AO, { uK: { value: 1 } }, { AO_N: tier.ao });
     this.blur = tier.ao && mk(BLUR, { tIn: T(), uDir: { value: new THREE.Vector2() } });
     this.air = tier.air && mk(AIR, { tShadow: T(), uShadowM: { value: new THREE.Matrix4() }, uMist: { value: 1 }, uLampOn: { value: 1 }, uSun: { value: v3() }, uSunOn: { value: 0 }, uFall: { value: new THREE.Vector4() } }, { AIR_N: tier.air, AIR_SHADOW: 1 });
-    this.water = mk(WATER, { tIn: T(), uPool: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Color(0.002, 0.006, 0.007) }, uRing: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -99)) }, tMirror: T(), uMirror: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } }, { WATER_N: tier.water, ...(tier.mirror ? { MIRROR: 1 } : {}) });
+    this.water = mk(WATER, { tIn: T(), uPool: { value: new THREE.Vector4() }, uFlow: { value: new THREE.Vector3() }, uDeep: { value: new THREE.Color(0.002, 0.006, 0.007) }, uRing: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -99)) }, tMirror: T(), uMirror: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } }, { WATER_N: tier.water, ...(tier.mirror ? { MIRROR: 1 } : {}) });
     if (tier.mirror) this.below = new THREE.PerspectiveCamera();
     this.unseen = []; // what the water does not show: your own hands, the dust before your eyes
     this.down = mk(DOWN, { tIn: T(), uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
@@ -335,6 +341,7 @@ export class Post {
     if (this.pool) {
       const W = this.water.uniforms;
       W.uPool.value.set(this.pool.c[0], this.pool.y, this.pool.c[1], this.pool.r);
+      W.uFlow.value.set(...(this.pool.flow || [0, 0, 0]));
       W.tIn.value = img;
       if (this.below) W.uMirrorOn.value = this.reflect(scene, cam) ? 1 : 0;
       this.pass(this.water, this.wet);

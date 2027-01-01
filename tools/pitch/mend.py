@@ -11,7 +11,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 D = os.environ.get('DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/pitch/data')
-ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump']
+ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump', 'river', 'hall']
 ISLAND = 3.0  # metres: what is larger is no crumb (one is: the block in the choke, wedged between the walls)
 SHOWS = -.05  # a rim less deep in the rock than this can be seen
 DEEP = .14  # and is drawn on to this

@@ -568,6 +568,32 @@ export class CaveMason extends Creature3D {
     return P;
   }
 
+  // ---- led by hand (end.js)
+
+  /** along a line through the air, whatever the rock says, its body straight behind it; where the line ends it stays */
+  act(line, speed) {
+    const [a, b] = [line[0], line[Math.min(3, line.length - 1)]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
+    [this.x, this.y, this.z] = a;
+    [this.hx, this.hy, this.hz] = [0, 1, 2].map((k) => (b[k] - a[k]) / l);
+    [this.vx, this.vy, this.vz] = [this.hx * speed, this.hy * speed, this.hz * speed];
+    [this.nx, this.ny, this.nz] = [0, 1, 0];
+    this.attack.phase = null;
+    this._withdraw = null;
+    this.inPlay = false;
+    this._run(line, speed, 'act');
+    this._layBody(this.hx, this.hy, this.hz);
+    this._writeBodyFlags();
+  }
+
+  /** not here any more */
+  gone() {
+    this.parade = this.sighting = null;
+    this.inPlay = false;
+    this._setState('DORMANT');
+    this._writeBodyFlags();
+  }
+
   // ---- running
 
   /** along a line; then: 'pass' and 'off' end where you do not see it, 'hunt' goes on hunting */
@@ -796,6 +822,7 @@ export class CaveMason extends Creature3D {
     this.vy += ((this.y - this._oy) / dt - this.vy) * k;
     this.vz += ((this.z - this._oz) / dt - this.vz) * k;
     this.cave.normal(this.x, this.y, this.z, N);
+    if (Q.then === 'act') [N.x, N.y, N.z] = [0, 1, 0]; // (the right way up, even close under a roof)
     this.nx += (N.x - this.nx) * k;
     this.ny += (N.y - this.ny) * k;
     this.nz += (N.z - this.nz) * k;
@@ -804,7 +831,7 @@ export class CaveMason extends Creature3D {
     this.ny /= nl;
     this.nz /= nl;
     this.onSurface = true;
-    this._keepClear();
+    if (Q.then !== 'act') this._keepClear();
     this.speed = Math.hypot(this.vx, this.vy, this.vz);
     this.distance = Math.hypot(player.x - this.x, player.y - this.y, player.z - this.z);
     this.stateTime += dt;
@@ -817,6 +844,6 @@ export class CaveMason extends Creature3D {
     this._updateCrown(dt);
     this._updateAudio(player);
     this._writeBodyFlags();
-    if (Q.i >= Q.line.length && !Q.halt) this._arrived(dt, player);
+    if (Q.i >= Q.line.length && !Q.halt) Q.then === 'act' ? (Q.halt = true) : this._arrived(dt, player);
   }
 }

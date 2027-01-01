@@ -448,7 +448,8 @@ export class Headset {
     else if (e.t === 'shake') both(Math.min(1, 0.08 + e.k * e.k), 50);
   }
 
-  veil(on, white) {
+  veil(on, white, quick) {
+    this.fast = on && quick;
     (white ? this.white : this.black).to = on ? 1 : 0;
     if (!on) this.black.to = this.white.to = 0;
   }
@@ -457,7 +458,7 @@ export class Headset {
     const g = this.g;
     const p = g.player;
     const v = this.s.post.v;
-    for (const k of [this.black, this.white]) k.now += clamp(k.to - k.now, -dt * 1.4, dt * 3.2);
+    for (const k of [this.black, this.white]) k.now += clamp(k.to - k.now, -dt * 1.4, dt * (this.fast ? 8 : 3.2));
     v.uBlack.value = this.black.now;
     v.uWhite.value = this.white.now;
     const w = this.g.cave.water.find((q) => p.eyeY < q.y && p.eyeY > q.y - 6 && Math.hypot(p.x - q.c[0], p.z - q.c[1]) < q.r && this.s.here === q.room);

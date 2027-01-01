@@ -83,6 +83,11 @@ export class Rooms {
     return slot.wait;
   }
 
+  /** is it to be seen? */
+  has(i) {
+    return !!(this.live.get(i)?.group || this.live.get(i)?.lots);
+  }
+
   drop(i) {
     const s = this.live.get(i);
     this.live.delete(i);

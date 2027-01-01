@@ -259,7 +259,8 @@ export class Mason extends CaveMason {
     const h = Math.min(dt, 0.1);
     this.real = player;
     const Q = this.parade;
-    if (Q && Q.then !== 'off' && Q.then !== 'hunt') this._walk(h, player, Q);
+    if (Q?.then === 'act') this.gaze = null;
+    else if (Q && Q.then !== 'off' && Q.then !== 'hunt') this._walk(h, player, Q);
     else if (this.inPlay && !Q) {
       const lit = this.sense.lit && player.alive !== false;
       if (lit || !this.was) this.was = { x: player.x, y: player.y, z: player.z, vx: 0, vy: 0, vz: 0, alive: player.alive };

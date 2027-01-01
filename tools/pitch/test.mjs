@@ -38,7 +38,7 @@ const test = (name, fn) => {
 const random = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
 
 test('ten rooms, each below the one before, each with its mesh', () => {
-  assert.equal(c.rooms.length, 10);
+  assert.equal(c.rooms.length, 12);
   let all = 0;
   for (const [i, r] of c.rooms.entries()) {
     if (i) assert.ok(r.guide[0][1] < c.rooms[i - 1].guide[0][1], r.id);

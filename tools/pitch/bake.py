@@ -516,7 +516,7 @@ def build(i, only_field=False):
     # ---- the skin: finer where it bends. All of it is kept, behind the boulders too: a cut there is a hole into nothing sooner or later
     s = pyfqmr.Simplify()
     s.setMesh(PF, TF.astype(np.int32))
-    s.simplify_mesh(target_count=int(len(TF) * room.get('skin', SKIN)), aggressiveness=3, preserve_border=True, verbose=False)
+    s.simplify_mesh(target_count=int(len(TF) * room.get('skin', SKIN)), aggressiveness=room.get('hard', 3), preserve_border=True, verbose=False)
     q, f, _ = s.getMesh()
     q, f = np.asarray(q, np.float64), np.asarray(f, np.int64)
     allP, allT, allK, allH, off = [q], [f], [np.zeros(len(q), np.uint8)], [np.full(len(q), .12)], len(q)
@@ -697,15 +697,26 @@ def write(name, head, blobs):
     say(f'  {name}.bin.gz {len(z) / 1e6:.2f} MB ({len(raw) / 1e6:.2f})')
 
 
-def fields():
+def fields(only_after=False):
+    """all rooms; or (field+) only those nobody walks to, put after what is there: the others were mended since (mend.py)"""
     head, blobs = dict(rooms=[], spawn=SPAWN, goal=GOAL, h=HF), {}
     off = []
     at = 0
+    if only_after:
+        b = gzip.open(os.path.join(OUT, 'field.bin.gz')).read()
+        n = int(np.frombuffer(b[:4], '<u4')[0])
+        was = json.loads(b[4:4 + n])
+        head['rooms'] = [r for r in was['rooms'] if not r.get('after')]
+        last = head['rooms'][-1]
+        at = last['at'] + int(np.prod(last['n']))
+        off.append(b[4 + n + was['at']['d'][0]:][:at])
     for r in ROOMS:
+        if only_after and not r.get('after'):
+            continue
         z = np.load(f'{W}/field_{r["id"]}.npz')
         d, lo = z['d'], z['lo']
         q = np.clip(np.sign(d) * np.sqrt(np.minimum(np.abs(d), 8) / 8) * 127, -127, 127).round().astype(np.int8)
-        head['rooms'].append(dict(id=r['id'], name=r['name'], y=r['y'], guide=r['guide'], side=r.get('side'), look=r['look'], water=r.get('water'), light=r.get('light', []), camp=r.get('camp'),
+        head['rooms'].append(dict(after=r.get('after', 0), id=r['id'], name=r['name'], y=r['y'], guide=r['guide'], side=r.get('side'), look=r['look'], water=r.get('water'), light=r.get('light', []), camp=r.get('camp'),
                                   carve=[list(np.array([*p[1], *p[2], *p[3:]], float).round(2)) if p[0] == 'cap' else [*p[1], *p[1], float(min(p[2])), float(min(p[2]))] for p in r['carve']],
                                   lo=[float(v) for v in lo], n=list(d.shape), at=at))
         off.append(q.tobytes()); at += q.size
@@ -731,10 +742,13 @@ def field_at(P):
     return np.where(o > 1e8, -1, o)
 
 
+WAY = [r for r in ROOMS if not r.get('after')]
+
+
 def nav():
     """places a head can ride, HUG over the rock, 2 m apart, and the free ways between them"""
     pts, nrm = [], []
-    for i, r in enumerate(ROOMS):
+    for i, r in enumerate(WAY):
         z = np.load(f'{W}/field_{r["id"]}.npz')
         d, lo = z['d'], z['lo']
         P, T, _, _ = marching_cubes(d, HUG, spacing=(HF, HF, HF))
@@ -755,7 +769,7 @@ def nav():
         G = np.stack([field_at(P + np.eye(3)[a] * .3) - field_at(P - np.eye(3)[a] * .3) for a in range(3)], 1)
         nrm.append(G / (np.linalg.norm(G, axis=1, keepdims=True) + 1e-9)); pts.append(P)
     # and down the middle of the way itself, so that no narrow place cuts the net
-    g = np.array([q for r in ROOMS for q in r['guide']], float)
+    g = np.array([q for r in WAY for q in r['guide']], float)
     rng = np.random.default_rng(3)
     # (a cloud of roomy places along the way, and the widest path through it from the first to the last)
     from scipy.sparse import coo_matrix
@@ -814,8 +828,8 @@ def nav():
 
 what = sys.argv[2:] or [r['id'] for r in ROOMS] + ['field', 'nav']
 for w in what:
-    if w == 'field':
-        fields()
+    if w in ('field', 'field+'):
+        fields(w == 'field+')
     elif w == 'nav':
         nav()
     else:

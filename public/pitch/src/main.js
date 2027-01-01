@@ -18,6 +18,7 @@ import { Blood } from './blood.js';
 import { Debris } from './debris.js';
 import { Shake } from './shake.js';
 import { Battery, gives, SWAP } from './battery.js';
+import { End, Crowd } from './end.js';
 import { Spares } from './spares.js';
 
 const q = new URLSearchParams(location.search);
@@ -69,6 +70,7 @@ class Game {
     this.shake = new Shake(store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1));
     this.todo = [];
     this.cell = new Battery();
+    this.finale = new End(this);
   }
 
   async boot() {
@@ -186,14 +188,17 @@ class Game {
         transparent: true,
         depthWrite: false,
         vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-        fragmentShader: 'varying vec2 u; void main(){ float r = length(u * vec2(1.25, .8)); float a = exp(-r * r * 3.4); gl_FragColor = vec4(vec3(3.4, 4.4, 5.2) * a, a); }',
+        uniforms: { uK: { value: 1 } },
+        fragmentShader: 'varying vec2 u; uniform float uK; void main(){ float r = length(u * vec2(1.25, .8)); float a = exp(-r * r * 3.4) * uK; gl_FragColor = vec4(vec3(3.4, 4.4, 5.2) * a, a); }',
         side: THREE.DoubleSide,
       }),
     );
     m.position.set(g[0] + 3.4, g[1] + 1.9, g[2] - 1.8);
     m.lookAt(g[0] - 4, g[1] + 0.6, g[2] + 2);
     this.stage.scene.add(m);
-    this.stage.embers.list.push({ p: new THREE.Vector3(g[0] + 2.2, g[1] + 1.8, g[2] - 1.2), c: new THREE.Color(0.75, 0.92, 1), i: 9 });
+    const e = { p: new THREE.Vector3(g[0] + 2.2, g[1] + 1.8, g[2] - 1.2), c: new THREE.Color(0.75, 0.92, 1), i: 9 };
+    this.stage.embers.list.push(e);
+    this.day = { m, e };
   }
 
   newMason() {
@@ -202,6 +207,11 @@ class Game {
   }
 
   reset(room) {
+    if (this.finale.at) {
+      this.finale.off();
+      ui.veil(false);
+      this.sound?.sink(0);
+    }
     const w = this.wake[room];
     const next = this.cave.rooms[room].guide.find((g) => Math.hypot(g[0] - w[0], g[2] - w[2]) > 2) || this.cave.rooms[room + 1]?.guide[0] || this.cave.goal;
     if (!this.mason || room === 0) this.newMason();
@@ -260,7 +270,7 @@ class Game {
   }
 
   deepest() {
-    return Math.min(this.cave.rooms.length - 1, store.get('room', 0));
+    return Math.min(this.cave.last, store.get('room', 0));
   }
 
   settings() {
@@ -310,21 +320,64 @@ class Game {
     }, 2300);
   }
 
+  // ---- how it ends (end.js)
+
+  /** the last stretch begins: no more hints, no numbers, and nobody hunts you any more */
+  ending() {
+    ui.tell('');
+    ui.alone(true);
+    this.note = null;
+    this.mason.gone();
+    this.stage.lamp.on = true;
+    this.cell.changing = 0;
+    this.meet();
+  }
+
+  /** the others, made ready while there is time */
+  meet() {
+    this.met ||= unpack('data/crowd.bin.gz')
+      .then(async (f) => {
+        const s = this.stage;
+        const m = new THREE.MeshStandardMaterial({ vertexColors: true, color: new THREE.Color(0.25, 0.25, 0.25), roughness: 0.42, metalness: 0 });
+        this.crowd = new Crowd(s.scene, this.cave, f, m);
+        if (kit) kit.toEye(this.crowd.o);
+        this.crowd.o.visible = true;
+        await s.renderer.compileAsync(this.crowd.o, s.camera, s.scene);
+        if (this.finale.at !== 'hall') this.crowd.hide();
+      })
+      .catch((e) => console.warn('[pitch] the others', e));
+    return this.met;
+  }
+
+  dark(on, quick) {
+    ui.veil(on, false, quick);
+  }
+
   end() {
     this.state = 'end';
     this.input.active = false;
     this.input.free();
-    ui.veil(true, true);
     store.set('room', 0);
-    const t = Math.round(this.run.t);
-    setTimeout(() => {
-      this.sound.rest();
-      ui.card({
-        title: 'Daylight',
-        text: `You came out on the other side of the hill, ${Math.floor(t / 60)} min ${t % 60} s after you went in. ${this.run.deaths ? `The cave killed you ${this.run.deaths === 1 ? 'once' : `${this.run.deaths} times`}.` : 'The cave never had you.'}`,
-        buttons: [['Go down again', () => (ui.veil(false), this.reset(0), this.play()), true], ['Main menu', () => this.leave()]],
-      });
-    }, 1500);
+    this.sound.rest();
+    this.sound.sink(0);
+    const c = End.card(this.run, !!this.head?.on);
+    const again = () => {
+      ui.alone(false);
+      this.reset(0);
+      this.play();
+    };
+    ui.card({
+      title: c.title,
+      text: c.text,
+      last: true,
+      buttons: [...(c.url ? [[`Wishlist on ${c.shop}`, () => this.shop(c.url), true]] : []), ['Go down again', again, !c.url], ['Main menu', () => this.leave()]],
+    });
+  }
+
+  shop(url) {
+    if (!this.head?.on) return void window.open(url, '_blank', 'noopener');
+    this.head.exit();
+    location.assign(url);
   }
 
   /** the Mason's side of things: what it does, and how that sounds */
@@ -477,6 +530,7 @@ class Game {
     const p = this.player;
     const i = this.head?.on ? this.head.wishes(dt) : this.input.read(dt);
     if (i.pause && (this.state === 'play' || !this.head)) return this.pause();
+    if (this.state === 'play' && this.finale.at) return this.last(dt, i);
     if (this.state === 'play') {
       this.run.t += dt;
       p.look(i.look[0], i.look[1]);
@@ -526,10 +580,25 @@ class Game {
         store.set('room', Math.max(room, store.get('room', 0)));
       }
     }
-    const g = this.cave.goal;
-    if (Math.hypot(p.x - g[0], p.y - g[1], p.z - g[2]) < 2.6) return this.end();
+    if (room === this.cave.last) {
+      this.meet();
+      if (this.finale.asks(p)) return;
+    }
     this.scenes(room);
     this.hints(room, i);
+  }
+
+  /** the last minutes: you look about, and walk where there is something to walk on */
+  last(dt, i) {
+    const F = this.finale;
+    const p = this.player;
+    p.look(i.look[0], i.look[1]);
+    if (!F.holds) {
+      if (p.rope) p.fire();
+      p.update(dt, { fx: i.fx * 0.7, fz: i.fz * 0.7, tall: i.tall, crouch: i.crouch });
+    }
+    F.step(dt, i);
+    this.sounds(dt, i);
   }
 
   /** the torch and its batteries */
@@ -754,10 +823,11 @@ class Game {
     }
     S.set('fall', Math.min(0.2, 0.8 / (3 + wd * wd * 0.11)), 1500 + 1800 / (1 + wd * 0.2));
     S.set('foot', Math.min(0.55, 2.6 / (3 + fd * fd * 0.07)), 500 + 900 / (1 + fd * 0.1));
-    this.about(dt, S);
+    if (this.finale.at) this.finale.water_(S, here);
+    else this.about(dt, S);
     const m = this.mason;
     S.quiet = 1 - 0.6 * (this.fear?.hush || 0); // (it holds its breath; it never goes dead: that sounds like a fault)
-    S.set('low', m.about ? Math.min(0.9, 7 / (2 + m.distance)) * (m.calm ? 0.7 : 1) : 0);
+    if (!this.finale.at) S.set('low', m.about ? Math.min(0.9, 7 / (2 + m.distance)) * (m.calm ? 0.7 : 1) : 0);
     (this.crawl ||= new Crawl(S)).update(dt, m, (m.inPlay || !!m.parade) && !(this.fear?.frozen > 0), this.fear?.holds);
   }
 
@@ -934,12 +1004,12 @@ class Game {
       const b = this.body();
       p.dir(DIR);
       m.setGaze(DIR.x, DIR.y, DIR.z);
-      m.setSight(true, this.lit, false);
+      m.setSight(true, this.lit && !this.finale.at, false);
       m.glare = s.lamp.on ? gives(this.cell.cell) : 1;
       m.beam = this.fear?.lit > 0.5;
       m.immune = this.immune > 0;
       this.afraid(dt, m, p);
-      if (this.view && !this.fear?.holds) m.update(dt, b, this.time); // (in your light it stops)
+      if (this.view && (this.finale.at ? m.parade : !this.fear?.holds)) m.update(dt, b, this.time); // (in your light it stops)
       m.caughtPlayer = false;
       if (this.fed) {
         this.fed = false;
@@ -958,9 +1028,11 @@ class Game {
     this.glow.update(m);
     shared.uShy.value.set(m.x, m.y, m.z, m.body.visible ? 1 : 0);
     // near it, the lamp fails
-    const near = m.about && this.state === 'play' ? Math.max(0, 1 - m.distance / (m.calm ? 19 : 11)) : 0;
-    s.lamp.fed = this.cell.power;
-    s.lamp.warm = this.cell.warm;
+    const near = m.about && this.state === 'play' && !this.finale.at ? Math.max(0, 1 - m.distance / (m.calm ? 19 : 11)) : 0;
+    const F = this.finale;
+    const fed = F.at ? F.torch : this.cell.power;
+    s.lamp.fed = fed;
+    s.lamp.warm = F.at ? (F.at === 'hall' ? 0 : 0.8) : this.cell.warm;
     this.spares.update(dt, s.camera.position, this.time);
     this.debris.update(dt, this.time, s.camera.position);
     s.you = this.state === 'play' ? p : null;
@@ -968,7 +1040,7 @@ class Game {
     if (this.fear && this.state === 'play') s.lamp.level *= this.fear.lamp;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
-    const shines = s.lamp.on && this.cell.power > 0.04;
+    const shines = s.lamp.on && fed > 0.04;
     this.hands.change = Math.sin(Math.PI * Math.min(1, this.cell.changing / SWAP)) ** 0.6;
     if (on) {
       this.hands.hold(dt, this.head, p, this.state !== 'end', shines);
@@ -985,7 +1057,7 @@ class Game {
     if (on) this.head.frame(dt);
     if (vr) s.post.torchGlow.value.set(s.lamp.pos.x, s.lamp.pos.y, s.lamp.pos.z, s.lamp.now > 0.1 && on ? 2.4 * Math.max(0.04, V.subVectors(s.camera.position, s.lamp.pos).normalize().dot(s.lamp.dir)) : 0);
     s.frame(dt, m);
-    if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
+    if (this.state === 'play' && !F.at) ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
   }
 
   /** keep it fluent: fewer pixels before fewer frames */

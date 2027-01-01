@@ -18,7 +18,7 @@ import { fold, pieces } from './fold.mjs';
 import { pack } from './pack.mjs';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
-const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump'];
+const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump', 'river', 'hall'];
 const CELL = 3; // metres
 const MANY = [400e3, 88e3, 24e3]; // triangles of a room's rock, near / over there / far
 await Promise.all([S.ready, E.ready]);

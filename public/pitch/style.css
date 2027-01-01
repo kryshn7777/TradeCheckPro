@@ -58,6 +58,7 @@ dt { color: var(--ink); } dd { margin: 0; color: var(--dim); }
 .load i { display: block; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .25s; }
 .black { background: #000; opacity: 0; transition: opacity .9s; }
 .black.on { opacity: 1; }
+.black.quick { transition-duration: .16s; }
 .black.white { background: #f1f5f4; }
 .touch { display: none; }
 .is-touch .touch.on { display: block; }
