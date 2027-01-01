@@ -5,7 +5,7 @@ import { looks, prepare, toEye } from './look.js';
 import { Direct, around, frusta } from './direct.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Things } from '../dressing.js';
+import { Things, Drips, glowWorms } from '../dressing.js';
 import { unpack } from '../cave.js';
 
 prepare();
@@ -17,7 +17,7 @@ export const kit = {
 
   async load(stage, step) {
     const { cave, scene, tier, renderer } = stage;
-    const look = looks(stage.stone, cave, tier);
+    const look = looks(stage.stone, cave, tier, renderer);
     stage.post.pixels = look.base.uPix;
     stage.rooms = new HeadRooms(scene, cave, 'data/', look, (room, head, file, group) => {
       const e = stage.dress(room, head, file, group);
@@ -36,6 +36,13 @@ export const kit = {
       return got;
     }));
     step?.(0.68);
+    // one of everything a room can have, never seen: what a room brings with it is known to the graphics card before (main.js, dress)
+    const stay = new THREE.Group();
+    stay.name = 'stay';
+    scene.add(stay);
+    stay.add(glowWorms(new Float32Array(5)), new Drips([cave.spawn], cave).o);
+    await stage.things.place(Object.keys(Things.name).map((k) => [k, ...cave.spawn, 0, 1]), stay, { list: [] });
+    stay.visible = false;
     toEye(scene);
     for (const w of cave.water) {
       await stage.rooms.load(w.room);

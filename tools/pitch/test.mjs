@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Player, wakes } from '../../public/pitch/src/player.js';
-import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js';
+import { BOLT, CaveMason, CaveNav, HABITS, SIZE } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readPack } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
@@ -548,6 +548,129 @@ test('a sound that is still on its way is not played, and breaks nothing', () =>
   s.buf = { on_its_way: [] };
   assert.equal(s.play('on_its_way', { at: { x: 0, y: 0, z: 0 } }), null);
   assert.equal(s.play('not_there'), null);
+});
+
+// a loudspeaker that is not there: every part of it takes what it is given, and its clock goes as fast as it is told to
+function fakeSound() {
+  const made = [];
+  class Ctx {
+    constructor() {
+      Object.assign(this, { state: 'running', currentTime: 0, sampleRate: 48000, asked: 0, closed: false });
+      made.push(this);
+      const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} });
+      const part = () =>
+        new Proxy({ reduction: 0 }, {
+          get: (o, k) => (k === 'then' ? undefined : (o[k] ??= /^(connect)$/.test(k) ? (to) => to : /^(disconnect|start|stop|setPosition|setOrientation|setPeriodicWave|addEventListener)$/.test(k) ? () => {} : param())),
+        });
+      this.destination = part();
+      this.listener = part();
+      for (const k of ['Gain', 'DynamicsCompressor', 'WaveShaper', 'ChannelMerger', 'ChannelSplitter', 'BiquadFilter', 'Delay', 'Convolver', 'Panner', 'StereoPanner', 'BufferSource', 'Oscillator', 'ConstantSource']) this[`create${k}`] = part;
+      this.createBuffer = (n, len, rate) => ({ length: len, sampleRate: rate, duration: len / rate, getChannelData: () => new Float32Array(len), copyToChannel() {} });
+    }
+    resume() {
+      this.asked++;
+      return Promise.resolve();
+    }
+    suspend() {
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    close() {
+      this.closed = true;
+      return Promise.resolve();
+    }
+  }
+  globalThis.window ??= globalThis;
+  window.AudioContext = Ctx;
+  globalThis.DelayNode = function (c) {
+    return c.createGain(); // (any part takes anything)
+  };
+  const s = new Sound({ ray: () => 9, blocked: () => false });
+  s.load = () => Promise.resolve();
+  s.few = true;
+  s.start();
+  // (secs on the wall, and how fast the sound's own clock goes meanwhile)
+  let wall = 1000;
+  s.go = (secs, speed = 1) => {
+    for (let t = 0; t < secs * 20; t++) {
+      wall += 50;
+      if (s.ctx.state === 'running') s.ctx.currentTime += 0.05 * speed;
+      s.watch(wall);
+    }
+  };
+  return { s, made };
+}
+
+test('the sound never stays away: taken, stuck or broken, it comes back; too much for the device, it does with less', () => {
+  const warn = console.warn;
+  const said = [];
+  console.warn = (...a) => said.push(a.at(-1));
+  try {
+    // all is well: nothing is touched
+    let { s, made } = fakeSound();
+    s.go(40);
+    assert.ok(made.length === 1 && s.spare === 0, `${made.length} ${s.spare}`);
+    // the device takes it away: it is asked for again, and once given back goes on
+    s.ctx.state = 'suspended';
+    s.go(2.2);
+    assert.ok(s.ctx.asked >= 1 && made.length === 1, 'not asked for again');
+    s.ctx.state = 'running';
+    s.go(10);
+    assert.equal(made.length, 1);
+    // it is not given back: a new one is made, and the old one put away
+    s.ctx.state = 'interrupted';
+    s.go(8);
+    assert.ok(made.length === 2 && made[0].closed && s.ctx === made[1], 'not made anew');
+    // a number that is none gets into the echo
+    ({ s, made } = fakeSound());
+    s.lim.reduction = NaN;
+    s.go(1.5);
+    assert.equal(made.length, 2);
+    assert.ok(s.ctx === made[1] && Number.isFinite(s.lim.reduction));
+    // it says it runs, and stands
+    ({ s, made } = fakeSound());
+    s.go(3.2, 0);
+    assert.equal(made.length, 2);
+    // and where there is none to be had it does not try over and over
+    s.go(3.2, 0);
+    assert.equal(made.length, 2);
+    // one that is late too often does with less, and with no less than that
+    ({ s, made } = fakeSound());
+    const most = s.most[0];
+    s.go(30, 0.9);
+    assert.ok(s.spare === 2 && s.most[0] < most && s.most[1] === 0 && made.length === 1);
+    // the headset is off: silence is meant
+    ({ s, made } = fakeSound());
+    s.rest();
+    s.go(30);
+    assert.ok(made.length === 1 && s.ctx.asked === 0, 'woken while it should rest');
+  } finally {
+    console.warn = warn;
+  }
+  return `${said.length} times made anew`;
+});
+
+test('sounds that never said they were over do not fill up the ears', () => {
+  const { s } = fakeSound();
+  s.buf = { drip: [{ duration: 1 }] };
+  for (let i = 0; i < 60; i++) s.play('drip', { at: { x: i % 5, y: 0, z: -3 } });
+  const full = s.live;
+  assert.ok(full > 0 && full <= s.most[0] + 4, `${full} at once`); // (what is loud finds room)
+  s.ctx.currentTime += 4;
+  s.update(0.02);
+  assert.equal(s.live, 0);
+  assert.ok(s.play('drip', { at: { x: 1, y: 0, z: -3 } }), 'no room for a new one');
+  return `${full} at once`;
+});
+
+test('the Mason is a tenth smaller, and as fast as ever', () => {
+  const m = new CaveMason(c, nav, diff, { emit() {}, on() {} }, { seed: 1 });
+  assert.ok(Math.abs(SIZE / 0.72 - 0.9) < 1e-9 && m.body.size === SIZE);
+  assert.ok(Math.abs(m.bodyLength - 14.9) < 0.1, `${m.bodyLength} m`);
+  assert.equal(BOLT, 15.5);
+  // (it still asks for as much dark rock as before, so it goes where it always went)
+  assert.ok(Math.abs(m.berth - 17.56) < 0.1, `${m.berth} m`);
+  return `${m.bodyLength.toFixed(1)} m long`;
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

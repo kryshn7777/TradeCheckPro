@@ -170,14 +170,15 @@ export class Fall {
     if (this.depth(x, y, z) > 0.008) for (let i = 0; i < 3; i++) this.run.rain(x + (Math.random() - 0.5) * 0.25, z + (Math.random() - 0.5) * 0.25, 0, 0.5);
   }
 
+  /** as if it had always run (done while the cave is being opened: it takes as long as several pictures) */
+  fill() {
+    this.fall.fill();
+  }
+
   /** eye: where it is seen from; you: who may stand in it */
   update(dt, eye, you, near) {
     const d = Math.hypot(eye.x - this.lip.x, eye.z - this.lip.z);
     const on = near && d < 45 && eye.y > this.foot - 9 && eye.y < this.lip.y + 30;
-    if (on && !this.o.visible && !this.full) {
-      this.full = true;
-      this.fall.fill();
-    }
     this.o.visible = on;
     if (!on || !(dt > 0)) return;
     this.owed = Math.min(0.06, this.owed + dt);

@@ -44,7 +44,7 @@ const out = await page.evaluate(async () => {
     const eye = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };
     S.listen(eye);
     for (let i = 0; i < 30; i++) S.walls.update();
-    if (dry) for (const w of S.wet) w.v.disconnect();
+    if (dry) S.tail.blur.disconnect();
     for (let t = 0.02; t < len; t += 0.02) off.suspend(t).then(() => (S.update(0.02), resume()));
     go(S);
     const o = await off.startRendering();

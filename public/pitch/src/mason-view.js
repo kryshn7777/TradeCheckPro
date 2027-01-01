@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MasonRigView } from '../../abyssal-tether-3d/src/render/masonRigView.js';
 import { MasonLegs } from '../../abyssal-tether-3d/src/render/mason/masonLegs.js';
 import { HeadFit } from '../../abyssal-tether-3d/src/render/mason/masonFit.js';
-import { SIZE } from './mason-sim.js';
+import { LESS, SIZE } from './mason-sim.js';
 import { NOISE, shared } from './rock.js';
 import { growPalps, mendFingers } from './mason-jaws.js';
 
@@ -63,8 +63,9 @@ HeadFit.prototype.update = function (dt, level, hx, hy, hz, ux, uy, uz, rx, ry, 
   c[3] = Math.min(MAX, f.ray(hx, hy, hz, -rx, -ry, -rz, MAX, 0));
   const E = this.ext;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  // (measured at the size the rig is drawn in)
-  const target = clamp(Math.min(cap, (c[0] + c[1] - 0.3) / ((E.down + E.up) * SIZE), (c[2] - 0.15) / (E.right * SIZE), (c[3] - 0.15) / (E.left * SIZE)), this.minScale, this.maxScale);
+  // (measured at the size the rig is drawn in; where it is narrow the head, too, is LESS than would just fit)
+  const S = SIZE / LESS;
+  const target = clamp(Math.min(cap, (c[0] + c[1] - 0.3) / ((E.down + E.up) * S), (c[2] - 0.15) / (E.right * S), (c[3] - 0.15) / (E.left * S)), this.minScale, this.maxScale);
   let lift = clamp(E.down * target - c[0] / SIZE + 0.4, 0, E.down * target);
   const room = c[1] / SIZE - E.up * target - 0.25;
   if (lift > room) lift = Math.max(0, room);

@@ -311,7 +311,7 @@ export class Fear {
       this.spell -= dt;
       if (this.off > 0.3 || far < 3.2 || busy) this.spell = 0;
     }
-    this.hush += ((this.frozen > 0 ? 1 : this.still > 0.3 ? 0.55 : 0) - this.hush) * (1 - Math.exp(-dt * (this.frozen > 0 ? 30 : 1.2)));
+    this.hush += ((this.frozen > 0 ? 1 : this.still > 0.3 ? 0.55 : 0) - this.hush) * (1 - Math.exp(-dt * (this.frozen > 0 ? 9 : 1.2)));
     this.still = Math.max(0, this.still - dt / 3);
     // ---- held on its eyes from far off, they close. And open again, on you
     if (this.blind > 0) {

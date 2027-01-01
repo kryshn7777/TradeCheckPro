@@ -3,8 +3,7 @@
  * (tools/pitch/light.mjs made them). The lamp's shadow has a list of its own.
  */
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { unpack } from '../cave.js';
+import { readAside } from './load.js';
 import { Rooms } from '../rooms.js';
 
 const S = new THREE.Sphere();
@@ -22,6 +21,7 @@ class Ranges extends THREE.Mesh {
     this.isBatchedMesh = true;
     this._multiDrawInstances = null;
     this._colorsTexture = this._matricesTexture = this._indirectTexture = null;
+    this.colorTexture = null; // (three asks for this name as well, and where it finds nothing at all it works out the whole material anew, for each eye, in every frame)
     this.eye = { s: new Int32Array(n), c: new Int32Array(n), n: 0 };
     this.list(this.eye);
     this.frustumCulled = false;
@@ -137,41 +137,14 @@ export class HeadRooms extends Rooms {
     this.live.set(i, slot);
     slot.wait = (async () => {
       const room = this.cave.rooms[i];
-      const f = await unpack(`${this.base}vr/${room.id}.bin.gz`);
-      await MeshoptDecoder.ready;
+      const { head, pos, nor, lit, mix, way, ix, more } = await readAside(`${this.base}vr/${room.id}.bin.gz`);
       if (this.live.get(i) !== slot) return;
-      const { head } = f;
-      const n = head.verts;
-      let raw = f.at('v', Uint8Array);
-      let ix;
-      if (head.packed) {
-        const v = new Uint8Array(n * 20);
-        MeshoptDecoder.decodeVertexBuffer(v, n, 20, raw);
-        raw = v;
-        ix = new Uint32Array(head.index);
-        MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), head.index, 4, f.at('i', Uint8Array));
-      } else {
-        raw = raw.slice();
-        ix = new Uint32Array(f.at('i', Uint32Array));
-      }
-      const w = new Uint32Array(raw.buffer, raw.byteOffset, n * 5);
-      const pos = new Uint32Array(n * 2);
-      const [nor, lit, mix] = [0, 1, 2].map(() => new Uint32Array(n));
-      for (let v = 0; v < n; v++) {
-        const a = v * 5;
-        pos[v * 2] = w[a];
-        pos[v * 2 + 1] = w[a + 1];
-        nor[v] = w[a + 2];
-        lit[v] = w[a + 3];
-        mix[v] = w[a + 4];
-      }
+      const f = { head, at: (k, T) => new T(more[k].buffer, 0, more[k].byteLength / T.BYTES_PER_ELEMENT) };
       const g = new THREE.BufferGeometry();
       g.setAttribute('aPos', new THREE.BufferAttribute(new Uint16Array(pos.buffer), 4, true));
       g.setAttribute('aNor', new THREE.BufferAttribute(new Int8Array(nor.buffer), 4, true));
       g.setAttribute('aLight', new THREE.BufferAttribute(new Uint8Array(lit.buffer), 4, true));
       g.setAttribute('aMix', new THREE.BufferAttribute(new Uint8Array(mix.buffer), 4, true));
-      const way = new Uint8Array(n * 12);
-      MeshoptDecoder.decodeVertexBuffer(way, n, 12, f.at('m', Uint8Array));
       const to = new THREE.InterleavedBuffer(new Int8Array(way.buffer), 12);
       ['aTo', 'aToN', 'aToL'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(to, 4, i * 4, true)));
       g.setIndex(new THREE.BufferAttribute(ix, 1));
@@ -180,6 +153,8 @@ export class HeadRooms extends Rooms {
       g.boundingSphere = new THREE.Sphere(lo.clone().addScaledVector(size, 0.5), size.length() / 2);
       for (const k in g.attributes) (g.attributes[k].data || g.attributes[k]).onUpload(free);
       g.index.onUpload(free);
+      await this.bring(g);
+      if (this.live.get(i) !== slot) return void g.dispose();
       const group = new THREE.Group();
       group.name = head.id;
       slot.lots = [];
@@ -205,6 +180,32 @@ export class HeadRooms extends Rooms {
     return slot.wait;
   }
 
+  /** to the graphics card, one list a picture (all at once, twelve megabytes, one sees it stand still) */
+  async bring(g) {
+    if (!this.soft) return;
+    for (const k of [...Object.keys(g.attributes).filter((q) => q !== 'aToN' && q !== 'aToL'), 'index']) {
+      const one = new THREE.BufferGeometry();
+      if (k === 'index') one.setIndex(g.index);
+      else one.setAttribute(k, g.attributes[k]);
+      one.setDrawRange(0, 0);
+      const o = new THREE.Mesh(one, this.blank);
+      o.frustumCulled = false;
+      this.scene.add(o);
+      await this.picture();
+      this.scene.remove(o);
+      [one.attributes, one.index] = [{}, null]; // (the lists stay)
+      one.dispose();
+    }
+  }
+
+  /** when the next picture has been drawn (or, when none are, soon) */
+  picture() {
+    return new Promise((r) => {
+      const t = setTimeout(r, 120);
+      (this.waiting ||= []).push(() => (clearTimeout(t), r()));
+    });
+  }
+
   /** every kind of stone there is, once, never seen: their programs are ready before you go in, and stay when a room goes */
   stay() {
     const g = new THREE.BufferGeometry();
@@ -216,6 +217,10 @@ export class HeadRooms extends Rooms {
       q.visible = false;
       this.scene.add(q);
     }
+    this.blank = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }); // (bring)
+    const q = new THREE.Mesh(g, this.blank);
+    q.visible = false;
+    this.scene.add(q);
   }
 
   drop(i) {
@@ -229,6 +234,8 @@ export class HeadRooms extends Rooms {
 
   cull(cam, far) {
     this.turn = (this.turn || 0) + 1;
+    // (what was put into the last picture is there)
+    for (const f of this.waiting?.splice(0) || []) f();
     const now = performance.now();
     const dt = Math.min(0.1, (now - (this.then ?? now)) / 1000);
     this.then = now;

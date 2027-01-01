@@ -18,8 +18,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const STAND = P.tall - P.eye;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // what goes when a headset cannot keep up, the least missed first: how much coarser the rim of the view is, what the stone shader does (look.js, uRich),
-// how far full detail reaches, how far the lamp does, dust
-const EASE = [[0.45, 2, 1, 1, true], [1, 2, 0.85, 1, true], [1, 1, 0.7, 1, true], [1, 1, 0.5, 0.9, true], [1, 0, 0.35, 0.8, false]];
+// how far full detail reaches, how far the lamp does, dust, how many points the picture has (a side)
+const EASE = [[0.7, 2, 1, 1, true, 1], [1, 2, 0.85, 1, true, 0.93], [1, 1, 0.7, 1, true, 0.87], [1, 1, 0.5, 0.9, true, 0.8], [1, 0, 0.35, 0.8, false, 0.7]];
 
 /** a hand: where it is in the room you stand in, where that is in the cave, what its buttons say */
 class Hand {
@@ -66,7 +66,6 @@ export class Headset {
     this.xr = r.xr;
     this.xr.enabled = true;
     this.xr.setReferenceSpaceType('local-floor');
-    this.xr.setFramebufferScaleFactor?.(this.s.tier.full ? 1.15 : 1);
     this.rig = new THREE.Group();
     this.rig.name = 'rig';
     this.eyes = new THREE.PerspectiveCamera(90, 1, 0.05, 140); // (its place and its two pictures come from the headset)
@@ -131,6 +130,9 @@ export class Headset {
   async enter() {
     if (this.on || this.asking) return;
     this.asking = true;
+    const first = this.set.look === 2 ? EASE.length - 1 : this.set.look === 1 ? 0 : (this.step ?? this.store.get('vr.pace', /Quest 2/.test(navigator.userAgent) ? 2 : 0));
+    this.made = EASE[first][5]; // (how large the picture is made can only be said beforehand)
+    this.xr.setFramebufferScaleFactor?.((this.s.tier.full ? 1.15 : 1) * this.made);
     try {
       const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
       try {
@@ -140,12 +142,13 @@ export class Headset {
         await this.xr.setSession(s);
       }
       this.session = s;
-      this.ease(this.set.look === 2 ? EASE.length - 1 : this.set.look === 1 ? 0 : (this.step ?? this.store.get('vr.step', /Quest 2/.test(navigator.userAgent) ? 2 : 0)));
+      this.ease(first);
       s.addEventListener('visibilitychange', () => s.visibilityState !== 'visible' && this.g.pause());
       s.addEventListener('end', () => this.left_());
       if (s.supportedFrameRates?.includes?.(72)) s.updateTargetFrameRate(this.s.tier.full ? Math.max(...s.supportedFrameRates.filter((f) => f <= 90)) : 72).catch(() => {});
       this.fresh = true;
       this.s.eyes = this.eyes;
+      this.s.rooms.soft = true; // (from now on nothing may take longer than a picture)
       this.g.entered();
     } finally {
       this.asking = false;
@@ -155,6 +158,7 @@ export class Headset {
   left_() {
     this.session = null;
     this.s.eyes = null;
+    this.s.rooms.soft = false;
     this.panel.close();
     this.note.o.visible = this.mark.visible = false;
     this.black.now = this.black.to = this.white.now = this.white.to = 0;
@@ -180,6 +184,8 @@ export class Headset {
       this.head.setFromMatrixPosition(M);
       this.hq.setFromRotationMatrix(M);
       this.views = pose.views;
+      // (and later a part of it can be used only, if the headset knows how)
+      if (this.sharp < 1 || this.less) for (const v of pose.views) v.requestViewportScale?.((this.less = this.sharp));
       if (this.fresh) this.start();
       else {
         V.set(this.head.x - x, 0, this.head.z - z);
@@ -268,7 +274,7 @@ export class Headset {
     if (this.views) {
       const f = this.views.map((v) => [v.projectionMatrix instanceof THREE.Matrix4 ? v.projectionMatrix : new THREE.Matrix4().fromArray(v.projectionMatrix), new THREE.Matrix4().fromArray(v.transform.matrix).premultiply(this.rig.matrixWorld)]);
       this.kit.frusta(f, this.s.rooms.frusta);
-      this.s.post.pixels.value = 2 / (this.views[0].projectionMatrix[5] * (this.xr.getBaseLayer?.()?.framebufferHeight || 1700));
+      this.s.post.pixels.value = 2 / (this.views[0].projectionMatrix[5] * (this.xr.getBaseLayer?.()?.framebufferHeight || this.xr.getBaseLayer?.()?.textureHeight || 1700) / (this.less || 1));
     }
   }
 
@@ -502,11 +508,11 @@ export class Headset {
     const k = this.step || 0;
     if (this.late > 0.22 && k < EASE.length - 1) {
       this.ease(Math.min(EASE.length - 1, k + (this.late > 0.5 ? 2 : 1))); // (far too slow: two at once)
-      this.store.set('vr.step', this.step); // (the next time it starts there)
+      this.store.set('vr.pace', this.step); // (the next time it starts there)
     } else if (this.late < 0.015 && k > 0 && this.pt > 25000 && !this.tired) {
       this.tired = true; // (once: no see-saw)
       this.ease(k - 1);
-      this.store.set('vr.step', this.step);
+      this.store.set('vr.pace', this.step);
     }
   }
 
@@ -515,7 +521,8 @@ export class Headset {
     this.step = k;
     this.pt = 0;
     this.late = 0.05;
-    const [fov, rich, near, far, dust] = EASE[k];
+    const [fov, rich, near, far, dust, sharp] = EASE[k];
+    this.sharp = Math.min(1, sharp / (this.made || 1));
     const t = this.s.tier;
     this.xr.setFoveation?.(t.full ? fov * 0.5 : fov);
     this.s.rooms.rich = rich;

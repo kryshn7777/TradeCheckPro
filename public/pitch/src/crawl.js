@@ -26,7 +26,8 @@ export class Crawl {
   async load() {
     const { ctx, buf } = this.sound;
     const get = async (f) => ctx.decodeAudioData(await (await fetch(`${this.base}${f}.ogg`)).arrayBuffer());
-    const [slow, fast, body, ...throat] = await Promise.all([...Object.values(LOOPS), 'crawl_throat0', 'crawl_throat1', 'crawl_throat2', 'crawl_throat3'].map(get));
+    const [slow, fast, body, ...throat] = (this.got ||= await Promise.all([...Object.values(LOOPS), 'crawl_throat0', 'crawl_throat1', 'crawl_throat2', 'crawl_throat3'].map(get)));
+    if (ctx !== this.sound.ctx) return;
     buf.mason_throat = throat;
     const place = () => new Voice(this.sound, { ref: 4.5, roll: 1.1, wet: 0.8 });
     this.claws = place();
@@ -40,7 +41,7 @@ export class Crawl {
       g.gain.value = 0;
       s.connect(g).connect((k === 'body' ? this.tail : this.claws).in);
       s.start(0, Math.random() * b.duration);
-      this.loop[k] = { s, g };
+      this.loop[k] = { s, g, v: 0, r: 1, next: 0 };
     }
   }
 
@@ -48,8 +49,9 @@ export class Crawl {
   update(dt, m, here, still = false) {
     const S = this.sound;
     if (!S.ctx || !S.lp) return;
-    if (!this.started) {
-      this.started = true;
+    if (this.started !== S.made) {
+      this.started = S.made; // (and again when the sound had to be made anew)
+      this.loop = null;
       this.load().catch((e) => console.warn('[pitch] the crawl', e));
     }
     if (!this.loop) return;
@@ -71,12 +73,15 @@ export class Crawl {
     const v = Number.isFinite(m.speed) && !still ? m.speed : 0;
     const G = gait(on ? v : 0);
     for (const k in this.loop) {
-      const { s, g } = this.loop[k];
+      const l = this.loop[k];
+      const { s, g } = l;
+      if (t < l.next || (Math.abs(G[k] - l.v) < 0.005 && Math.abs(G.rate[k] - l.r) < 0.01)) continue; // (often enough)
+      l.next = t + 0.04;
       // (it starts like something that has made up its mind, and stops at once)
-      g.gain.setTargetAtTime(G[k] * 1.7, t, G[k] > (this.was?.[k] || 0) ? 0.09 : 0.045);
+      g.gain.setTargetAtTime(G[k] * 1.7, t, G[k] > l.v ? 0.09 : 0.045);
       s.playbackRate.setTargetAtTime(G.rate[k], t, 0.15);
+      [l.v, l.r] = [G[k], G.rate[k]];
     }
-    this.was = G;
     if (!on) return;
     this.look = (this.look || 0) - dt;
     if (this.look <= 0) {

@@ -6,8 +6,10 @@
 import { Creature3D, CREATURE_TUNING as T } from '../../abyssal-tether-3d/src/sim/creature3d.js';
 import { SurfaceNav } from '../../abyssal-tether-3d/src/sim/creatureNav.js';
 
-export const SIZE = 0.72; // it must fit through a passage 3 m wide
-export const HUG = 1.12; // the head rides this high over the rock (tools/pitch/bake.py, HUG)
+export const LESS = 0.9; // a tenth smaller than it once was. Only its body: how fast it is, and where it goes, is what it was
+export const SIZE = 0.72 * LESS; // it must fit through a passage 3 m wide
+export const HUG = 1.12; // the places it knows lie this high over the rock (tools/pitch/bake.py, HUG)
+const RIDE = HUG * LESS; // and this high its head rides
 export const BOLT = 15.5; // m/s: when it has to be somewhere else it runs there, three times as fast as it hunts
 const N = { x: 0, y: 1, z: 0 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -127,7 +129,7 @@ export class CaveMason extends Creature3D {
     this._navTried = true;
     const s = SIZE;
     this._scale = s;
-    this._hug = HUG;
+    this._hug = RIDE;
     this._minClear = 0.62;
     this._arch = T.arch * s;
     this._rearMax = T.rear * s;
@@ -142,6 +144,7 @@ export class CaveMason extends Creature3D {
     }
     this.body.rest[0] = this.body.rest[1];
     this.bodyLength = off;
+    this.berth = off / LESS + 1; // m of dark rock it wants for itself
     this.parade = null; // { path: [node, ...], i, speed, then }: it passes by, and does not care
     this.reset(null);
   }
@@ -170,7 +173,7 @@ export class CaveMason extends Creature3D {
     const nav = this._nav;
     const from = nav.nearest(player.x, player.y, player.z, 14);
     if (from < 0) return false;
-    const long = this.bodyLength + 1;
+    const long = this.berth;
     const { d, prev, order } = nav.tree(from, want * 1.7 + long);
     const dark = new Float32Array(nav.count); // m of way up to here that you do not see
     let best = -1;
@@ -410,6 +413,28 @@ export class CaveMason extends Creature3D {
    * where you look. `gaze` is a unit vector. False if there is no such way here (ask again a little later).
    */
   passNear(player, gaze, speed = 5) {
+    const s = this._seekPass(player, gaze, speed);
+    for (;;) {
+      const r = s.next();
+      if (r.done) return r.value;
+    }
+  }
+
+  /** the same, a little in every picture: to look at every place round you and try two hundred ways takes as long as several of them. null: still looking */
+  passSoon(player, gaze, speed = 5, ms = 1) {
+    this._seek ||= this._seekPass({ ...player }, { ...gaze }, speed, player);
+    const t = performance.now();
+    do {
+      const r = this._seek.next();
+      if (!r.done) continue;
+      this._seek = null;
+      return r.value;
+    } while (performance.now() - t < ms);
+    return null;
+  }
+
+  /** now: where the one it is meant for is by the time a way has been found */
+  *_seekPass(player, gaze, speed, now = player) {
     if (this.inPlay || this.parade) return false;
     const nav = this._nav;
     const seen = new Int8Array(nav.count); // 1 in sight, 2 in view, -1 hidden, 0 too far
@@ -420,6 +445,7 @@ export class CaveMason extends Creature3D {
       const z = nav.pz[j] - player.z;
       const l = Math.hypot(x, y, z);
       if (l > 42) continue;
+      if (j % 16 === 0) yield;
       const out = !this._dark(player, j);
       const k = (x * gaze.x + y * gaze.y + z * gaze.z) / (l || 1);
       seen[j] = l < 4.8 ? -2 : out ? (l > 28 ? 0 : k > 0.62 ? 2 : 1) : -1;
@@ -434,6 +460,7 @@ export class CaveMason extends Creature3D {
       const a = hidden[Math.floor(this._rand() * hidden.length)];
       const b = hidden[Math.floor(this._rand() * hidden.length)];
       if (a === b || Math.hypot(nav.px[a] - nav.px[b], nav.py[a] - nav.py[b], nav.pz[a] - nav.pz[b]) < 10) continue;
+      yield;
       const n = nav.findPath(a, b, buf);
       if (n < 5 || n > 44) continue;
       let c = 0;
@@ -445,7 +472,8 @@ export class CaveMason extends Creature3D {
       tail = t;
       best = Array.from(buf.subarray(0, n));
     }
-    if (!best) return false;
+    if (!best || this.inPlay || this.parade) return false;
+    if (now !== player && !this._dark(now, best[0])) return false; // (you have gone on, and would see it appear)
     const P = this._line(best);
     [this.x, this.y, this.z] = P[0];
     this.cave.normal(this.x, this.y, this.z, N);
@@ -467,7 +495,7 @@ export class CaveMason extends Creature3D {
   /** where its tail can lie when its head is at `a` and you are to see nothing of it: -1 if nowhere */
   _tailFor(player, a, ahead) {
     const nav = this._nav;
-    const long = this.bodyLength + 1;
+    const long = this.berth;
     const { d, prev, order } = nav.tree(a, long + 5);
     const ok = new Uint8Array(nav.count);
     ok[a] = 1;
@@ -501,7 +529,7 @@ export class CaveMason extends Creature3D {
     for (const q of P.slice(from))
       for (let k = 0; k < 3; k++) {
         const d = this.cave.normal(q[0], q[1], q[2], N);
-        const m = clamp(HUG - d, -0.5, 0.8);
+        const m = clamp(RIDE - d, -0.5, 0.8);
         q[0] += N.x * m;
         q[1] += N.y * m;
         q[2] += N.z * m;
@@ -563,7 +591,7 @@ export class CaveMason extends Creature3D {
   _runOff(p) {
     const nav = this._nav;
     const up = (j) => nav.py[j] - this.y;
-    const way = this._ways(p, 95, (j, d, dark, l) => (dark < this.bodyLength + 1 || l < 12 ? Infinity : d - 0.7 * up(j) + this._rand() * 3)) || this._ways(p, 95, (j, d, dark, l) => (l < 20 ? Infinity : -l - 0.5 * up(j) - dark));
+    const way = this._ways(p, 95, (j, d, dark, l) => (dark < this.berth || l < 12 ? Infinity : d - 0.7 * up(j) + this._rand() * 3)) || this._ways(p, 95, (j, d, dark, l) => (l < 20 ? Infinity : -l - 0.5 * up(j) - dark));
     if (!way) return false;
     this._run(this._line(way, true), BOLT, 'off');
     this._emit('creature:bolt', { x: this.x, y: this.y, z: this.z });
