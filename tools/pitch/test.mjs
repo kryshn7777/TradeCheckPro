@@ -22,6 +22,7 @@ import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addo
 registerHooks({ resolve: (name, ctx, next) => (name === 'three' ? { url: new URL('../../public/abyssal-tether-3d/vendor/three/three.module.min.js', import.meta.url).href, shortCircuit: true } : next(name, ctx)) });
 const THREE = await import('three');
 const { RUN, SHORE, Crowd, End } = await import('../../public/pitch/src/end.js');
+const { open } = await import('../../public/pitch/src/vr/load.js');
 
 const c = loadCave();
 const WIDE = Number(/export const WIDE = ([\d.]+)/.exec(fs.readFileSync(new URL('../../public/pitch/src/vr/lots.js', import.meta.url), 'utf8'))[1]);
@@ -109,7 +110,7 @@ test("a headset's rooms: light, whole, and the same rock", () => {
     for (let i = 0; i < index; i++) if (ix[i] >= n) assert.fail(`${r.id}: a corner that is not there`);
     const T = [1, 8, 10].map((k) => chunks.reduce((a, q) => a + q[k], 0) / 3);
     T.forEach((t, k) => (most[k] = Math.max(most[k], t)));
-    assert.ok(T[0] > 4e5 && T[0] < 6.8e5 && T[1] < T[0] * 0.4 && T[2] < T[1] * 0.4, `${r.id}: ${T}`);
+    assert.ok(T[0] > 2e5 && T[0] < 3.9e5 && T[1] < T[0] * 0.55 && T[2] < T[1] * 0.62, `${r.id}: ${T}`);
     for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[1] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
     // how far the rock one sees is from the rock one bumps into, against the rooms of the screen version: the ground the same, walls by what relief.mjs cuts into them
     const full = readPack(r.id);
@@ -355,19 +356,17 @@ test('a level of detail turns into the next without a seam: its corners where th
 test('no rock hangs in the air, and none is a mere scrap: every boulder and every loose stone has its faces at every distance', () => {
   let n = 0;
   let least = 1e9;
+  const stones = [0, 0, 0];
   const doubt = [];
   for (const [z, r] of c.rooms.entries()) {
-    const { head, at } = readPack(`vr/${r.id}`);
-    const ix = new Uint32Array(head.index);
-    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), head.index, 4, at('i', Uint8Array));
-    const V = new Uint8Array(head.verts * 20);
-    MeshoptDecoder.decodeVertexBuffer(V, head.verts, 20, at('v', Uint8Array));
-    const P = new Uint16Array(V.buffer);
+    // (as the headset has it: with the loose stones, which are made when the room is loaded)
+    const { head, ix, pos } = open(readPack(`vr/${r.id}`), MeshoptDecoder);
+    const P = new Uint16Array(pos.buffer);
     const q = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
     // (corners in the same place are one)
     const same = new Map();
     const one = Int32Array.from({ length: head.verts }, (_, i) => {
-      const e = (P[i * 10] * 65536 + P[i * 10 + 1]) * 65536 + P[i * 10 + 2];
+      const e = (P[i * 4] * 65536 + P[i * 4 + 1]) * 65536 + P[i * 4 + 2];
       if (!same.has(e)) same.set(e, i);
       return same.get(e);
     });
@@ -383,9 +382,9 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
       for (const [s, l] of mine)
         for (let i = s; i < s + l; i++) {
           const v = ix[i];
-          const p = piece.get(root(v)) || { n: 0, kind: V[v * 20 + 6] >> 6, d: 1e9, size: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
+          const p = piece.get(root(v)) || { n: 0, kind: (P[v * 4 + 3] & 255) >> 6, loose: P[v * 4 + 3] & 63, d: 1e9, size: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
           p.n += 1 / 3;
-          const x = [0, 1, 2].map((a) => head.min[a] + P[v * 10 + a] * q[a]);
+          const x = [0, 1, 2].map((a) => head.min[a] + P[v * 4 + a] * q[a]);
           p.d = Math.min(p.d, c.dist(...x));
           x.forEach((e, a) => ((p.lo[a] = Math.min(p.lo[a], e)), (p.hi[a] = Math.max(p.hi[a], e))));
           p.size = Math.max(...p.hi.map((e, a) => e - p.lo[a]));
@@ -393,7 +392,12 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
         }
       for (const p of piece.values()) {
         const t = Math.round(p.n);
-        if (p.kind === 0 && [20, 80, 320].includes(t)) continue; // (a loose stone: laid on the very mesh, on boulders too, and of those the field knows nothing)
+        if (p.loose) {
+          // (laid on the very mesh, on boulders too, and of those the field knows nothing)
+          stones[k]++;
+          assert.ok(t >= 16 && p.size < 0.75, `${r.id}, level ${k}: a loose stone of ${t} triangles, ${p.size.toFixed(2)} m`);
+          continue;
+        }
         n++;
         if (p.kind === 0 && p.size < 1 && p.d > 0.05) doubt.push({ z, k, p }); // (the tip of a rock that stands in the next room?)
         if ((p.kind === 1 || p.kind === 2) && p.d > -0.2) least = Math.min(least, t); // (not what is buried)
@@ -414,7 +418,8 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
     assert.ok(Math.min(d, p.d) < 0.14, `${c.rooms[z].id}, level ${k}: a bit of ${p.size.toFixed(2)} m hangs ${Math.min(d, p.d).toFixed(2)} m from any rock (${p.lo.map((v) => v.toFixed(1))})`);
   }
   assert.ok(least > 9, `a boulder of ${least.toFixed(0)} triangles`);
-  return `${n} pieces, none with fewer than ${least.toFixed(0)} triangles`;
+  assert.ok(stones[0] > 20000 && stones[1] > 20000 && stones[2] > 200, `${stones} loose stones`);
+  return `${n} pieces, none with fewer than ${least.toFixed(0)} triangles; ${stones.join(' / ')} loose stones`;
 });
 
 test('the waterfall: what comes down arrives, nothing is lost, it stays within its bed and its time', () => {

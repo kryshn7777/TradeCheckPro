@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { MeshoptSimplifier as S } from 'meshoptimizer';
 import { launch, newPage, until } from '../abyssal-tether-3d/release/lib/browser.mjs';
 import { createStaticServer } from '../abyssal-tether-3d/release/lib/server.mjs';
-import { pack } from './pack.mjs';
+import { pack } from './blobs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EACH = 9000; // triangles of one

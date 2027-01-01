@@ -3,41 +3,49 @@
  * pictures; what comes back are the finished lists for the graphics card.
  */
 import { unpack } from '../cave.js';
+import { grow } from '../stones.js';
 import { MeshoptDecoder } from '../../../abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 /** { head, pos, nor, lit, mix, to, toN, toL, toM, ix, more: { name: bytes } } */
 export async function read(url) {
   const f = await unpack(url);
   await MeshoptDecoder.ready;
-  const { head } = f;
-  const n = head.verts;
-  let raw = f.at('v', Uint8Array);
-  let ix;
-  if (head.packed) {
-    const v = new Uint8Array(n * 20);
-    MeshoptDecoder.decodeVertexBuffer(v, n, 20, raw);
-    raw = v;
-    ix = new Uint32Array(head.index);
-    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), head.index, 4, f.at('i', Uint8Array));
-  } else {
-    raw = raw.slice();
-    ix = new Uint32Array(f.at('i', Uint32Array));
-  }
-  const w = new Uint32Array(raw.buffer, raw.byteOffset, n * 5);
+  return open(f, MeshoptDecoder);
+}
+
+/** the finished lists out of an opened file (test.mjs asks for them, too) */
+export function open(f, D) {
+  const head = { ...f.head };
+  const rock = head.verts;
+  const list = (k, n, size) => {
+    const o = new Uint8Array(n * size);
+    D.decodeVertexBuffer(o, n, size, f.at(k, Uint8Array));
+    return o;
+  };
+  const raw = list('v', rock, 20);
+  const last = new Uint32Array(head.index);
+  D.decodeIndexBuffer(new Uint8Array(last.buffer), head.index, 4, f.at('i', Uint8Array));
+  // the loose stones: made here, out of where they lie
+  const S = grow(head, f.at('s', Uint8Array), rock, last, head.chunks);
+  const { ix } = S;
+  const n = (head.verts = rock + S.n);
+  [head.chunks, head.index] = [S.chunks, ix.length];
   const pos = new Uint32Array(n * 2);
   const [nor, lit, mix] = [0, 1, 2].map(() => new Uint32Array(n));
-  for (let v = 0; v < n; v++) {
-    const a = v * 5;
-    pos[v * 2] = w[a];
-    pos[v * 2 + 1] = w[a + 1];
-    nor[v] = w[a + 2];
-    lit[v] = w[a + 3];
-    mix[v] = w[a + 4];
+  for (const [b, from, m] of [[raw, 0, rock], [S.v, rock, S.n]]) {
+    const w = new Uint32Array(b.buffer, b.byteOffset, m * 5);
+    for (let i = 0, v = from, a = 0; i < m; i++, v++, a += 5) {
+      pos[v * 2] = w[a];
+      pos[v * 2 + 1] = w[a + 1];
+      nor[v] = w[a + 2];
+      lit[v] = w[a + 3];
+      mix[v] = w[a + 4];
+    }
   }
   // what every corner becomes on the next level of detail (tools/pitch/light.mjs): that one's place, and there its level; its direction, its light, what it is made of
-  const w4 = new Uint8Array(n * 4);
-  MeshoptDecoder.decodeVertexBuffer(w4, n, 4, f.at('m', Uint8Array));
-  const into = new Uint32Array(w4.buffer);
+  const into = new Uint32Array(n);
+  into.set(new Uint32Array(list('m', rock, 4).buffer));
+  into.set(S.to, rock);
   const to = new Uint32Array(n * 2);
   const [toN, toL, toM] = [0, 1, 2].map(() => new Uint32Array(n));
   for (let v = 0; v < n; v++) {
@@ -50,7 +58,7 @@ export async function read(url) {
   }
   // (what else is in it, small things: the glow-worms' places)
   const more = {};
-  for (const k in head.at) if (!['v', 'i', 'm'].includes(k)) more[k] = f.at(k, Uint8Array).slice();
+  for (const k in head.at) if (!['v', 'i', 'm', 's'].includes(k)) more[k] = f.at(k, Uint8Array).slice();
   return { head, pos, nor, lit, mix, to, toN, toL, toM, ix, more };
 }
 

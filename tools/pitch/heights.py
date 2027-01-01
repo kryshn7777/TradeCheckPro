@@ -26,7 +26,7 @@ for i, n in enumerate(CLIFFS):
     h = read(n)
     h = np.clip((h - h.mean()) / h.std(), -2.6, 2.4) * RELIEF[i]
     px = 1024 / SPAN[i]
-    o.append(gaussian_filter(h, .05 * px, mode='wrap') - .85 * gaussian_filter(h, .17 * px, mode='wrap'))
+    o.append(.75 * (gaussian_filter(h, .07 * px, mode='wrap') - .8 * gaussian_filter(h, .24 * px, mode='wrap')))
 for n, span, high in CLOSE:
     h = read(n)
     lo, hi = np.percentile(h, [.5, 99.5])

@@ -11,7 +11,7 @@ const M = new THREE.Matrix4();
 const F = new THREE.Frustum();
 
 const BAND = [0.8, 1.6, 2.4, 4.2]; // where levels of detail turn into one another: times `near`
-export const WIDE = 6.8; // metres: no cell is wider (light.mjs says how wide they are; test.mjs asks)
+export const WIDE = 7; // metres: no cell is wider (light.mjs says how wide they are; test.mjs asks)
 const GROW = 1.2; // seconds until a room that has just been loaded is all there
 
 /** many ranges of one index buffer, drawn in one go (three.js draws anything that says it is a BatchedMesh this way; our shaders need nothing else of it) */
