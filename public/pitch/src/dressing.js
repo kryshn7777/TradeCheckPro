@@ -128,7 +128,7 @@ export function waterfall(x, z, top, bottom, wide = 0.55, n = 3) {
       float t = mod(uTime, 600.) - fell, x = vP.x * (1. + .10 * sin(D * .8 + uSeed)) * ${wide.toFixed(2)} * (.55 + 1.15 * vS), e = 1. - vP.x * vP.x; e *= e;
       float strand = n2(vec2(x * 11. + uSeed, t * 3.1)) * .6 + n2(vec2(x * 29. + uSeed, t * 7.)) * .4, drop = n2(vec2(x * 60., t * 26. + uSeed)) * .55 + n2(vec2(x * 130., t * 61.)) * .45;
       float d = smoothstep(.42 + .12 * vS, .95, strand * .72 + drop * mix(.30, .55, vS)) * e * smoothstep(0., .01, vS);
-      vec3 l = lit(vW) * (.35 + .8 * drop * drop); gl_FragColor = vec4(l * .42, d * mix(.62, .40, vS)); }`,
+      vec3 l = lit(vW) * (.35 + .8 * drop * drop); gl_FragColor = vec4(l * .07, d * mix(.5, .34, vS) * smoothstep(${(bottom + 0.5).toFixed(1)}, ${(bottom + 3).toFixed(1)}, vP.y)); }`,
   });
   const o = new THREE.Group();
   for (let i = 0; i < n; i++) {

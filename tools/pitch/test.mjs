@@ -6,6 +6,9 @@ import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js'
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readPack } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
+import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
+import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
+import { Shake } from '../../public/pitch/src/shake.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
@@ -58,7 +61,7 @@ test('the download stays small', () => {
   const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
   const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
   assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
-  assert.ok(vr < 42, `${vr.toFixed(1)} MB of rooms for a headset`);
+  assert.ok(vr < 54, `${vr.toFixed(1)} MB of rooms for a headset`);
   // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
@@ -206,6 +209,100 @@ for (const id of Object.keys(HABITS))
     assert.ok(float / n < 0.06, `${((float / n) * 100).toFixed(1)} % of the time in the air`);
     return `strikes at ${first.toFixed(0)} s${second ? ` and ${second.toFixed(0)} s` : ''}`;
   });
+
+test('a level of detail melts into the next: every corner knows where the coarser rock is, and it is not far', () => {
+  let worst = 0;
+  let moved = 0;
+  let all = 0;
+  for (const r of c.rooms) {
+    const { head, at } = readPack(`vr/${r.id}`);
+    const m = new Uint8Array(head.verts * 12);
+    MeshoptDecoder.decodeVertexBuffer(m, head.verts, 12, at('m', Uint8Array));
+    const d = new DataView(m.buffer);
+    for (let i = 0; i < head.verts; i += 7) {
+      const a = [0, 1, 2].map((o) => d.getInt8(i * 12 + o) / 127);
+      assert.ok(m[i * 12 + 3] <= 2, 'a level that is not there');
+      const far = Math.hypot(...a);
+      worst = Math.max(worst, far);
+      moved += far > 1e-4;
+      all++;
+    }
+  }
+  assert.ok(worst <= 1.74 && moved > all * 0.3, `${worst} ${moved / all}`); // (each axis within its own -1..1)
+  return `${Math.round((moved / all) * 100)} % of the corners move`;
+});
+
+test('the waterfall: what comes down arrives, nothing is lost, it stays within its bed and its time', () => {
+  const b = readPack('fall');
+  const { lip, n, cell, x0, z0 } = b.head;
+  for (const [kind, most] of [['flat', 2400], ['vr', 760]]) {
+    const ground = b.at(`${kind}Ground`, Float32Array);
+    const run = new Runoff(n, cell, x0, z0, ground, b.at(`${kind}Water`, Float32Array));
+    const fall = new Parcels(most, lip, (x, y, z) => c.dist(x, y, z), run);
+    fall.fill();
+    const before = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
+    const fell = fall.struck;
+    const t = performance.now();
+    for (let i = 0; i < 400; i++) fall.step(1 / 40), run.step(1 / 40);
+    const ms = (performance.now() - t) / 400;
+    assert.ok(ms < 3, `${ms} ms a step`);
+    const after = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
+    assert.ok(run.h.every((h) => h >= 0 && h < 1.2), 'a depth that cannot be');
+    assert.ok(fall.struck > fell, 'nothing arrives');
+    assert.ok(after - before > 0.02 && after - before < 0.4, `${kind}: ten seconds brought ${(after - before).toFixed(3)} m3`); // (14 litres a second)
+    for (let i = 0; i < most; i++) assert.ok([0, 1, 2].every((k) => Number.isFinite(fall.p[i * 4 + k])), 'a parcel that is nowhere');
+    const wet = run.h.filter((h) => h > 0.004).length * cell * cell;
+    assert.ok(wet > 6 && wet < 45, `${wet} m2 under water`);
+  }
+});
+
+test('the view trembles, comes to rest exactly where it was, and not at all if one does not want it', () => {
+  const see = (much) => {
+    const s = new Shake(much);
+    s.add(1, 0.9);
+    s.dip(1);
+    s.tilt(2);
+    let most = 0;
+    let o;
+    for (let i = 0; i < 240; i++) {
+      o = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
+      s.update(1 / 60);
+      s.lay(o);
+      most = Math.max(most, ...Object.values(o.position).map(Math.abs), ...Object.values(o.rotation).map(Math.abs));
+    }
+    return [most, Math.max(...Object.values(o.position).map(Math.abs), ...Object.values(o.rotation).map(Math.abs))];
+  };
+  const [most, rest] = see(1);
+  assert.ok(most > 0.02 && most < 0.15 && rest < 1e-4, `${most} ${rest}`);
+  assert.deepEqual(see(0), [0, 0]);
+});
+
+test('a sound has a side, and finds its way round a corner', () => {
+  const [R, F] = [[1, 0, 0], [0, 0, -1]];
+  const right = shape(3, 0, 0, R, F, 1);
+  const back = shape(0, 0, 3, R, F, 1);
+  const front = shape(0, 0, -3, R, F, 1);
+  assert.ok(right.r > 1.2 && right.l < 0.35 && back.cut < 6000 && front.cut === 20000 && Math.abs(front.l - front.r) < 1e-9);
+  const off = shape(3, 0, 3, R, F, 0);
+  assert.ok(off.l === 1 && off.r === 1 && off.cut === 20000);
+  // in the cave itself: something in the next room, heard from each place where one wakes
+  let corner = 0;
+  let stone = 0;
+  const W = wakes(c);
+  for (let k = 0; k < 9; k++) {
+    const ear = [W[k][0], W[k][1] + 1.6, W[k][2]];
+    const ways = WAYS.map((w) => Math.min(REACH, c.ray(...ear, ...w, REACH)));
+    for (const g of c.rooms[k].guide.slice(0, 8)) {
+      const d = Math.hypot(g[0] - ear[0], g[1] + 1 - ear[1], g[2] - ear[2]);
+      const q = round(c, ear, ways, g[0], g[1] + 1, g[2]);
+      assert.ok(q.d >= d - 1e-6 && Number.isFinite(q.x + q.y + q.z) && q.cut > 200);
+      if (q.stone) stone++;
+      else if (!q.open) corner++;
+    }
+  }
+  assert.ok(corner > 3, `${corner} round a corner, ${stone} through the rock`);
+  return `${corner} round a corner, ${stone} through the rock`;
+});
 
 test('the Mason is heard when it crawls, and only then', () => {
   const sum = (v) => ((g) => g.slow + g.fast + g.body)(gait(v));

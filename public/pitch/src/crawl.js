@@ -3,6 +3,8 @@
  * (assets/sfx/crawl_*.ogg, made by tools/pitch/crawl.py). They follow the creature itself: where its nearest legs are, how fast it goes, whether rock is between you.
  * It is heard long before it is seen, and it goes silent when it stands still. That is the worse part.
  */
+import { Voice, round } from './ears.js';
+
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const LOOPS = { slow: 'crawl_slow', fast: 'crawl_fast', body: 'crawl_body' };
 
@@ -18,7 +20,6 @@ export class Crawl {
     this.sound = sound;
     this.base = base;
     this.wait = 6;
-    this.cut = 20000;
     this.at = { claws: [0, 0, 0], tail: [0, 0, 0] };
   }
 
@@ -27,22 +28,7 @@ export class Crawl {
     const get = async (f) => ctx.decodeAudioData(await (await fetch(`${this.base}${f}.ogg`)).arrayBuffer());
     const [slow, fast, body, ...throat] = await Promise.all([...Object.values(LOOPS), 'crawl_throat0', 'crawl_throat1', 'crawl_throat2', 'crawl_throat3'].map(get));
     buf.mason_throat = throat;
-    const place = () => {
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass';
-      f.frequency.value = 20000;
-      f.Q.value = 0.3;
-      const p = ctx.createPanner();
-      p.panningModel = 'HRTF';
-      p.distanceModel = 'inverse';
-      p.refDistance = 4.5;
-      p.rolloffFactor = 1.1;
-      const wet = ctx.createGain();
-      wet.gain.value = 0;
-      f.connect(p).connect(this.sound.out);
-      f.connect(wet).connect(this.sound.wetIn);
-      return { f, p, wet };
-    };
+    const place = () => new Voice(this.sound, { ref: 4.5, roll: 1.1, wet: 0.8 });
     this.claws = place();
     this.tail = place();
     this.loop = {};
@@ -52,7 +38,7 @@ export class Crawl {
       s.loop = true;
       const g = ctx.createGain();
       g.gain.value = 0;
-      s.connect(g).connect((k === 'body' ? this.tail : this.claws).f);
+      s.connect(g).connect((k === 'body' ? this.tail : this.claws).in);
       s.start(0, Math.random() * b.duration);
       this.loop[k] = { s, g };
     }
@@ -95,20 +81,25 @@ export class Crawl {
     this.look = (this.look || 0) - dt;
     if (this.look <= 0) {
       this.look = 0.16;
-      this.behind = best > 1.5 && S.cave.blocked(...S.lp, ...A.claws);
+      for (const [n, p] of [[this.claws, A.claws], [this.tail, A.tail]]) n.way = round(S.cave, S.lp, S.walls.ways, ...p);
     }
-    const cut = Math.min(this.behind ? 1150 : 20000, 20000 * Math.exp(-best / 38));
     for (const [n, p] of [[this.claws, A.claws], [this.tail, A.tail]]) {
-      n.f.frequency.setTargetAtTime(cut, t, 0.12);
-      n.wet.gain.setTargetAtTime((4.5 / (4.5 + Math.max(0, best - 4.5) * 0.5)) * Math.min(1.1, 0.35 + best * 0.03), t, 0.1);
-      if (n.p.positionX) (n.p.positionX.setTargetAtTime(p[0], t, 0.03), n.p.positionY.setTargetAtTime(p[1], t, 0.03), n.p.positionZ.setTargetAtTime(p[2], t, 0.03));
-      else n.p.setPosition(...p);
+      const w = n.way;
+      if (!w || w.open || w.stone) n.put(...p, w?.cut);
+      else n.put(w.x, w.y, w.z, w.cut);
+    }
+    // its breath stays with it, close by
+    this.sigh = (this.sigh || 0) - dt;
+    if (best < 20 && this.sigh <= 0) {
+      const b = S.buf.mason_breath?.[0];
+      this.sigh = b ? b.duration * 0.96 : 1;
+      if (b) S.play('mason_breath', { follow: m, gain: -5, ref: 3, wet: 0.8 });
     }
     // what it does with its throat when it is close and does not know where you are
     this.wait -= dt * (v < 1 ? 1.6 : 1);
     if (this.wait <= 0) {
       this.wait = 7 + Math.random() * 10;
-      if (best < 30) S.play('mason_throat', { at: m, gain: -1, rate: 0.86 + Math.random() * 0.18, ref: 4, wet: 1.3 });
+      if (best < 30) S.play('mason_throat', { follow: m, gain: -1, rate: 0.86 + Math.random() * 0.18, ref: 4, wet: 1.3 });
     }
   }
 }

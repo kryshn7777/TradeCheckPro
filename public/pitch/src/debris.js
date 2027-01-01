@@ -49,7 +49,7 @@ export class Debris {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vD;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvD = position * length(instanceMatrix[0].xyz) + instanceColor.r * 90.;');
       s.fragmentShader = s.fragmentShader
         .replace('void main() {', `varying vec3 vD;\n${NOISE}\nfloat dA, dB;\nvoid main() {`)
-        .replace('#include <roughnessmap_fragment>', `dA = n31(vD * 24.); dB = n31(vD * 95.); diffuseColor.rgb *= (.45 + .75 * dA) * (.7 + .6 * dB);\n#include <roughnessmap_fragment>`)
+        .replace('#include <roughnessmap_fragment>', `dA = n31(vD * 24.); dB = n31(vD * 95.); diffuseColor.rgb *= (.25 + 1.1 * dA * dA + .25 * dA) * (.5 + .95 * dB);\n#include <roughnessmap_fragment>`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 { float h = dA * .006 + dB * .002; vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), a = cross(py, normal), b = cross(normal, px); float d = dot(px, a); normal = normalize(abs(d) * normal - sign(d) * (dFdx(h) * a + dFdy(h) * b)); }`);
     };

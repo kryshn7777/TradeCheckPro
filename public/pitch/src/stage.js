@@ -13,8 +13,8 @@ export const OLD = '../abyssal-tether-3d/';
 
 export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
-  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true, fine: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true, fine: true, glass: true },
+  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, mirror: 0.5, grain: true, fine: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true },
   // for a headset (src/vr/): one pass, two eyes
   vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 2.6, most: 300e3 },
   vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 7, most: 1.5e6, fine: true, full: true },
@@ -40,6 +40,15 @@ export class Stage {
     this.flares = new Flares(this.scene, this.embers);
     this.post = kit ? new kit.Direct(r, this.tier, this.scene, this.lamp.light) : new Post(r, this.tier, shared);
     this.dust = new Dust(this.scene, this.tier.dust);
+    if (!kit) {
+      this.post.unseen.push(this.dust.o);
+      // (is any of the pool to be seen from here? asked now and then)
+      this.post.sight = (w, p) => {
+        if ((this.looked = (this.looked || 0) + 1) % 9 !== 1 && this.seen !== undefined) return this.seen;
+        const at = [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.9, 0.3], [-0.9, -0.3], [0.3, -0.9], [-0.3, 0.9]];
+        return (this.seen = at.some(([x, z]) => !this.cave.blocked(p.x, p.y, p.z, w.c[0] + x * w.r, w.y + 0.25, w.c[1] + z * w.r)));
+      };
+    }
     this.scene.add((this.sky = sky()));
     this.things = new Things('assets/prop/', OLD);
     this.exposure = 1;
@@ -115,7 +124,7 @@ export class Stage {
       A.uSunOn.value = i <= 1 ? 9 : 0;
       A.uSun.value.set(0.34, 0.9, 0.28).normalize();
       const F = this.fall.u.uFoot.value;
-      A.uFall.value.set(F.x, F.y + 9, F.z, i === 3 ? 6 : 0);
+      A.uFall.value.set(F.x, F.y + 5, F.z, i === 3 ? 2 : 0);
     }
     const w = this.cave.water.find((q) => Math.abs(q.room - i) <= 1);
     // (lower than the water is not yet in the water: the crawl runs on below the lake)

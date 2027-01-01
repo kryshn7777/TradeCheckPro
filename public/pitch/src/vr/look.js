@@ -10,6 +10,7 @@ import { shared, noiseFrom, GORE, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, r
 /** the lens's own curve (post.js, film), for every material that is drawn straight to the eye */
 const FILM = /* glsl */ `vec3 CustomToneMapping( vec3 color ) {
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
+  float l = max(color.r, max(color.g, color.b)) * toneMappingExposure; if (l > 1.) color *= (1. + .6 * log(l)) / l; // (what stands in the full beam keeps its colour and its marks)
   vec3 x = a * (color * toneMappingExposure * 1.05); x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.); }`;
 
 /** noise from a picture: the lattice of random numbers n31 makes with arithmetic, sixty-four cells a side */
@@ -106,7 +107,7 @@ vec4 haze(vec3 o, vec3 p){
   for (int i = 0; i < AIR_N; i++){
     float f = (float(i) + .5) / float(AIR_N), t = .15 + (far - .15) * f * f, e1 = (float(i) + 1.) / float(AIR_N), t1 = .15 + (far - .15) * e1 * e1, dt = max(t1 - prev, 0.); prev = t1;
     vec3 q = o + dir * t; float m = uMist * (.25 + 1.5 * smoothstep(.3, .8, n31(q * vec3(.42, .6, .42) + vec3(uTime * .06, -uTime * .035, uTime * .04))));
-    float fd = length((q - uFall.xyz).xz); if (uFall.w > 0. && q.y < uFall.y) m += uFall.w * exp(-fd * fd * .16);
+    float fd = length((q - uFall.xyz).xz); if (uFall.w > 0. && q.y < uFall.y) m += uFall.w * exp(-fd * fd * .16) * smoothstep(0., 3.5, uFall.y - q.y);
     vec3 s = uAmb, l = uLampPos - q; float r = dot(l, l); l /= sqrt(r);
     float cone = smoothstep(.72, .97, dot(-l, uLampDir)); s += uLampCol * uLampOn * cone * cone * hg(dot(l, dir), .4) / (r + 1.) * smoothstep(.15, 6., r);
     if (uSunOn > 0.){ vec3 g = q + uSun * max(0., (5. - q.y) / uSun.y); float h = length(g.xz + vec2(n31(g * .5) * 1.6 - .8));
@@ -143,11 +144,13 @@ uniform vec3 uHead; uniform vec4 uBand; // where levels of detail give way: from
 uniform float uLod, uGrow; uniform sampler2D tBlue;
 #define CHANGE { float hd = distance(vW, uHead), ig = texelFetch(tBlue, ivec2(gl_FragCoord.xy) & 63, 0).r * .996 + .002; \
   vec2 at = vec2(smoothstep(mix(uBand.x, uBand.y, .5), uBand.y, hd), smoothstep(mix(uBand.z, uBand.w, .5), uBand.w, hd)), on = vec2(smoothstep(mix(uBand.x, uBand.y, .5), uBand.y, hd + .04), smoothstep(mix(uBand.z, uBand.w, .5), uBand.w, hd + .09)); \
-  if ((uLod < .5 && ig < at.x) || (uLod > .5 && uLod < 1.5 && (ig >= on.x || ig < at.y)) || (uLod > 1.5 && ig >= on.y) || fract(ig + .5) > uGrow) discard; }
+  if ((uLod < .5 && ig < at.x) || (uLod > .5 && uLod < 1.5 && (ig >= on.x || ig < at.y)) || (uLod > 1.5 && ig >= on.y)) discard; }
 #else
 #define CHANGE
 #endif
-#ifdef SHOW
+#if defined(FADE) && !defined(SHOW)
+#define SHOWN gl_FragColor.rgb *= uGrow; // (a room that has just been loaded comes up out of the dark, as if the light had only now got there)
+#elif defined(SHOW)
 #define SHOWN gl_FragColor.rgb = gl_FragColor.rgb * .6 + (uLod < .5 ? vec3(.0, .30, .05) : uLod < 1.5 ? vec3(.0, .08, .42) : vec3(.42, .02, .0));
 #else
 #define SHOWN

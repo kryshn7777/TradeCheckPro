@@ -342,7 +342,7 @@ export class Headset {
         if (h === this.torch && p.rope && this.onRope(h.p, p)) {
           h.rope = true;
           h.pulse(0.5, 40);
-          S.play('strap', { gain: -16, rate: 1.5 });
+          S.play('strap', { at: h.p, gain: -12, rate: 1.5 });
         } else if (d < 0.17 && p.wind > 0.5) {
           h.at = h.p.clone();
           this.lead = h;

@@ -50,8 +50,8 @@ export class Shake {
     c.position.x += wave(this.t, 1) * 0.022 * k;
     c.position.y += wave(this.t, 2) * 0.022 * k;
     c.position.z += wave(this.t, 3) * 0.022 * k;
-    c.rotation.x += (wave(this.t, 4) * 0.024 * k + this.x * 0.5) * 1;
-    c.rotation.y += wave(this.t, 5) * 0.022 * k;
-    c.rotation.z += wave(this.t, 6) * 0.034 * k + this.r * d;
+    c.rotation.x += wave(this.t, 4) * 0.03 * k + this.x * 0.5 * d;
+    c.rotation.y += wave(this.t, 5) * 0.027 * k;
+    c.rotation.z += wave(this.t, 6) * 0.04 * k + this.r * d;
   }
 }

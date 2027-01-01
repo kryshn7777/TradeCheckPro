@@ -277,45 +277,93 @@ r = await js(async () => {
 });
 ok('you die in the dark and wake where you last stood', r.was === 'dead' && r.dark > 0.98 && r.end === 0 && r.you.health === 100 && r.you.state === 'play', [r.dark, r.end]);
 
-// ---- a cell that changes its level of detail: for a moment both are there, each with the grains the other leaves out; then only the new one
+// ---- levels of detail: no cell ever changes at once. Where one gives way to the next both are there, each with the grains the other leaves out, and the corners of the finer
+//      one have gone to where the coarser runs by then. Less detail comes nearer slowly, not in one go
 r = await js(async () => {
   const { rooms } = window.PITCH.stage;
+  const { head } = window.PITCH.game;
   const wait = (ms) => new Promise((f) => setTimeout(f, ms));
-  await wait(500);
-  await window.run(3);
-  await wait(500);
-  await window.run(3);
+  head.pace = () => {}; // (this computer is no measure of a headset's speed)
+  head.ease(0);
+  for (let i = 0; i < 30; i++) await wait(50), await window.run(1);
   const all = [...rooms.live.values()].flatMap((v) => v.lots || []);
-  const look = () => all.reduce((o, m) => ((o.sure += m.eye.n), (o.come += m.change[0].eye.n), (o.go += m.change[1].eye.n), (o.fade = Math.max(o.fade, m.change[0].visible ? m.change[0].material.uniforms.uFade.value : 0)), o), { sure: 0, come: 0, go: 0, fade: 0 });
+  const look = () => all.reduce((o, m) => ((o.sure += m.eye.n), m.change.forEach((c, i) => (o.both[i] += c.eye.n)), o), { sure: 0, both: [0, 0, 0], reach: rooms.reach });
   const was = look();
   const near = rooms.near;
-  rooms.near = 0.01;
+  rooms.near = near * 0.4;
+  await wait(50);
   await window.run(1);
   const start = look();
-  await wait(60);
-  await window.run(1);
-  const mid = look();
-  for (let i = 0; i < 12; i++) await wait(50), await window.run(1);
+  for (let i = 0; i < 60; i++) await wait(50), await window.run(1);
   const end = look();
   rooms.near = near;
-  for (let i = 0; i < 12; i++) await wait(50), await window.run(1);
-  return { was, start, mid, end, back: look() };
+  for (let i = 0; i < 60; i++) await wait(50), await window.run(1);
+  delete head.pace;
+  const g = all[0].geometry.attributes;
+  return { was, start, end, back: look().reach, band: rooms.band, melt: !!(g.aTo && g.aToN && g.aToL) };
 });
-ok('levels of detail change grain by grain', r.was.come === 0 && r.start.come > 0 && r.start.come === r.start.go && r.start.sure + r.start.come === r.was.sure && r.mid.fade > 0 && r.mid.fade <= 1 && r.end.come + r.end.go === 0 && r.end.sure === r.was.sure && r.back.sure === r.was.sure, r);
+ok(
+  'levels of detail melt into each other by distance, grain by grain',
+  r.was.both[0] > 0 && r.was.both[1] > 0 && r.melt && r.band.every((v, i) => !i || v > r.band[i - 1]) && r.was.reach - r.start.reach < 0.2 && r.end.reach < r.was.reach * 0.6 && r.back > r.end.reach + 1,
+  r,
+);
 
 // ---- a headset that cannot keep up gives up picture a step at a time, and the player has the last word
 r = await js(() => {
   const { head } = window.PITCH.game;
-  const u = window.PITCH.stage.rooms.look.base.uRich;
+  const u = window.PITCH.stage.rooms;
   const at = [];
-  for (let k = 0; k < 5; k++) head.ease(k), at.push([u.value, +window.PITCH.stage.rooms.near.toFixed(2), +window.PITCH.stage.tier.far.toFixed(1)]);
+  for (let k = 0; k < 5; k++) head.ease(k), at.push([u.rich, +window.PITCH.stage.rooms.near.toFixed(2), +window.PITCH.stage.tier.far.toFixed(1)]);
   const row = head.settings().find((q) => q.name.startsWith('Picture'));
   row.set(1);
-  const best = [u.value, head.step];
+  const best = [u.rich, head.step];
   row.set(0);
   return { at, best, step: head.step };
 });
 ok('the picture gives way in steps, and "Best" brings it back', r.at.every((q, i) => !i || q.every((v, j) => v <= r.at[i - 1][j])) && r.at[4][0] === 0 && r.best[0] === 2 && r.step === 0, r.at);
+
+// ---- it roars: the hands feel it and the torch fails, but the view stays your neck's; stones come down; its mouth drips
+r = await js(async () => {
+  const { game: g, stage: s } = window.PITCH;
+  await g.masonReady;
+  const wait = (ms) => new Promise((f) => setTimeout(f, ms));
+  await window.run(3);
+  const c = s.camera;
+  const at = () => [...c.position.toArray(), ...c.quaternion.toArray()];
+  const was = at();
+  const p0 = [g.player.x, g.player.y, g.player.z];
+  let felt = 0;
+  const feel = g.head.feel.bind(g.head);
+  g.head.feel = (e) => (e.t === 'shake' && felt++, feel(e));
+  const y = [];
+  g.heard('creature:call', { x: c.position.x + 3, y: c.position.y + 1, z: c.position.z, intensity: 1, distance: 3 });
+  const k = g.shake.k;
+  for (let i = 0; i < 30; i++) {
+    await window.run(1);
+    y.push(Math.hypot(...at().map((v, n) => v - was[n] - (n < 3 ? [g.player.x, g.player.y, g.player.z][n] - p0[n] : 0))));
+  }
+  g.head.feel = feel;
+  let stones = 0;
+  for (let i = 0; i < 8 && !stones; i++) g.crumble(0.8, 2, 9), (stones = g.debris.live);
+  // (let it come near first, a few steps at a time)
+  const B = g.blood;
+  g.newMason(); // (the old one has just eaten; and the address of this page keeps it away)
+  const m = g.mason;
+  m.active = m.cfg.enabled = true;
+  const was2 = g.player.health;
+  const room = g.check;
+  let when = 0; // (its own clock: it begins with it)
+  for (let r = 8; r > 3 && !(m.inPlay && m.distance < 30); r -= 2) {
+    g.reset(r);
+    for (let i = 0; i < 2400 && !(m.inPlay && m.distance < 30); i++) m.update(1 / 60, g.body(), (when += 1 / 60));
+  }
+  for (let i = 0; i < 400; i++) g.view.update(m, 1 / 60, c), B.update(1 / 60, g.view, m, null);
+  g.reset(room);
+  g.player.health = was2;
+  await wait(20);
+  return { far: m.distance, k, felt, moved: Math.max(...y), stones, hung: B.hung, drops: B.stats, few: g.sound.few, fall: !!s.fall };
+});
+ok('a roar goes through your hands, never through the view; stones come loose; its mouth drips', r.k > 0.5 && r.felt > 2 && r.moved < 0.02 && r.stones > 0 && r.hung && r.drops.drops > 3 && r.few && r.fall, r);
 
 // ---- one picture for both eyes, drawn in earnest; the headset comes off
 r = await js(async () => {

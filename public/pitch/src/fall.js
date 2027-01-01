@@ -14,6 +14,7 @@ export class Fall {
   constructor(file, cave, kind, few, u) {
     const { head } = file;
     this.lip = head.lip;
+    this.vr = kind === 'vr'; // (no exposure to hold it back there)
     const g = file.at(`${kind}Ground`, Float32Array);
     this.run = new Runoff(head.n, head.cell, head.x0, head.z0, g, file.at(`${kind}Water`, Float32Array));
     const n = few ? 760 : 2400;
@@ -53,7 +54,7 @@ export class Fall {
         gl_Position = projectionMatrix * vec4(c + t * position.y * l + s * position.x * max(w, .0009 * far), 1.);
         vU = position.xy; vS = vec3(id * 61., mix(3.5, 1., one), one);
         float flash = pow(fract(id * 17. + uTime * (3. + 5. * id2)), 9.);
-        vC = vec4((lit(p.xyz) * (.032 + .036 * id2 + .20 * flash * (.3 + one)) + uAmb) * vec3(.93, .98, 1.), mix(.34, .55, one) * smoothstep(.15, .9, far) * (one > .5 ? 1. : mix(1., .8, fell)));
+        vC = vec4((lit(p.xyz) * (.032 + .036 * id2 + .20 * flash * (.3 + one)) * ${this.vr ? '.55' : '.85'} + uAmb) * vec3(.93, .98, 1.), mix(.34, .55, one) * smoothstep(.15, .9, far) * (one > .5 ? 1. : mix(1., .8, fell)));
         if (v.w < .5 || far < .1) gl_Position = vec4(0., 0., 2., 1.);
       }`,
       fragmentShader: /* glsl */ `varying vec2 vU; varying vec4 vC; varying vec3 vS; ${NOISE2}
@@ -117,11 +118,11 @@ export class Fall {
         float n1 = n2(vW.xz * 5. + uTime * 3.), ring = cos(d * 27. - uTime * 15. + n1 * 5.) * .30 + cos(d * 43. - uTime * 22. - n1 * 7.) * .22;
         vec3 N = normalize(vec3(vN.xz * .5 / max(vN.y, .05) + r.yz * (.020 + .075 * min(s, 1.) + .10 * hit) + c * ring * (hit * .8 + .05) * smoothstep(.004, .03, h), 1.).xzy);
         vec3 l = uLampPos - vW; float q = dot(l, l); l /= sqrt(q); vec3 H = normalize(l + V); float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
-        vec3 L = lit(vW); float nh = max(dot(N, H), 0.), glint = pow(nh, 900.) * 26. + pow(nh, 130.) * 1.8;
+        vec3 L = lit(vW); float nh = max(dot(N, H), 0.), glint = pow(nh, 900.) * 6. + pow(nh, 130.) * .12;
         // froth: in the torn places of the ripples, where it is young
         float foam = vR.y + hit * .28, bub = nd(vW.xz * 60. + f * uTime * .2).x * .5 + n2(vW.xz * 140.) * .5; foam = smoothstep(.62, 1.02, foam * .95 + r.x * .30 + bub * .28) * smoothstep(.002, .012, h);
         float edge = smoothstep(.0018, .007, h), deep = 1. - exp(-h * 9.);
-        vec3 col = L * glint * .16 * (F * 6. + .2) + (L * .10 + uAmb) * F + L * foam * .062 * vec3(.95, .99, 1.) + L * deep * vec3(.004, .010, .010);
+        vec3 col = L * glint * .16 * (F * 6. + .2) + (L * .10 + uAmb) * F + L * foam * ${this.vr ? '.016' : '.020'} * (.45 + 1.1 * bub) * vec3(.95, .99, 1.) + L * deep * vec3(.004, .010, .010);
         float al = clamp(deep * .55 + F * .6 + foam * .75 + .10, 0., .93) * edge; gl_FragColor = vec4(col * edge, al);
       }`,
     });
@@ -145,7 +146,7 @@ export class Fall {
         void main(){ vec3 s = position; float per = 2.6 + 2.8 * s.x, t = uTime / per + s.y * 7., k = fract(t), turn = floor(t), a = fract(s.z * 3.7 + turn * .618) * 6.283, out1 = (1. - exp(-k * 2.6));
           vec3 p = uFoot + vec3(cos(a), 0., sin(a)) * (.2 + (1.3 + 1.7 * s.x) * out1) + vec3(0., .15 + (1.9 * s.z + .5) * out1 - .7 * k * k, 0.);
           vec4 v = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * v; float d = -v.z; gl_PointSize = min((.35 + 1.15 * k) * uPx / max(d, .1), 400.); vS = vec3(s.xy * 31. + turn, a);
-          vC = vec4((lit(p) * .045 + uAmb) * vec3(.9, .97, 1.), .26 * smoothstep(0., .1, k) * (1. - k) * smoothstep(.4, 2., d)); if (d < .15) gl_Position = vec4(0., 0., 2., 1.); }`,
+          vC = vec4((lit(p) * ${this.vr ? '.010' : '.016'} + uAmb) * vec3(.9, .97, 1.), .26 * smoothstep(0., .1, k) * (1. - k) * smoothstep(.4, 2., d)); if (d < .15) gl_Position = vec4(0., 0., 2., 1.); }`,
         fragmentShader: /* glsl */ `varying vec4 vC; varying vec3 vS; ${NOISE2}
         void main(){ vec2 d = gl_PointCoord - .5; float r = length(d) * 2.; if (r > 1.) discard; float c = cos(vS.z), s = sin(vS.z), n = f2(mat2(c, s, -s, c) * d * 3.2 + vS.xy), e = smoothstep(1., .1, r + (n - .45) * 1.4);
           gl_FragColor = vec4(vC.rgb * (.6 + .8 * n), vC.a * e * e * smoothstep(1., .65, r)); }`,
