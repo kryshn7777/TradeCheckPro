@@ -416,13 +416,16 @@ r = await js(async () => {
   const { stage: s } = window.PITCH;
   await window.run(2);
   const i = { ...s.renderer.info.render };
+  const clear = [];
+  s.scene.traverse((o) => [o.material].flat().forEach((m) => m?.transmission && clear.push(m.name)));
   window.DRAW = false;
   await window.__xr.session.end();
   window.PITCH.hold = false;
   await new Promise((f) => setTimeout(f, 200));
-  return { i, state: window.PITCH.game.state, card: document.querySelector('.menu.on h1')?.textContent, back: document.querySelector('.btns .main')?.textContent };
+  return { i, clear, state: window.PITCH.game.state, card: document.querySelector('.menu.on h1')?.textContent, back: document.querySelector('.btns .main')?.textContent };
 });
 ok('both eyes are drawn within a headset\'s means', r.i.triangles > 2e4 && r.i.triangles < 9e5 && r.i.calls < 120, `${r.i.triangles} triangles, ${r.i.calls} calls`);
+ok('nothing is clear glass: for that the whole cave would be drawn twice', !r.clear.length, r.clear);
 ok('headset off: the game waits, with a way back in', r.state === 'pause' && r.card === 'Pause' && r.back === 'Back into VR', r);
 r = await js(() => window.took.sort((a, b) => a - b));
 console.log(`     one frame's thinking, without the picture: ${r[r.length >> 1].toFixed(2)} ms, 99 % under ${r[Math.floor(r.length * 0.99)].toFixed(1)} ms (${r.length} frames, on this computer)`);

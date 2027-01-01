@@ -13,12 +13,15 @@ every menu here has one that leads back.
   (`GORE` in `src/rock.js`), and what a hollow cannot hold runs on downhill.
 - **It lives by your light** (`src/mason-mind.js`): with the torch off the Mason goes its way along the walls and does not notice you, however near it comes. A lit torch nearby makes it
   stop and turn its head towards you; put the light out in time and it goes on, otherwise it hunts for as long as there is light, and searches a few seconds after that.
+- **It climbs on its own legs** (`src/mason-legs.js`): all 36 look for a hold of their own in the rock as they swing forward. A hold has to be within reach of that leg's bones, face the
+  claw, and have rock around it rather than a gap; the claw goes some seven centimetres in and stays where it is until the leg lifts again. One of a pair holds on while the other
+  steps. The body hangs on the legs that stand: it is pulled along in heaves, sags away from the wall and leans with them. Step sounds and falling grit come from where a claw strikes.
 - **The torch runs on batteries** (`src/battery.js`): 170 s each, weaker and yellow in the last quarter. You carry three spares at most; R changes one (in a headset: hold the torch hand's
   trigger), and for a second and a half you stand in the dark. Thirteen of them lie in the cave, each with a small light that blinks (`src/spares.js`, `SPOTS`).
 - **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
   hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
-  another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows two small mandibles out of its chin and puts
-  a few fingertips of the model back on the right finger. Lost voices (`assets/sfx/lost_*.ogg`) call from the dark.
+  another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows spikes on its big mandibles, two small ones out of its chin, and puts
+  a few fingertips of the model back on the right finger. The big ones stand half closed, their points on you; they open wide only before it strikes. Lost voices (`assets/sfx/lost_*.ogg`) call from the dark.
 - **Graded like a camera's picture** (`src/grade.js`): one colour grade for the screen and the headset. The dark is pale and a little cold, the stone keeps its colour and a little old
   dirt, light goes toward white. The numbers are in `TONE`.
 - **The cave comes loose** (`src/debris.js`): stones break off the roof, bounce, roll and break; grit and dust follow. Roars, blows and time set it off. `src/shake.js` is what goes

@@ -15,7 +15,7 @@ export const OLD = '../abyssal-tether-3d/';
 export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
   medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, mirror: 0.5, grain: true, fine: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true, full: true },
   // for a headset (src/vr/): one pass, two eyes
   vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 2.6, most: 300e3 },
   vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 7, most: 1.5e6, fine: true, full: true },
@@ -51,7 +51,7 @@ export class Stage {
       };
     }
     this.scene.add((this.sky = sky()));
-    this.things = new Things('assets/prop/', OLD);
+    this.things = new Things('assets/prop/', this.tier.full ? null : 'data/vr/things.bin.gz');
     this.exposure = 1;
     this.amb = [0, 0, 0];
     this.time = 0;
@@ -78,6 +78,18 @@ export class Stage {
       crystal,
       (room, head, file, group) => this.dress(room, head, file, group),
     );
+    setTimeout(() => this.ready().catch((e) => console.warn('[pitch] things', e.message)), 2500);
+  }
+
+  /** what lies further down, made ready while you look about at the top: a picture at a time, then the programs. Nothing stalls when you come to the camp */
+  async ready() {
+    await this.things.ready(this.renderer, () => new Promise((r) => setTimeout(r, 80)));
+    const stay = new THREE.Group();
+    stay.visible = false;
+    this.scene.add(stay);
+    await this.things.oneOfEach(this.cave.spawn, stay);
+    await this.renderer.compileAsync(stay, this.camera, this.scene);
+    this.warm = true;
   }
 
   dress(room, head, file, group) {
