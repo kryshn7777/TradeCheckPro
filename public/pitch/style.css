@@ -42,10 +42,10 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 18px; margi
 dt { color: var(--ink); } dd { margin: 0; color: var(--dim); }
 .set { display: grid; gap: 8px; margin-bottom: 24px; }
 .opt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.opt span { width: 104px; color: var(--dim); }
+.opt span { width: min(168px, 32vw); color: var(--dim); }
 .opt button { padding: 4px 12px; font-size: 15px; }
 .opt button.on { background: rgb(236 228 214 / .9); color: #14110d; }
-.opt input { width: 190px; accent-color: var(--ink); }
+.opt input { width: min(190px, 40vw); accent-color: var(--ink); }
 .load { width: min(320px, 60vw); height: 2px; background: rgb(255 255 255 / .16); margin: 22px 0 10px; }
 .load i { display: block; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .25s; }
 .black { background: #000; opacity: 0; transition: opacity .9s; }

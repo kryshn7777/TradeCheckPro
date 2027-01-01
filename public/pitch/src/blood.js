@@ -71,7 +71,7 @@ export class Blood {
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vBl; uniform vec3 uLampPos, uLampDir, uLampCol;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ vec3 d = uLampPos - vBl; float q = dot(d, d); d /= sqrt(q); float e = 1. - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) / (q + 3.2) * vec3(.0075, .0001, .00006) * (.3 + e * e); }`);
+{ vec3 d = uLampPos - vBl; float q = dot(d, d); d /= sqrt(q); float e = 1. - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance += uLampCol * smoothstep(.72, .95, dot(-d, uLampDir)) / (q + 3.2) * vec3(.0036, .00005, .00003) * (.3 + .7 * e * e); }`);
     };
     this.o = new THREE.Mesh(g, m);
     this.o.name = 'blood';
