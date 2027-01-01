@@ -80,7 +80,7 @@ export class Fall {
       for (let i = 0; i < n - 1; i++) {
         const q = [j * n + i, j * n + i + 1, (j + 1) * n + i, (j + 1) * n + i + 1];
         const h = q.map((c) => ground[c]);
-        if (Math.min(...h) < -1e8 || Math.max(...h) - Math.min(...h) > 0.9) continue;
+        if (Math.min(...h) < -1e8 || Math.max(...h) - Math.min(...h) > 0.5) continue;
         ix.push(q[0], q[2], q[1], q[1], q[2], q[3]);
       }
     const g = new THREE.BufferGeometry();
@@ -107,7 +107,7 @@ export class Fall {
       vec3 nd(vec2 p){ vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f), du = 6. * f * (1. - f); float a = h2(i), b = h2(i + vec2(1, 0)), c = h2(i + vec2(0, 1)), d = h2(i + vec2(1, 1)), k = a - b - c + d;
         return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx)); }
       void main(){
-        float h = vR.x; if (h < .0018) discard;
+        float h = vR.x; if (h < .0018 || vN.y * vN.y < .1 * dot(vN, vN)) discard; // (it does not stand on a wall)
         vec3 V = cameraPosition - vW; float far = length(V); V /= far;
         vec2 f = clamp(vR.zw, -1.4, 1.4); float s = length(f), near = 1. - smoothstep(7., 16., far);
         // ripples go with the water: two pictures of them, each pulled along for a while, one takes over from the other
@@ -118,11 +118,11 @@ export class Fall {
         float n1 = n2(vW.xz * 5. + uTime * 3.), ring = cos(d * 27. - uTime * 15. + n1 * 5.) * .30 + cos(d * 43. - uTime * 22. - n1 * 7.) * .22;
         vec3 N = normalize(vec3(vN.xz * .5 / max(vN.y, .05) + r.yz * (.020 + .075 * min(s, 1.) + .10 * hit) + c * ring * (hit * .8 + .05) * smoothstep(.004, .03, h), 1.).xzy);
         vec3 l = uLampPos - vW; float q = dot(l, l); l /= sqrt(q); vec3 H = normalize(l + V); float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.);
-        vec3 L = lit(vW); float nh = max(dot(N, H), 0.), glint = pow(nh, 900.) * 6. + pow(nh, 130.) * .12;
+        vec3 L = lit(vW); float nh = max(dot(N, H), 0.), glint = pow(nh, 900.) * 6. + pow(nh, 130.) * .05;
         // froth: in the torn places of the ripples, where it is young
         float foam = vR.y + hit * .28, bub = nd(vW.xz * 60. + f * uTime * .2).x * .5 + n2(vW.xz * 140.) * .5; foam = smoothstep(.62, 1.02, foam * .95 + r.x * .30 + bub * .28) * smoothstep(.002, .012, h);
-        float edge = smoothstep(.0018, .007, h), deep = 1. - exp(-h * 9.);
-        vec3 col = L * glint * .16 * (F * 6. + .2) + (L * .10 + uAmb) * F + L * foam * ${this.vr ? '.016' : '.020'} * (.45 + 1.1 * bub) * vec3(.95, .99, 1.) + L * deep * vec3(.004, .010, .010);
+        float edge = smoothstep(.0018, .007, h) * smoothstep(.32, .62, normalize(vN).y) * smoothstep(.36, .12, vW.y - uFoot.y), deep = 1. - exp(-h * 9.);
+        vec3 G = L * glint * .16 * (F * 6. + .2), col = G / (1. + G) + (L * .10 + uAmb) * F + L * foam * ${this.vr ? '.016' : '.020'} * (.45 + 1.1 * bub) * vec3(.95, .99, 1.) + L * deep * vec3(.004, .010, .010);
         float al = clamp(deep * .55 + F * .6 + foam * .75 + .10, 0., .93) * edge; gl_FragColor = vec4(col * edge, al);
       }`,
     });

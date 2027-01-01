@@ -19,7 +19,7 @@ export class Sound {
     this.volume = 0.9;
     this.loops = {};
     this.live = 0;
-    this.much = 0.85; // how far it goes round your head (the setting)
+    this.much = 1; // how far it goes round your head (the setting)
     this.few = false; // a headset's own small computer
     this.moving = new Set();
     [this.right, this.front] = [[1, 0, 0], [0, 0, -1]];
@@ -34,9 +34,19 @@ export class Sound {
     this.out = c.createGain();
     this.out.gain.value = this.volume;
     const lim = c.createDynamicsCompressor();
-    lim.threshold.value = -10;
-    lim.ratio.value = 8;
-    this.out.connect(lim).connect(c.destination);
+    lim.threshold.value = -12;
+    lim.ratio.value = 10;
+    lim.attack.value = 0.002;
+    // (and what still gets over that bends, it does not break)
+    const less = c.createGain();
+    less.gain.value = 1 / 3;
+    const bend = c.createWaveShaper();
+    bend.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = (i / 2048 - 1) * 3;
+      const a = Math.abs(x);
+      return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38));
+    });
+    this.out.connect(lim).connect(less).connect(bend).connect(c.destination);
     this.wet = [0, 1].map(() => {
       const v = c.createConvolver();
       const g = c.createGain();
@@ -44,7 +54,12 @@ export class Sound {
       v.connect(g);
       return { v, g };
     });
-    this.wetIn = c.createGain();
+    this.wetIn = c.createChannelMerger(2);
+    [this.wetL, this.wetR] = [0, 1].map((i) => {
+      const g = c.createGain();
+      g.connect(this.wetIn, 0, i);
+      return g;
+    });
     this.lp ||= [0, 0, 0];
     this.tail = new Tail(this, this.few);
     for (const w of this.wet) {
@@ -290,7 +305,9 @@ export class Sound {
       const w = c.createGain();
       w.gain.value = wet * 0.45;
       node.connect(this.out);
-      node.connect(w).connect(this.wetIn);
+      node.connect(w);
+      w.connect(this.wetL);
+      w.connect(this.wetR);
     }
     this.live++;
     s.onended = () => {

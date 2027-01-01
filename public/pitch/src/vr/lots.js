@@ -265,9 +265,9 @@ export class HeadRooms extends Rooms {
     if (!b) return;
     const d = b.center.distanceTo(cam) - b.radius;
     if (d < 2.5) return void (o.visible = true);
-    if (d > 16) return void (o.visible = false);
+    if (d > 26) return void (o.visible = false);
     t.turn ??= (Math.random() * 12) | 0;
-    if (t.seen !== undefined && (this.turn + t.turn) % 12) return;
+    if (t.seen !== undefined && (this.turn + t.turn) % (t.seen ? 12 : 4)) return; // (what may come into sight is asked about more often)
     const c = this.cave;
     const y = b.center.y + Math.min(0.3, b.radius);
     t.seen = [[0, 0], [b.radius, 0], [-b.radius, 0], [0, b.radius], [0, -b.radius]].some(([x, z]) => !c.blocked(cam.x, cam.y, cam.z, b.center.x + x, y, b.center.z + z, 0));

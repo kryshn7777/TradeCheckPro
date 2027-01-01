@@ -75,9 +75,13 @@ export class Voice {
     split.connect(this.r, 1).connect(join, 0, 1);
     join.connect(S.out);
     if (wet) {
-      this.wet = c.createGain();
-      this.wet.gain.value = 0;
-      this.in.connect(this.wet).connect(S.wetIn);
+      // (its echo begins on its own side, too)
+      this.wet = [S.wetL, S.wetR].map((to) => {
+        const g = c.createGain();
+        g.gain.value = 0;
+        this.in.connect(g).connect(to);
+        return g;
+      });
     }
     this.first = true;
   }
@@ -95,7 +99,11 @@ export class Voice {
     set(this.l.gain, h.l);
     set(this.r.gain, h.r);
     set(this.in.frequency, Math.max(120, Math.min(cut, h.cut, this.far ? 20000 * Math.exp(-d / 42) : 20000)));
-    if (this.wet) set(this.wet.gain, this.far ? (this.ref / (this.ref + Math.max(0, d - this.ref) * 0.55)) * Math.min(1.6, 0.5 + d * 0.05) * this.wetK : this.wetK);
+    if (this.wet) {
+      const w = this.far ? (this.ref / (this.ref + Math.max(0, d - this.ref) * 0.55)) * Math.min(1.5, 0.26 + d * 0.05) * this.wetK * (1 - 0.42 * S.much) : this.wetK; // (the more echo, the less one hears from where)
+      set(this.wet[0].gain, w * (1 - 0.9 * S.much * h.side));
+      set(this.wet[1].gain, w * (1 + 0.9 * S.much * h.side));
+    }
     this.first = false;
     return h;
   }
@@ -109,7 +117,7 @@ export class Walls {
     this.turn = 0;
     const c = S.ctx;
     this.all = (few ? [0, 2, 4, UP] : [0, 1, 2, 3, 4, 5, UP]).map((i) => {
-      const w = { i, d: c.createDelay(0.6), f: c.createBiquadFilter(), g: c.createGain(), on: c.createGain(), v: new Voice(S, { far: false, wet: 0, cheap: few && i === UP }) };
+      const w = { i, d: new DelayNode(c, { maxDelayTime: 0.6, channelCount: 1, channelCountMode: 'explicit' }), f: c.createBiquadFilter(), g: c.createGain(), on: c.createGain(), v: new Voice(S, { far: false, wet: 0, cheap: few && i === UP }) };
       w.f.type = 'lowpass';
       w.f.Q.value = 0.2;
       w.g.gain.value = 0;
@@ -137,7 +145,7 @@ export class Walls {
       const none = d >= REACH;
       if (!none) a.d.delayTime.setTargetAtTime((2 * d) / SPEED, t, 0.12);
       a.f.frequency.setTargetAtTime(700 + 5200 * Math.exp(-d / 24), t, 0.12);
-      a.g.gain.setTargetAtTime(none ? 0 : ((0.25 + 0.75 * S.much) * 1.15 * Math.min(1, 0.35 + d * 0.3)) / (1 + d * 0.085), t, 0.12);
+      a.g.gain.setTargetAtTime(none ? 0 : ((0.25 + 1.1 * S.much) * 1.15 * Math.min(1, 0.35 + d * 0.3)) / (1 + d * 0.085), t, 0.12);
       a.on.gain.setTargetAtTime(0.34 * S.much, t, 0.2);
     }
     for (const a of this.all) {
@@ -158,10 +166,13 @@ export class Tail {
     this.in.channelCount = 2;
     this.in.channelCountMode = 'explicit';
     this.in.connect(split);
+    const near = c.createGain(); // half of it stays on the side it came from, half hangs in the cave
+    near.gain.value = 0.6;
+    this.in.connect(near).connect(S.out);
     this.all = [[0, 0, 0, 0.1], [1, Math.PI, 0, 0.25], ...(few ? [] : [[1, Math.PI / 2, 0.019, 0.5], [0, -Math.PI / 2, 0.027, -0.1]])].map(([ch, a, late, y]) => {
       const v = new Voice(S, { far: false, wet: 0 });
       const g = c.createGain();
-      g.gain.value = few ? 0.9 : 0.68;
+      g.gain.value = few ? 0.6 : 0.42;
       const d = c.createDelay(0.1);
       d.delayTime.value = late;
       split.connect(d, ch).connect(g).connect(v.in);

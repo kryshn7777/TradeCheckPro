@@ -65,7 +65,8 @@ export class Direct {
           void main(){ int i = int(position.z + .5); vec3 c = i < 4 ? uGlowP[i] : uTorch.xyz; vC = i < 4 ? uGlowC[i] : vec3(1., .96, .88) * uTorch.w; float s = max(vC.r, max(vC.g, vC.b)); vR = i < 4 ? clamp(.35 + s * .05, .4, 1.7) : .22;
             vec4 v = viewMatrix * vec4(c, 1.); v.xyz *= 1. - min(.14 / length(v.xyz), .5); v.xy += position.xy * vR; vQ = position.xy; gl_Position = s < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * v; }`,
         fragmentShader: `varying vec2 vQ; varying vec3 vC; varying float vR; uniform float uMist;
-          void main(){ float d = length(vQ); if (d > 1.) discard; float h = d * vR + .035; gl_FragColor = vec4(vC * ((1. / h - 1. / (vR + .035)) * uMist * .0135 + .0006 / (h * h)) * (1. - d * d), 1.); }`,
+          void main(){ float d = length(vQ); if (d > 1.) discard; float h = d * vR + .035; vec3 q = vC * ((1. / h - 1. / (vR + .035)) * uMist * .0135 + .0006 / (h * h)) * (1. - d * d); q *= .62 / (1. + .85 * max(q.r, max(q.g, q.b))); // (it fades all the way: never a disc)
+            gl_FragColor = vec4(q, 1.); }`,
       }),
     );
     m.frustumCulled = false;

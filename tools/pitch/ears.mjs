@@ -28,7 +28,7 @@ const out = await page.evaluate(async () => {
     n.getChannelData(0).forEach((_, i, d) => (d[i] = (Math.random() * 2 - 1) * 0.3));
     return n;
   };
-  const render = async (len, { much = 0.85, cave = noWall, few = false, room = 'choke', dry = false }, go) => {
+  const render = async (len, { much = 1, cave = noWall, few = false, room = 'choke', dry = false }, go) => {
     const off = new OfflineAudioContext(2, SR * len, SR);
     window.AudioContext = function () {
       return off;
@@ -99,6 +99,14 @@ const out = await page.evaluate(async () => {
     for (let i = 0; i < 20; i++) S.play(i % 2 ? 'hiss' : 'click', { at: { x: Math.cos(i) * 2, y: 0, z: Math.sin(i) * 2 }, gain: -6, delay: i * 0.05 });
   });
   R.peak = +Math.max(...loud.map((d) => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0))).toFixed(2);
+  // something near on the left, in the room that echoes most: it must still be on the left. And its roar right before you
+  const box = { ray: (x, y, z, ...d) => Math.min(...[7, 5, 9].map((w, i) => w / Math.max(1e-6, Math.abs(d[i])))), blocked: () => false };
+  const [deep, roar] = await Promise.all([
+    render(2, { room: 'throat', cave: box }, (S) => S.play('hiss', { at: { x: -6, y: 0, z: -2 }, ref: 4.5 })),
+    render(2, { room: 'throat', cave: box }, (S) => [0, 1, 2].forEach(() => S.play('hiss', { at: { x: 0.5, y: 0, z: -2 }, ref: 9, gain: 18, wet: 1.8 }))),
+  ]);
+  R.deep = +(level(deep[0], 1, 2) - level(deep[1], 1, 2)).toFixed(1);
+  R.roar = +Math.max(...roar.map((d) => d.reduce((m, v) => Math.max(m, Math.abs(v)), 0))).toFixed(2);
   const pcm = new Int16Array(full[0].length * 2);
   full[0].forEach((v, i) => ((pcm[i * 2] = Math.max(-1, Math.min(1, v)) * 32767), (pcm[i * 2 + 1] = Math.max(-1, Math.min(1, full[1][i])) * 32767)));
   let s = '';
@@ -118,5 +126,6 @@ ok('a wall on the right answers on the right (dB left, right)', R.echo[1] - R.ec
 ok('as late as it is far (70 ms)', R.late > 62 && R.late < 80, `${R.late} ms`);
 ok('open space does not answer (dB)', Math.max(...R.open) < R.echo[1] - 25, R.open.join(', '));
 ok('round the corner: it comes out of the hole on the left (x, z, metres, Hz)', R.corner[0] < -3 && R.corner[2] > 12 && R.corner[3] > 1500, R.corner.join(', '));
-ok('nothing clips', R.peak < 1, R.peak);
+ok('where it echoes most, it still has its side (dB)', R.deep > 7, R.deep);
+ok('nothing clips, however loud', R.peak < 1 && R.roar < 1, `${R.peak}, ${R.roar}`);
 process.exit(bad ? 1 : 0);

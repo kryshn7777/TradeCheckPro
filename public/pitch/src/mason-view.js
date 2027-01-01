@@ -116,12 +116,43 @@ roughnessFactor = mix(mix(max(roughnessFactor, .52), .30 + .42 * wB, vMasonMask.
   mat.customProgramCacheKey = () => `${key.call(mat)}-pitch`;
 }
 
+/** from its near model to its far one and back: for half a second both are there, each with the grains the other leaves out. Never at once */
+function blend(v) {
+  const [near, far] = v.meshes;
+  if (near === far) return;
+  const uFade = (v.part = { value: 0 });
+  for (const [list, k] of [[near, 0], [far, 1]])
+    for (const o of list) o.geometry.setAttribute('aFar', new THREE.BufferAttribute(new Uint8Array(o.geometry.attributes.position.count).fill(k), 1));
+  for (const m of v.materials) {
+    const was = m.onBeforeCompile;
+    const key = m.customProgramCacheKey;
+    m.onBeforeCompile = (s, r) => {
+      was.call(m, s, r);
+      s.uniforms.uFade = uFade;
+      s.vertexShader = s.vertexShader.replace('void main() {', 'attribute float aFar; varying float vFar;\nvoid main() { vFar = aFar;');
+      s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform float uFade; varying float vFar;\nvoid main() { if ((vFar > .5) == (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= uFade)) discard;');
+    };
+    m.customProgramCacheKey = () => `${key.call(m)}-two`;
+  }
+  const update = v.update.bind(v);
+  v.update = (m, dt, camera) => {
+    update(m, dt, camera);
+    const to = v._lod;
+    uFade.value = v.faded === undefined || !v.root.visible ? to : Math.max(0, Math.min(1, uFade.value + Math.sign(to - uFade.value) * (dt / 0.5)));
+    v.faded = uFade.value;
+    const ball = v.meshes[to][0].boundingSphere;
+    for (const o of v.meshes[1 - to]) o.boundingSphere?.copy(ball);
+    for (const o of near) o.visible = v.faded < 1;
+    for (const o of far) o.visible = v.faded > 0;
+  };
+}
+
 export async function loadMason(scene, renderer, old, tier = 'high') {
   const k = new KTX2Loader().setTranscoderPath(`${old}vendor/three/addons/libs/basis/`).detectSupport(renderer);
   const l = new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
   const g = await l.loadAsync(`${old}assets/models/mason_rig.glb`);
   k.dispose();
-  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 8, vr: 8, medium: 16 }[tier] ?? 30, hideDistance: 90 });
+  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 9, vr: 9, medium: 18 }[tier] ?? 30, hideDistance: 90 });
   v.root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -142,6 +173,7 @@ export async function loadMason(scene, renderer, old, tier = 'high') {
     if (m.name === 'MasonCrown') m.color.setRGB(0.088, 0.09, 0.074);
     else if (m.name === 'MasonBody') m.color.setRGB(0.082, 0.068, 0.054);
   }
+  blend(v);
   return v;
 }
 

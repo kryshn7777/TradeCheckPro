@@ -73,7 +73,7 @@ class Game {
     this.cave = s.cave;
     this.sound = new Sound(this.cave);
     this.sound.volume = store.get('vol', 0.9);
-    this.sound.much = store.get('round', 0.85);
+    this.sound.much = store.get('round', 1);
     this.sound.few = !!vr && tier === 'vr';
     const nav = await unpack('data/nav.bin.gz');
     this.nav = CaveNav.from(this.cave, { p: nav.at('p', Float32Array), n: nav.at('n', Float32Array) });
