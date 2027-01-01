@@ -8,6 +8,7 @@ import { Post } from './post.js';
 import { sky, Dust, Drips, glowWorms, Things } from './dressing.js';
 import { Fall } from './fall.js';
 
+const NIGHT = [0.0058, 0.0068, 0.0082]; // what an eye makes of nothing
 const AT = new THREE.Vector3();
 export const OLD = '../abyssal-tether-3d/';
 
@@ -110,10 +111,13 @@ export class Stage {
     const fog = { mouth: 0.6, choke: 0.3, dripstone: 0.2, pitch: 0.45, glow: 0.25, crawl: 0.3, crystal: 0.1, camp: 0.28, throat: 0.4, sump: 0.3 }[id];
     const ex = { mouth: 0.95, choke: 1, crystal: 1.05, dripstone: 1.1, sump: 1.75, throat: 1.45 }[id] || 1.25;
     const k = 1 - Math.exp(-dt * 1.4);
-    for (let a = 0; a < 3; a++) this.amb[a] += (M[a] - this.amb[a]) * k;
+    // without a light the eye gets used to the dark, slowly, and sees a little: shapes, no more. It forgets that at once
+    const dark = this.lamp.now < 0.06 && i > 0 ? 1 : 0;
+    this.night = (this.night ?? 0) + (dark - (this.night ?? 0)) * (1 - Math.exp(-dt * (dark ? 0.55 : 7)));
+    for (let a = 0; a < 3; a++) this.amb[a] += (M[a] + NIGHT[a] * this.night - this.amb[a]) * (this.night > 0.02 ? 1 - Math.exp(-dt * 6) : k);
     // the eye closes a little before what is near and bright
     const near = this.lamp.now > 0.1 ? Math.min(1.25, Math.max(0.1, ((this.lamp.reach ?? 6) / 6.5) ** 1.3)) : 1;
-    this.exposure += (ex * near - this.exposure) * (1 - Math.exp(-dt * 3.2));
+    this.exposure += (ex * near * (1 + 0.7 * this.night) - this.exposure) * (1 - Math.exp(-dt * 3.2));
     this.fog = (this.fog ?? fog) + (fog - (this.fog ?? fog)) * k;
     const P = this.post;
     P.u.uAmb.value.setRGB(...this.amb);

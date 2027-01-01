@@ -8,7 +8,7 @@ const $ = (tag, cls, html = '') => {
 
 const KEYS = [
   ['W A S D', 'walk'], ['Mouse', 'look'], ['Shift', 'run'], ['Left click', 'throw the hook, let go'], ['Space', 'jump, pull up the rope'], ['C', 'crouch, let out rope'],
-  ['Hold right click', 'hold on to rock and climb'], ['G', 'throw a flare'], ['F', 'lamp on, off'], ['Esc', 'pause'],
+  ['Hold right click', 'hold on to rock and climb'], ['F', 'torch on, off'], ['R', 'new battery'], ['G', 'throw a flare'], ['Esc', 'pause'],
 ];
 const TOUCH = [['Left thumb', 'walk'], ['Right thumb', 'look'], ['Hook', 'throw the hook, let go'], ['Up', 'jump, pull up the rope'], ['Down', 'crouch, let out rope'], ['Hold', 'hold on to rock and climb'], ['Flare', 'throw a flare']];
 
@@ -24,11 +24,12 @@ export class UI {
     this.place = $('div', 'place');
     this.hint = $('div', 'hint');
     this.life = $('div', 'life', '<i></i>');
-    this.hud.append(this.dot, this.arc, this.life, this.depth, this.flares, this.place, this.hint);
+    this.cell = $('div', 'cell', '<b><i></i></b><span></span>');
+    this.hud.append(this.dot, this.arc, this.life, this.depth, this.flares, this.cell, this.place, this.hint);
     this.touch = $(
       'div', 'touch',
       `<div class="stick"><i></i></div>
-       <button data-b="pause" class="b p" aria-label="Pause">II</button><button data-b="lamp" class="b s l1">Lamp</button><button data-b="flare" class="b s l2">Flare</button>
+       <button data-b="pause" class="b p" aria-label="Pause">II</button><button data-b="lamp" class="b s l1">Torch</button><button data-b="cell" class="b s l6">Battery</button><button data-b="flare" class="b s l2">Flare</button>
        <button data-b="grip" class="b l3">Hold</button><button data-b="hook" class="b big">Hook</button><button data-b="jump" class="b l4">Up</button><button data-b="down" class="b l5">Down</button>`,
     );
     this.knob = this.touch.querySelector('.stick');
@@ -135,7 +136,8 @@ export class UI {
     this.hint.classList.toggle('on', !!text);
   }
 
-  frame(p, aim, depth, flares, hold) {
+  /** cell: battery.js */
+  frame(p, aim, depth, flares, cell) {
     this.dot.classList.toggle('reach', !!aim && !p.rope);
     this.dot.classList.toggle('roped', !!p.rope);
     const w = p.wind / 9;
@@ -150,6 +152,13 @@ export class UI {
       this.f = flares;
       this.flares.innerHTML = '<i></i>'.repeat(flares);
     }
-    void hold;
+    if (!cell) return;
+    const key = `${Math.ceil(cell.cell * 40)}|${cell.spares.map((c) => Math.ceil(c * 4)).sort().join('')}|${cell.changing > 0 ? 1 : 0}|${cell.could ? 1 : 0}`;
+    if (key === this.c) return;
+    this.c = key;
+    this.cell.firstChild.firstChild.style.transform = `scaleX(${cell.changing > 0 ? 0 : cell.cell})`;
+    this.cell.lastChild.innerHTML = cell.spares.map((c) => `<s style="--k:${c.toFixed(2)}"></s>`).join('');
+    this.cell.classList.toggle('low', cell.cell < 0.25);
+    this.touch.classList.toggle('need', cell.cell < 0.45 && cell.could);
   }
 }

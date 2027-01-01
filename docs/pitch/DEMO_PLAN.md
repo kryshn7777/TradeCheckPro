@@ -1,6 +1,7 @@
 # Pitch: the demo (postponed)
 
-Not started. This is the list for when work on it begins: Pitch as a free demo for Steam (PC) and the Meta store (VR).
+Pitch as a free demo for Steam (PC) and the Meta store (VR). Built so far: the torch's battery, and a Mason that notices you only by your light (`tools/pitch/README.md`).
+The suit and its heat vision are left out for now. Everything else here is the list for when work on it goes on.
 
 **The idea in one line:** your suit hides you, your torch guides you, and both run out.
 

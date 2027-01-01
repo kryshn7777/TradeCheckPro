@@ -5,6 +5,7 @@
  */
 import { Creature3D, CREATURE_TUNING as T } from '../../abyssal-tether-3d/src/sim/creature3d.js';
 import { SurfaceNav } from '../../abyssal-tether-3d/src/sim/creatureNav.js';
+import { pace } from './mason-legs.js';
 
 export const LESS = 0.9; // a tenth smaller than it once was. Only its body: how fast it is, and where it goes, is what it was
 export const SIZE = 0.72 * LESS; // it must fit through a passage 3 m wide
@@ -105,11 +106,11 @@ function blocked(cave, ax, ay, az, bx, by, bz, trim = 0) {
   return cave.blocked(ax, ay, az, ax + (bx - ax) * k, ay + (by - ay) * k, az + (bz - az) * k);
 }
 
-export function caveLevel(cave) {
+export function caveLevel(cave, habits = HABITS) {
   const r = cave.rooms;
   return {
     cave,
-    sections: r.map((q) => ({ id: q.id, name: q.name, yTop: q.y[0], yBottom: q.y[1], creature: HABITS[q.id] || { mode: 'dormant', lethal: false } })),
+    sections: r.map((q) => ({ id: q.id, name: q.name, yTop: q.y[0], yBottom: q.y[1], creature: habits[q.id] || { mode: 'dormant', lethal: false } })),
     sectionIndexAt: (y) => {
       const i = r.findIndex((q) => y > q.y[1]);
       return i < 0 ? r.length - 1 : i;
@@ -123,7 +124,7 @@ export function caveLevel(cave) {
 
 export class CaveMason extends Creature3D {
   constructor(cave, nav, diff, bus, options = {}) {
-    super(caveLevel(cave), diff, bus, options);
+    super(caveLevel(cave, options.habits), diff, bus, options);
     this.cave = cave;
     this._nav = nav;
     this._navTried = true;
@@ -145,6 +146,8 @@ export class CaveMason extends Creature3D {
     this.body.rest[0] = this.body.rest[1];
     this.bodyLength = off;
     this.berth = off / LESS + 1; // m of dark rock it wants for itself
+    this.walk = 0; // m/s its body goes along its own way
+    this.gait = 0; // rounds its legs have gone through
     this.parade = null; // { path: [node, ...], i, speed, then }: it passes by, and does not care
     this.reset(null);
   }
@@ -696,11 +699,38 @@ export class CaveMason extends Creature3D {
   }
 
   update(dt, player, time) {
+    this._live(dt, player, time);
+    if (!(dt > 0)) return;
+    // how fast the middle of it goes along its own way, and how many rounds its legs have gone through (mason-legs.js)
+    const sp = this.body.spine;
+    const o = 18;
+    const P = (this._mid ||= { x: sp[o], y: sp[o + 1], z: sp[o + 2] });
+    const dx = sp[o] - P.x;
+    const dy = sp[o + 1] - P.y;
+    const dz = sp[o + 2] - P.z;
+    [P.x, P.y, P.z] = [sp[o], sp[o + 1], sp[o + 2]];
+    const fx = sp[o - 3] - sp[o + 3];
+    const fy = sp[o - 2] - sp[o + 4];
+    const fz = sp[o - 1] - sp[o + 5];
+    const go = (dx * fx + dy * fy + dz * fz) / (Math.hypot(fx, fy, fz) || 1);
+    if (Math.abs(go) > 2) return; // (it has been put somewhere else)
+    this.walk += (go / dt - this.walk) * (1 - Math.exp(-dt * 12));
+    this.gait += Math.abs(go) / pace(Math.abs(this.walk)).round;
+  }
+
+  /** it goes in pulls: its front legs haul, left, right (on the whole it is as fast as without) */
+  heave() {
+    const a = 0.3 * clamp(1 - (Math.abs(this.walk) - 2.5) / 8, 0, 1);
+    return (1 + a * Math.cos(4 * Math.PI * (this.gait - 0.16))) / Math.sqrt(1 - a * a);
+  }
+
+  _live(dt, player, time) {
     if (!this.parade) {
       // it has bitten, or it is hurt: it starts back, and then it is off
       if (this._withdraw && this._withdrawT > 1.5) this._withdrawT = 1e3;
       const { x, y, z } = this;
-      super.update(dt, player, time);
+      const walks = (this.state === 'PURSUING' || this.state === 'APPROACHING') && !this.attack.phase && dt > 0;
+      super.update(walks ? Math.min(dt, 0.1) * this.heave() : dt, player, time);
       if (dt > 0) this.caveCross(Math.min(dt, 0.1), player, x, y, z);
       return;
     }
@@ -711,12 +741,15 @@ export class CaveMason extends Creature3D {
     this._t += dt;
     this.time = time;
     Q.t += dt;
-    this._px = player.x;
-    this._py = player.y;
-    this._pz = player.z;
+    const at = this.gaze || player; // (what it looks at when it stands still)
+    this._px = at.x;
+    this._py = at.y;
+    this._pz = at.z;
     this._pvx = this._pvy = this._pvz = 0;
     // in spurts, like an insect
-    const v = Q.speed === BOLT ? Q.from + (BOLT - Q.from) * smooth(0, 0.55, Q.t) : Q.speed * (0.8 + 0.45 * Math.sin(Q.t * 1.7) * Math.sin(Q.t * 0.6 + 1));
+    Q.pace = (Q.pace ?? 1) + ((Q.halt ? 0 : 1) - (Q.pace ?? 1)) * (1 - Math.exp(-dt * (Q.halt ? 9 : 2.5)));
+    if (Q.halt && Q.pace < 0.03) Q.pace = 0;
+    const v = this.heave() * Q.pace * (Q.speed === BOLT ? Q.from + (BOLT - Q.from) * smooth(0, 0.55, Q.t) : Q.speed * (0.8 + 0.45 * Math.sin(Q.t * 1.7) * Math.sin(Q.t * 0.6 + 1)));
     let go = v * dt;
     this._ox = this.x;
     this._oy = this.y;
@@ -764,6 +797,6 @@ export class CaveMason extends Creature3D {
     this._updateCrown(dt);
     this._updateAudio(player);
     this._writeBodyFlags();
-    if (Q.i >= Q.line.length) this._arrived(dt, player);
+    if (Q.i >= Q.line.length && !Q.halt) this._arrived(dt, player);
   }
 }

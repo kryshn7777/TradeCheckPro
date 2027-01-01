@@ -4,54 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MasonRigView } from '../../abyssal-tether-3d/src/render/masonRigView.js';
-import { MasonLegs } from '../../abyssal-tether-3d/src/render/mason/masonLegs.js';
 import { HeadFit } from '../../abyssal-tether-3d/src/render/mason/masonFit.js';
 import { LESS, SIZE } from './mason-sim.js';
 import { NOISE, shared } from './rock.js';
-import { growPalps, mendFingers } from './mason-jaws.js';
+import { growPalps, growSpikes, mendFingers } from './mason-jaws.js';
+import { CaveLegs } from './mason-legs.js';
+import { slide } from './mason-slide.js';
 
-const N = { x: 0, y: 1, z: 0 };
 const MAX = 14;
-
-/** a foot looks for rock: from the hip through the place it wants, else the nearest rock to that place */
-MasonLegs.prototype._probeSurface = function (L, level, hx, hy, hz, ix, iy, iz, ux, uy, uz, reach) {
-  const c = level.cave;
-  L.air = false;
-  let dx = ix - hx;
-  let dy = iy - hy;
-  let dz = iz - hz;
-  const l = Math.hypot(dx, dy, dz) || 1;
-  dx /= l;
-  dy /= l;
-  dz /= l;
-  const max = Math.min(reach * 1.25, l * 1.5 + 1);
-  const t = c.ray(hx, hy, hz, dx, dy, dz, max, 0);
-  let x = ix;
-  let y = iy;
-  let z = iz;
-  if (t < max) {
-    x = hx + dx * t;
-    y = hy + dy * t;
-    z = hz + dz * t;
-  }
-  let d = c.normal(x, y, z, N);
-  for (let k = 0; k < 2; k++) {
-    x -= N.x * d;
-    y -= N.y * d;
-    z -= N.z * d;
-    d = c.normal(x, y, z, N);
-  }
-  if (Math.hypot(x - hx, y - hy, z - hz) > reach * 1.3) {
-    L.air = true;
-    return;
-  }
-  L.tx = x;
-  L.ty = y;
-  L.tz = z;
-  L.nx = N.x;
-  L.ny = N.y;
-  L.nz = N.z;
-};
 
 /** the head shrinks and lifts to fit the passage */
 HeadFit.prototype.update = function (dt, level, hx, hy, hz, ux, uy, uz, rx, ry, rz, cap) {
@@ -116,7 +76,7 @@ wPx = length(fwidth(vRest)); // how much of it one pixel covers: what is finer t
   float walks = smoothstep(.5, .78, n31(vRest * vec3(1.7, 1.7, 1.2) + vec3(0., uWalk * .35, -uWalk * 1.25)));
   float lump = smoothstep(.66, .86, n31(vRest * vec3(4.6, 4.6, 3.4) + vec3(uWalk * .5, -uWalk * .9, uWalk * 1.3)));
   wBulge = soft * near * (vein * (.005 + .030 * walks * uFear) + lump * .034 * uFear); wPit = 0.;
-  float nest = soft * (1. - smoothstep(4., 6.5, length(vViewPosition))) * smoothstep(.53, .62, n31(vRest * 1.25 + 7.3)) * (1. - smoothstep(.2, .6, wPx * 15.));
+  float nest = soft * (1. - smoothstep(4., 6.5, length(vViewPosition))) * smoothstep(.53, .62, n31(vRest * 1.25 + 7.3)) * (1. - smoothstep(.07, .2, wPx * 15.));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07, .012, .02), soft * near * vein * (.35 + .4 * walks * uFear));
   if (nest > .01){
     vec2 h = pits(vRest * 15.); float open = nest * (.25 + .10 * uFear + .09 * uFear * sin(uGoreT * 1.9 + h.y * 40.));
@@ -146,45 +106,15 @@ roughnessFactor = mix(mix(max(roughnessFactor, .52), .30 + .42 * wB, vMasonMask.
   mat.customProgramCacheKey = () => `${key.call(mat)}-pitch3`;
 }
 
-/** from its near model to its far one and back: for half a second both are there, each with the grains the other leaves out. Never at once */
-function blend(v) {
-  const [near, far] = v.meshes;
-  if (near === far) return;
-  const uFade = (v.part = { value: 0 });
-  for (const [list, k] of [[near, 0], [far, 1]])
-    for (const o of list) o.geometry.setAttribute('aFar', new THREE.BufferAttribute(new Uint8Array(o.geometry.attributes.position.count).fill(k), 1));
-  for (const m of v.materials) {
-    const was = m.onBeforeCompile;
-    const key = m.customProgramCacheKey;
-    m.onBeforeCompile = (s, r) => {
-      was.call(m, s, r);
-      s.uniforms.uFade = uFade;
-      s.vertexShader = s.vertexShader.replace('void main() {', 'attribute float aFar; varying float vFar;\nvoid main() { vFar = aFar;');
-      s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform float uFade; varying float vFar;\nvoid main() { if ((vFar > .5) == (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= uFade)) discard;');
-    };
-    m.customProgramCacheKey = () => `${key.call(m)}-two`;
-  }
-  const update = v.update.bind(v);
-  v.update = (m, dt, camera) => {
-    update(m, dt, camera);
-    const to = v._lod;
-    uFade.value = v.faded === undefined || !v.root.visible ? to : Math.max(0, Math.min(1, uFade.value + Math.sign(to - uFade.value) * (dt / 0.5)));
-    v.faded = uFade.value;
-    const ball = v.meshes[to][0].boundingSphere;
-    for (const o of v.meshes[1 - to]) o.boundingSphere?.copy(ball);
-    for (const o of near) o.visible = v.faded < 1;
-    for (const o of far) o.visible = v.faded > 0;
-  };
-}
-
 export async function loadMason(scene, renderer, old, tier = 'high') {
   const k = new KTX2Loader().setTranscoderPath(`${old}vendor/three/addons/libs/basis/`).detectSupport(renderer);
   const l = new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
   const g = await l.loadAsync(`${old}assets/models/mason_rig.glb`);
   k.dispose();
   const mended = mendFingers(g);
+  growSpikes(g);
   growPalps(g);
-  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 9, vr: 9, medium: 18 }[tier] ?? 30, hideDistance: 90 });
+  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 9, vr: 9, medium: 18 }[tier] ?? 30, lodHysteresis: 0.5, hideDistance: 90 });
   v.root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
@@ -217,7 +147,16 @@ export async function loadMason(scene, renderer, old, tier = 'high') {
   v.uniforms.uNear.value.set(0.14, 0.38); // (it thins out only where it would fill your whole eye: when it bites you it is there)
   v.app?.eyes.filter((e) => e.big).forEach((e, i) => fear.eyes.value[i]?.set(...e.c));
   v.mended = mended;
-  blend(v);
+  // its legs are the cave's own (mason-legs.js): they go by the creature's clock, and the body hangs on them instead of swinging by itself
+  v.legs = new CaveLegs(v.bones, v.meta, SIZE);
+  v.motion.cfg = { ...v.motion.cfg, wave: 0.06, waveUp: 0.03, roll: 0.05, bob: 0.03 };
+  const update = v.update.bind(v);
+  v.update = (m, dt, camera) => {
+    v.legs.cycle = m.gait || 0;
+    v.legs.v = m.walk || 0;
+    update(m, dt, camera);
+  };
+  await slide(v);
   return v;
 }
 

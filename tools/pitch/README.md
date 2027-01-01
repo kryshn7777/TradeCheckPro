@@ -11,6 +11,10 @@ every menu here has one that leads back.
   see, the light and occlusion on it, what you bump into, and the places the Mason can crawl to.
 - **The Mason bleeds** (`src/blood.js`): blood hangs in strands from its jaw, drips, pours while it roars and flies when it strikes. Where it lands the rock itself turns red
   (`GORE` in `src/rock.js`), and what a hollow cannot hold runs on downhill.
+- **It lives by your light** (`src/mason-mind.js`): with the torch off the Mason goes its way along the walls and does not notice you, however near it comes. A lit torch nearby makes it
+  stop and turn its head towards you; put the light out in time and it goes on, otherwise it hunts for as long as there is light, and searches a few seconds after that.
+- **The torch runs on batteries** (`src/battery.js`): 170 s each, weaker and yellow in the last quarter. You carry three spares at most; R changes one (in a headset: hold the torch hand's
+  trigger), and for a second and a half you stand in the dark. Thirteen of them lie in the cave, each with a small light that blinks (`src/spares.js`, `SPOTS`).
 - **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
   hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
   another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows two small mandibles out of its chin and puts
@@ -32,11 +36,12 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 
 - **One picture, no layers**: a phone chip cannot afford the screen version's eight passes twice, so `vr/look.js` gives every material its own light, shadow,
   mist and film curve, and both eyes are drawn straight to the glasses. `light.mjs` makes rooms of their own for it (`data/vr/`): three levels
-  of detail for every cell of 4.5 m, one draw per room.
+  of detail for every cell of 3 m, one draw per room.
 - **Rock one can look at from a hand's breadth**: `relief.mjs` cuts the rock into pieces of seven centimetres, rounds the folds and moves every corner by the height
   the scans have there (`heights.py`); `stones.js` puts 1,900 loose stones into a room. Over that the shader follows the line of sight down between the stones of the
-  picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail melt (`vr/lots.js`, `melt.mjs`): as you
-  step back every corner goes to where the coarser rock runs, and once it is there the two change places grain by grain (blue noise, `vr/blue.js`). `?vr&lod` paints them in colours.
+  picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail have no seam and no grain (`vr/lots.js`, `fold.mjs`): the
+  coarser rock is the finer one with corners folded into their neighbours, so every corner knows where it goes, and slides there as you step back. When all of a cell's have arrived,
+  the next level takes over, and it is the same surface, triangle for triangle. The Mason's two models do the like (`src/mason-slide.js`). `?vr&lod` paints them in colours.
 - **What it costs**: nearly nine tenths of the graphics chip's work is painting the stone, pixel by pixel; triangles are about a tenth, there are 50 to 90 draw calls, no layers over
   the picture, and everything there is more than one of is instanced. So `vr/look.js` works out the light first and paints no detail where it is as good as dark, a headset of its own
   (`LITE`) reads half as many pictures for each point, rooms are unpacked on a second thread (`vr/load.js`), and everything is drawn once before the game begins, so nothing is built during play.
@@ -51,9 +56,10 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | Check everything (seconds, no browser) | `node tools/pitch/test.mjs` |
 | Play it in a headset that is not there (half a minute, a browser without a screen) | `node tools/pitch/headset.mjs` |
 | Measure what each ear gets (half a minute, the same) | `node tools/pitch/ears.mjs` |
+| Check the battery and the Mason in the dark (three seconds) | `node tools/pitch/dark.mjs` |
 | Watch the robot go down | `node tools/pitch/bot.mjs v` |
 | Get the scans | `python3 tools/pitch/fetch.py WORK`, then `rocks.py WORK` and `textures.mjs WORK` |
-| Bake again after changing `cave.py` | `python3 tools/pitch/bake.py WORK [rooms]`, then `bake.py WORK field nav` |
+| Bake again after changing `cave.py` | `python3 tools/pitch/bake.py WORK [rooms]`, then `bake.py WORK field nav`, then `python3 tools/pitch/mend.py` (no rock may hang in the air, or be open where one sees it) |
 | The headset's rooms again, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
 | The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |
 | The Mason's crawl again (`src/crawl.js` plays it) | `python3 tools/pitch/crawl.py` |

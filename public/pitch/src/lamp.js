@@ -4,6 +4,8 @@ import { shared } from './rock.js';
 
 const V = new THREE.Vector3();
 const O = { x: 0, y: 0, z: 0 };
+const WHITE = new THREE.Color(0xfff6ea);
+const OLD = new THREE.Color(1, 0.56, 0.22);
 
 /** the picture a real lamp throws: a hot middle, a ring, a soft skirt with the marks of its reflector */
 function cookie() {
@@ -51,6 +53,8 @@ export class Lamp {
     this.power = 1100;
     this.on = true;
     this.level = 1;
+    this.fed = 1; // what its battery gives (battery.js)
+    this.warm = 0; // ... and how yellow that is
     this.dir = new THREE.Vector3(0, 0, -1);
     this.pos = new THREE.Vector3();
     this.hit = new THREE.Vector3();
@@ -65,9 +69,11 @@ export class Lamp {
     const quat = (this.hand || cam).q || cam.quaternion;
     if (this.hand) this.held(cam, cave);
     else this.carried(dt, cam, cave, sway, time);
-    const want = this.on ? this.level : 0;
+    const want = this.on ? this.level * this.fed : 0;
     this.now = (this.now ?? want) + (want - (this.now ?? want)) * (1 - Math.exp(-dt * 22));
+    if (this.now < 0.003) this.now = 0;
     const L = this.light;
+    L.color.copy(WHITE).lerp(OLD, this.warm);
     this.shine(L, quat, cave, beast, dt);
   }
 
@@ -106,7 +112,7 @@ export class Lamp {
     L.target.position.copy(this.pos).add(this.dir);
     L.target.updateMatrixWorld();
     L.intensity = this.power * this.now;
-    L.visible = this.now > 0.003;
+    L.shadow.autoUpdate = this.now > 0; // (never taken out of the picture: with one light less every material would have to be made anew, and the picture would stand still)
     shared.uLampPos.value.copy(this.pos);
     shared.uLampDir.value.copy(this.dir);
     shared.uLampCol.value.copy(L.color).multiplyScalar(L.intensity);

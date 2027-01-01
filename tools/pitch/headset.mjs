@@ -260,6 +260,40 @@ ok('X throws a flare', r.used === 1 && r.lit === 1);
 ok('the torch trigger is its switch', r.lamp && !r.off);
 ok('Y opens the menu, "Go on" closes it', r.a.state === 'pause' && r.a.sheet && r.b === 'play', r);
 
+// ---- the torch's battery
+r = await js(async () => {
+  const { game: g, stage: s } = window.PITCH;
+  const { SPOTS } = await import('/pitch/src/spares.js');
+  const C = g.cell;
+  C.cell = 0.1;
+  C.spares = [1];
+  await window.run(3);
+  const weak = [s.lamp.now, s.lamp.light.color.b];
+  const key = g.head.wrist.key;
+  const lamp = s.lamp.on;
+  window.__xr.press('right', 0, 1);
+  await window.run(50);
+  window.__xr.press('right', 0, 0);
+  const dark = C.changing > 0 && s.lamp.now;
+  await window.run(110);
+  const fresh = [s.lamp.now, s.lamp.light.color.b];
+  // one lies within reach of a hand
+  g.spares.fresh(); // (this very one may have been picked up on the way)
+  const was = SPOTS[0].slice();
+  const h = g.head.right.p;
+  SPOTS[0].splice(0, 3, h.x + 0.05, h.y - 0.1, h.z);
+  const n = C.spares.length;
+  g.spares.t = 0;
+  await window.run(3);
+  const got = C.spares.length - n;
+  SPOTS[0].splice(0, 4, ...was);
+  g.spares.fresh();
+  await window.run(2);
+  return { weak, dark, fresh, lamp, on: s.lamp.on, key: key !== g.head.wrist.key, got, cell: C.cell };
+});
+ok('a weak battery gives little, yellow light; the trigger held puts in a new one', r.weak[0] < 0.6 && r.weak[1] < r.fresh[1] * 0.75 && r.dark !== false && r.dark < 0.1 && r.fresh[0] > 0.9 && r.on && r.cell > 0.98 && r.key, r);
+ok('a battery is picked up by reaching for it', r.got === 1, r);
+
 // ---- a fall that kills, and waking up
 r = await js(async () => {
   const { game: g } = window.PITCH;
@@ -277,34 +311,45 @@ r = await js(async () => {
 });
 ok('you die in the dark and wake where you last stood', r.was === 'dead' && r.dark > 0.98 && r.end === 0 && r.you.health === 100 && r.you.state === 'play', [r.dark, r.end]);
 
-// ---- levels of detail: no cell ever changes at once. Where one gives way to the next both are there, each with the grains the other leaves out, and the corners of the finer
-//      one have gone to where the coarser runs by then. Less detail comes nearer slowly, not in one go
+// ---- levels of detail: nothing ever changes at once, and nothing is grainy. Every corner slides to where the coarser rock has it, by how far away it is, and a cell is drawn at the
+//      next level only when all its corners have arrived. Less detail comes nearer slowly, not in one go
 r = await js(async () => {
-  const { rooms } = window.PITCH.stage;
-  const { head } = window.PITCH.game;
+  const { rooms, camera } = window.PITCH.stage;
+  const { head, masonReady } = window.PITCH.game;
   const wait = (ms) => new Promise((f) => setTimeout(f, ms));
   head.pace = () => {}; // (this computer is no measure of a headset's speed)
   head.ease(0);
-  for (let i = 0; i < 30; i++) await wait(50), await window.run(1);
   const all = [...rooms.live.values()].flatMap((v) => v.lots || []);
-  const look = () => all.reduce((o, m) => ((o.sure += m.eye.n), m.change.forEach((c, i) => (o.both[i] += c.eye.n)), o), { sure: 0, both: [0, 0, 0], reach: rooms.reach });
+  let early = 0; // cells that were drawn at another level while there was still something to change
+  const go = async (n) => {
+    for (let i = 0; i < n; i++) {
+      await wait(50);
+      await window.run(1);
+      const b = rooms.look.base.uBand.value.toArray();
+      for (const m of all) for (const c of m.cells) early += c.lod === 1 ? c.d < b[1] - 1e-4 : c.lod === 2 ? c.d < b[3] - 1e-4 : 0;
+    }
+  };
+  await go(30);
+  const look = () => ({ by: [0, 1, 2].map((k) => all.reduce((n, m) => n + m.cells.filter((c) => c.lod === k).length, 0)), reach: rooms.reach });
   const was = look();
   const near = rooms.near;
   rooms.near = near * 0.4;
-  await wait(50);
-  await window.run(1);
+  await go(1);
   const start = look();
-  for (let i = 0; i < 60; i++) await wait(50), await window.run(1);
+  await go(60);
   const end = look();
   rooms.near = near;
-  for (let i = 0; i < 60; i++) await wait(50), await window.run(1);
+  await go(60);
   delete head.pace;
   const g = all[0].geometry.attributes;
-  return { was, start, end, back: look().reach, band: rooms.band, melt: !!(g.aTo && g.aToN && g.aToL) };
+  const grains = all.some((m) => /discard/.test(m.material.fragmentShader || ''));
+  await masonReady;
+  const v = window.PITCH.game.view.rig || window.PITCH.game.view;
+  return { was, start, end, back: look().reach, band: [...rooms.band], early, grains, slides: !!(g.aTo && g.aToN && g.aToL && g.aToM), mason: !!(v.slid && v.meshes[0].every((m) => m.geometry.attributes.aSlide)), at: camera.position.toArray() };
 });
 ok(
-  'levels of detail melt into each other by distance, grain by grain',
-  r.was.both[0] > 0 && r.was.both[1] > 0 && r.melt && r.band.every((v, i) => !i || v > r.band[i - 1]) && r.was.reach - r.start.reach < 0.2 && r.end.reach < r.was.reach * 0.6 && r.back > r.end.reach + 1,
+  'detail comes and goes by distance without a grain or a jump, the rock and the Mason',
+  r.was.by.every((n) => n > 0) && r.slides && !r.early && !r.grains && r.mason && r.band.every((v, i) => !i || v > r.band[i - 1]) && r.was.reach - r.start.reach < 0.2 && r.end.reach < r.was.reach * 0.6 && r.back > r.end.reach + 1,
   r,
 );
 

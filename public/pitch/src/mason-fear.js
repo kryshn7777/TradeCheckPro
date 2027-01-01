@@ -88,6 +88,9 @@ export const GESTURES = {
   reach: { time: 3.6, near: true, dark: true },
 };
 
+/** degrees its big mandibles are turned in when it does nothing with them: half way between straight ahead and shut (they meet at 31) */
+const HALF = 16;
+
 export class Fear {
   /** view: MasonRigView (design v3); cave: for what the rock leaves room for; lot: 0..1 chance, replaceable in tests */
   constructor(view, cave, lot = Math.random) {
@@ -183,6 +186,7 @@ export class Fear {
     const swell = this.dread.apply.bind(this.dread);
     this.dread.apply = (dt, F, n, size) => {
       swell(dt, F, n, size);
+      v.legs?.haul?.(this.frozen > 0 ? 0 : dt, F, n, size);
       this._heave(dt, F, n, size);
     };
     const rear = this.snake.apply.bind(this.snake);
@@ -277,7 +281,9 @@ export class Fear {
     // ---- its mind: the phases of the hunt, and the dread that goes through its whole body (The Lantern's)
     const ph = this.phase;
     const step = this.frozen > 0 ? 0 : dt;
-    ph.update(here ? m : null, { x: eye.x, y: eye.y, z: eye.z, head: true }, step);
+    const at = (m?.parade && m.gaze) || eye; // (what it looks for when it does not know where you are)
+    ph.update(here ? m : null, { x: at.x, y: at.y, z: at.z, head: true }, step);
+    this.calm = !!m?.calm;
     this.snake.update(step, ph, false);
     const d = this.ds;
     d.mode = m?.pattern?.mode || '';
@@ -352,6 +358,7 @@ export class Fear {
 
   /** the light has just found it */
   _found(m, far) {
+    if (m.keen) return void (this.cool = Math.max(this.cool, 12)); // (near enough: this time it does not stand there and play. It comes, mason-mind.js)
     const calm = !this.busy && ['', 'idle', 'stalk', 'stare', 'rise'].includes(m.attackPhase || '');
     if (calm && this.cool <= 0 && far > 3.4) {
       this.frozen = 0.95 + 0.75 * this.lot();
@@ -642,7 +649,7 @@ export class Fear {
     const draw = cr > 0 && cr < 1.45 ? smooth(0, 1.2, cr) : 0;
     // ---- the head: leans as you lean, hangs when it plays dead, is thrown at you
     const lean = this.lean.length ? this.lean[0][1] / D : 0;
-    const eager = this.on > 0.4 || (this.far || 99) < 9 ? 1 : 0;
+    const eager = this.on > 0.4 || ((this.far || 99) < 9 && !this.calm) ? 1 : 0;
     if (dt > 0) {
       const h = this.hold;
       if (h) h.t -= dt;
@@ -732,20 +739,23 @@ export class Fear {
         this._clack(0.45 + 0.4 * hungry);
       }
     }
+    const wind = this.view.graph.snapshot.phase === 'windup' || this.phase.phase === 'lock';
     for (let i = 0; i < 2; i++) {
       const s = i ? -1 : 1; // + = the right one
       const c = this.clack[i];
       const w = t * (1.05 + 0.13 * i) + i * 2.4;
-      // one opens while the other closes, and their points draw little circles; in the light they spread, and shiver
-      let open = 9 * Math.sin(w) + 4 * Math.sin(w * 2.7 + 1) + 7 * hungry;
-      open = mix(open, 24 + 2.2 * Math.sin(t * 39 + i), lit * 0.85) + 10 * pull - 12 * draw;
-      if (dead) open = -6;
+      // half closed before its face, both points on you (HALF). One opens a little while the other closes; in the light they shiver
+      let open = 5 * Math.sin(w) + 2.5 * Math.sin(w * 2.7 + 1) - 2 * hungry;
+      open = mix(open, 5 + 1.6 * Math.sin(t * 39 + i), lit * 0.85) + 7 * pull - 7 * draw;
+      if (dead) open = -4;
       if (dt > 0) spring(c, open, 19, 0.42, dt);
       const lift = dead ? -16 : 7 * Math.sin(w * 0.83 + 1.7) * (1 - 0.6 * lit) + 9 * lit - 8 * draw;
       const k = (this.lift ||= [S(), S()])[i];
       if (dt > 0) spring(k, lift, 8, 0.5, dt);
-      const q = A.tusks[i].quaternion;
-      write(q, mul(mul(read(q), about(0, 1, 0, -s * clamp(c.x, -30, 40) * D)), mul(about(1, 0, 0, clamp(k.x, -22, 22) * D), about(0, 0, 1, s * 7 * Math.sin(w * 0.6) * D))));
+      // what the hunt does with them (The Lantern's masonMandibles.js): aims them, and tears them open only to strike
+      const M = this.view.mandibles;
+      const yaw = clamp(HALF - c.x + (M.aim[i] - M.open * 0.5 * (M.open < 0 || wind ? 1 : 0.25)) / D, -34, 31);
+      write(A.tusks[i].quaternion, mul(about(0, 1, 0, s * yaw * D), mul(about(1, 0, 0, clamp(5 + k.x, -18, 22) * D), about(0, 0, 1, s * 7 * Math.sin(w * 0.6) * D))));
     }
     if (this.palps.length < 4) return;
     for (let i = 0; i < 2; i++) {

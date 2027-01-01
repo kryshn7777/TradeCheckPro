@@ -18,7 +18,7 @@ export const KEYS = [
   ['Torch grip, at the rope', 'haul yourself up'],
   ['A / B', 'jump, up / crouch, down'],
   ['X', 'throw a flare'],
-  ['Torch trigger', 'lamp on, off'],
+  ['Torch trigger', 'torch on, off; hold it: new battery'],
   ['Y', 'this menu'],
 ];
 
@@ -331,11 +331,11 @@ export class Wrist {
     this.key = '';
   }
 
-  show(p, depth, flares, dt) {
+  show(p, depth, flares, dt, cell) {
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.15;
-    const key = `${Math.max(0, Math.round(depth))}|${flares}|${Math.round(p.health / 4)}|${Math.round((p.wind / 9) * 24)}`;
+    const key = `${Math.max(0, Math.round(depth))}|${flares}|${Math.round(p.health / 4)}|${Math.round((p.wind / 9) * 24)}|${cell ? `${Math.ceil(cell.cell * 24)}${cell.spares.map((c) => Math.ceil(c * 4)).join('')}${cell.changing > 0}` : ''}`;
     if (key === this.key) return;
     this.key = key;
     const { g, t } = this.s;
@@ -364,8 +364,25 @@ export class Wrist {
       g.fillStyle = c;
       g.fillRect(20, y, 216 * Math.max(0, Math.min(1, k)), 14);
     };
-    bar(112, p.health / 100, RED);
-    bar(140, p.wind / 9, p.wind < 2.7 ? RED : INK);
+    bar(126, p.health / 100, RED);
+    bar(148, p.wind / 9, p.wind < 2.7 ? RED : INK);
+    if (cell) {
+      // the torch's battery, and the ones in your pocket
+      const k = cell.changing > 0 ? 0 : cell.cell;
+      const c = k < 0.25 ? RED : INK;
+      g.strokeStyle = c;
+      g.lineWidth = 2.5;
+      g.strokeRect(21, 99, 62, 17);
+      g.fillStyle = c;
+      g.fillRect(85, 104, 4, 7);
+      g.fillRect(24, 102, 56 * k, 11);
+      cell.spares.forEach((v, i) => {
+        g.fillStyle = '#2a251e';
+        g.fillRect(100 + i * 15, 99, 9, 17);
+        g.fillStyle = DIM;
+        g.fillRect(100 + i * 15, 116 - 17 * v, 9, 17 * v);
+      });
+    }
     t.needsUpdate = true;
   }
 }

@@ -10,7 +10,8 @@ const S = new THREE.Sphere();
 const M = new THREE.Matrix4();
 const F = new THREE.Frustum();
 
-const BAND = [0.8, 1.6, 2.4, 4.2]; // where levels of detail give way to one another: times `near`
+const BAND = [0.8, 1.6, 2.4, 4.2]; // where levels of detail turn into one another: times `near`
+export const WIDE = 6.8; // metres: no cell is wider (light.mjs says how wide they are; test.mjs asks)
 const GROW = 1.2; // seconds until a room that has just been loaded is all there
 
 /** many ranges of one index buffer, drawn in one go (three.js draws anything that says it is a BatchedMesh this way; our shaders need nothing else of it) */
@@ -47,53 +48,39 @@ class Lots extends Ranges {
     super(geometry, material, name, chunks.length);
     this.cells = chunks.map((c) => ({
       c: new THREE.Vector3(c[2], c[3], c[4]),
+      h: new THREE.Vector3(c[11], c[12], c[13]),
       r: c[5],
-      at: [[c[0], c[1]], c.length > 7 ? [c[7], c[8]] : [c[0], c[1]], c.length > 7 ? [c[9], c[10]] : [c[0], c[1]]],
+      at: [[c[0], c[1]], [c[7], c[8]], [c[9], c[10]]],
       lod: -1,
       d: 0,
     }));
     const n = chunks.length;
     this.sun = { s: new Int32Array(n), c: new Int32Array(n), n: 0 };
     this.order = this.cells.slice();
-    // what lies where one level of detail gives way to the next: each level by itself, and each leaves out the grains the other draws (look.js, CHANGE)
-    this.change = material.userData.change.map((m, i) => new Ranges(geometry, m, `${name}:${i}`, n));
-    for (const c of this.change) c.visible = false;
-    this.grow = material.userData.grow;
+    this.grow = material.uniforms.uGrow;
   }
 
   /**
-   * what either eye can see, the nearest first. `far`: how far the lamp reaches; `band`: where the first level of detail begins to give way to the second, where it is gone,
-   * and the same for the second and the third, in metres from the head. Nothing ever changes at once: a grain of rock goes over to the next level when its own distance says so.
-   * grown: 0..1, how much of a room that has just been loaded is there. Gives back how many triangles that is for one eye.
+   * what either eye can see, the nearest first. `far`: how far the lamp reaches; `band`: from where to where the first level of detail turns into the second, and the second
+   * into the third, in metres from the head. That is done corner by corner (look.js, MELT): a cell changes over once its nearest corner is beyond the end of that, when there is
+   * nothing left to change. grown: 0..1, how much of a room that has just been loaded is there. Gives back how many triangles that is for one eye.
    */
   pick(frusta, p, far, band, grown) {
     const l = this.eye;
-    const [a0, a1, b0, b1] = band;
     l.n = l.sum = 0;
-    for (const c of this.change) c.eye.n = c.eye.sum = 0;
     this.grow.value = grown;
-    for (const c of this.cells) c.d = c.c.distanceTo(p) - c.r;
+    for (const c of this.cells) c.d = Math.hypot(Math.max(0, Math.abs(p.x - c.c.x) - c.h.x), Math.max(0, Math.abs(p.y - c.c.y) - c.h.y), Math.max(0, Math.abs(p.z - c.c.z) - c.h.z));
     this.order.sort((a, b) => a.d - b.d);
     for (const c of this.order) {
-      const from = Math.max(0, c.d);
-      const to = c.d + 2 * c.r;
-      c.lod = from < a0 + (a1 - a0) * 0.7 ? 0 : from < b0 + (b1 - b0) * 0.7 ? 1 : 2; // (its shadow's: once the nearest corner has melted into the next)
+      c.lod = c.d < band[1] ? 0 : c.d < band[3] ? 1 : 2;
       if (c.d > far) continue;
       S.center.copy(c.c);
       S.radius = c.r;
       if (frusta.length && !frusta.some((f) => f.intersectsSphere(S))) continue;
-      const is = [from < a1, to > a0 && from < b1, to > b0];
-      if (grown >= 1 && !this.show && is[0] + is[1] + is[2] === 1) this.put(l, c.at[is.indexOf(true)]);
-      else is.forEach((q, i) => q && this.put(this.change[i].eye, c.at[i]));
+      this.put(l, c.at[c.lod]);
     }
     this.list(l);
-    let sum = l.sum;
-    for (const c of this.change) {
-      c.list(c.eye);
-      c.visible = c.eye.n > 0;
-      sum += c.eye.sum;
-    }
-    return sum;
+    return l.sum;
   }
 
   onBeforeShadow(renderer, object, camera, lamp) {
@@ -106,7 +93,7 @@ class Lots extends Ranges {
       S.radius = c.r;
       const d = Math.hypot(c.c.x - x[12], c.c.y - x[13], c.c.z - x[14]) - c.r;
       if (d > 26 || !F.intersectsSphere(S)) continue;
-      // (the shadow is that of the very rock one sees: a coarser one would lie beside it, in teeth)
+      // (the shadow is that of the very rock one sees, on its way to the next level too: a coarser one would lie beside it, in teeth)
       this.put(l, c.at[c.lod < 0 ? 2 : c.lod]);
     }
     this.list(l);
@@ -137,7 +124,7 @@ export class HeadRooms extends Rooms {
     this.live.set(i, slot);
     slot.wait = (async () => {
       const room = this.cave.rooms[i];
-      const { head, pos, nor, lit, mix, way, ix, more } = await readAside(`${this.base}vr/${room.id}.bin.gz`);
+      const { head, pos, nor, lit, mix, to, toN, toL, toM, ix, more } = await readAside(`${this.base}vr/${room.id}.bin.gz`);
       if (this.live.get(i) !== slot) return;
       const f = { head, at: (k, T) => new T(more[k].buffer, 0, more[k].byteLength / T.BYTES_PER_ELEMENT) };
       const g = new THREE.BufferGeometry();
@@ -145,13 +132,15 @@ export class HeadRooms extends Rooms {
       g.setAttribute('aNor', new THREE.BufferAttribute(new Int8Array(nor.buffer), 4, true));
       g.setAttribute('aLight', new THREE.BufferAttribute(new Uint8Array(lit.buffer), 4, true));
       g.setAttribute('aMix', new THREE.BufferAttribute(new Uint8Array(mix.buffer), 4, true));
-      const to = new THREE.InterleavedBuffer(new Int8Array(way.buffer), 12);
-      ['aTo', 'aToN', 'aToL'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(to, 4, i * 4, true)));
+      g.setAttribute('aTo', new THREE.BufferAttribute(new Uint16Array(to.buffer), 4, true));
+      g.setAttribute('aToN', new THREE.BufferAttribute(new Int8Array(toN.buffer), 4, true));
+      g.setAttribute('aToL', new THREE.BufferAttribute(new Uint8Array(toL.buffer), 4, true));
+      g.setAttribute('aToM', new THREE.BufferAttribute(new Uint8Array(toM.buffer), 4, true));
       g.setIndex(new THREE.BufferAttribute(ix, 1));
       const lo = new THREE.Vector3(...head.min);
       const size = new THREE.Vector3(...head.max).sub(lo);
       g.boundingSphere = new THREE.Sphere(lo.clone().addScaledVector(size, 0.5), size.length() / 2);
-      for (const k in g.attributes) (g.attributes[k].data || g.attributes[k]).onUpload(free);
+      for (const k in g.attributes) g.attributes[k].onUpload(free);
       g.index.onUpload(free);
       await this.bring(g);
       if (this.live.get(i) !== slot) return void g.dispose();
@@ -163,11 +152,9 @@ export class HeadRooms extends Rooms {
         if (!c.length) continue;
         const m = new Lots(g, this.look[cr ? 'crystal' : 'rock'](room, lo, size), c, `${head.id}:${cr}`);
         m.customDepthMaterial = this.look.depth(lo, size);
-        m.show = this.show;
         m.castShadow = true;
         m.renderOrder = -2;
         group.add(m);
-        for (const q of m.change) group.add((q.renderOrder = -2, q));
         slot.lots.push(m);
       }
       slot.group = group;
@@ -183,7 +170,7 @@ export class HeadRooms extends Rooms {
   /** to the graphics card, one list a picture (all at once, twelve megabytes, one sees it stand still) */
   async bring(g) {
     if (!this.soft) return;
-    for (const k of [...Object.keys(g.attributes).filter((q) => q !== 'aToN' && q !== 'aToL'), 'index']) {
+    for (const k of [...Object.keys(g.attributes), 'index']) {
       const one = new THREE.BufferGeometry();
       if (k === 'index') one.setIndex(g.index);
       else one.setAttribute(k, g.attributes[k]);
@@ -212,7 +199,7 @@ export class HeadRooms extends Rooms {
     const o = new THREE.Vector3();
     const { rooms } = this.cave;
     const all = [rooms.find((r) => r.look.flow > 0), rooms.find((r) => !(r.look.flow > 0))].filter(Boolean).map((r) => this.look.rock(r, o, o));
-    for (const m of [...all, this.look.crystal(rooms[0], o, o)].flatMap((q) => [q, q.userData.change[0]])) {
+    for (const m of [...all, this.look.crystal(rooms[0], o, o)]) {
       const q = new Ranges(g, m, 'stay', 1);
       q.visible = false;
       this.scene.add(q);
@@ -225,7 +212,6 @@ export class HeadRooms extends Rooms {
 
   drop(i) {
     for (const m of this.live.get(i)?.lots || []) {
-      for (const q of m.change) q.material.dispose();
       m.material.dispose();
       m.customDepthMaterial.dispose();
     }
@@ -248,6 +234,9 @@ export class HeadRooms extends Rooms {
     const want = this.near * this.slim;
     this.reach = still || this.reach === undefined ? want : this.reach + Math.max(-dt * 0.9, Math.min(dt * 0.9, want - this.reach)); // (slowly: nobody should see it)
     BAND.forEach((k, i) => (this.band[i] = k * this.reach));
+    // (a cell still at its finest has no corner where the next change begins: each corner knows only one way to go)
+    this.band[2] = Math.max(this.band[2], this.band[1] + WIDE);
+    this.band[3] = Math.max(this.band[3], this.band[2] + 1.2 * this.reach + 0.6);
     this.ease.forEach((v, i) => (this.ease[i] = still ? 1 : Math.max(0, Math.min(1, v + (this.rich > (i ? 0.5 : 1.5) ? dt : -dt) / 1.6))));
     uHead.value.copy(cam);
     uBand.value.fromArray(this.band);

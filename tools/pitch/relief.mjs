@@ -167,7 +167,8 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
       const q = [0, 1, 2].map((k) => (p[a * 3 + k] + p[b * 3 + k]) / 2);
       const long = Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3 + 1], p[a * 3 + 2] - p[b * 3 + 2]);
       let v = -1;
-      if (long > fine(q) * (out.kind[a] === 2 ? 2.3 : 1.35)) {
+      // (a straw is what it is, and so is a curtain. It is the edge that is asked, never the triangle: whoever shares it must get the same answer, or the stone splits open there)
+      if (long > fine(q) * (out.kind[a] === 2 ? 2.3 : 1.35) && !(out.kind[a] === 2 && out.thin[a] + out.thin[b] > 140)) {
         v = half(a, b, rim.has(key) || (out.lock[a] && out.lock[b]));
         if (rim.has(key)) newRim.add(edge(a, v)).add(edge(v, b));
       }
@@ -177,10 +178,6 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
     let more = 0;
     for (let i = 0; i < t.length; i += 3) {
       const [a, b, c] = [t[i], t[i + 1], t[i + 2]];
-      if (out.kind[a] === 2 && out.thin[a] > 70) {
-        next.push(a, b, c); // (a straw is what it is, and so is a curtain)
-        continue;
-      }
       const x = cut(a, b);
       const y = cut(b, c);
       const z = cut(c, a);
@@ -262,6 +259,15 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
     h += floor * (g - h);
     if (!(look.flow > 0) && ex > 0.3) h += smooth(ex, 0.3, 0.7) * (1 - floor) * smooth(nn[1], 0.1, 0.6) * (height(H, 4 + look.extra, 1 / S.close[look.extra], at, nn) * 1.4 - h);
     h = Math.max(-0.16, Math.min(0.12, h)) * out.mass[v];
+    // (a thin shelf would be turned inside out, and a crack closed: no more than a third of what is there, on this side and on that)
+    if (kd[v] === 0 && Math.abs(h) > 0.015) {
+      const side = h < 0 ? -1 : 1;
+      for (const t of [0.07, 0.13, 0.2, 0.28, 0.38, 0.5])
+        if (dist(at[0] + nn[0] * side * t, at[1] + nn[1] * side * t, at[2] + nn[2] * side * t) * side < 0) {
+          h = side * Math.min(Math.abs(h), t * 0.3);
+          break;
+        }
+    }
     most = Math.max(most, Math.abs(h));
     for (let k = 0; k < 3; k++) to[v * 3 + k] += nn[k] * h;
   }

@@ -5,7 +5,7 @@
 import { unpack } from '../cave.js';
 import { MeshoptDecoder } from '../../../abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
-/** { head, pos, nor, lit, mix, way, ix, more: { name: bytes } } */
+/** { head, pos, nor, lit, mix, to, toN, toL, toM, ix, more: { name: bytes } } */
 export async function read(url) {
   const f = await unpack(url);
   await MeshoptDecoder.ready;
@@ -34,12 +34,24 @@ export async function read(url) {
     lit[v] = w[a + 3];
     mix[v] = w[a + 4];
   }
-  const way = new Uint8Array(n * 12);
-  MeshoptDecoder.decodeVertexBuffer(way, n, 12, f.at('m', Uint8Array));
+  // what every corner becomes on the next level of detail (tools/pitch/light.mjs): that one's place, and there its level; its direction, its light, what it is made of
+  const w4 = new Uint8Array(n * 4);
+  MeshoptDecoder.decodeVertexBuffer(w4, n, 4, f.at('m', Uint8Array));
+  const into = new Uint32Array(w4.buffer);
+  const to = new Uint32Array(n * 2);
+  const [toN, toL, toM] = [0, 1, 2].map(() => new Uint32Array(n));
+  for (let v = 0; v < n; v++) {
+    const a = into[v] >>> 2;
+    to[v * 2] = pos[a * 2];
+    to[v * 2 + 1] = (pos[a * 2 + 1] & 0xff00ffff) | ((into[v] & 3) << 16);
+    toN[v] = nor[a];
+    toL[v] = lit[a];
+    toM[v] = mix[a];
+  }
   // (what else is in it, small things: the glow-worms' places)
   const more = {};
   for (const k in head.at) if (!['v', 'i', 'm'].includes(k)) more[k] = f.at(k, Uint8Array).slice();
-  return { head, pos, nor, lit, mix, way, ix, more };
+  return { head, pos, nor, lit, mix, to, toN, toL, toM, ix, more };
 }
 
 let worker;

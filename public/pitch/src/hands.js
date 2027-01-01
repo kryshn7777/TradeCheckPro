@@ -71,6 +71,7 @@ export class Hands {
     this.walk = 0;
     this.grip = 0;
     this.show = 0;
+    this.change = 0; // 0..1: the battery is being changed
     this.muzzle = new THREE.Vector3();
   }
 
@@ -191,8 +192,12 @@ export class Hands {
     const t = this.grip;
     this.left.position.set(-0.235 + sway + this.lag.x + t * 0.07, -0.205 - step - down + this.lag.y + t * 0.13, -0.40 + this.kick * 0.07 - t * 0.12);
     this.left.rotation.set(0.10 + this.kick * 0.32 + this.lag.y * 1.5 + t * 0.55, -0.13 + this.lag.x * 1.5 - t * 0.3, 0.10 + t * 0.25);
-    this.right.position.set(0.225 + sway + this.lag.x, -0.215 - step * 0.8 - down + this.lag.y, -0.37);
-    this.right.rotation.set(0.03 + this.lag.y * 1.5, 0.05 + this.lag.x * 1.5, -0.08);
+    const c = this.change; // (it goes down to the other hand, turned on its side, and comes up again)
+    this.right.position.set(0.225 + sway + this.lag.x - 0.07 * c, -0.215 - step * 0.8 - down + this.lag.y - 0.075 * c, -0.37 + 0.03 * c);
+    this.right.rotation.set(0.03 + this.lag.y * 1.5 + 0.5 * c, 0.05 + this.lag.x * 1.5 + 0.35 * c, -0.08 + 0.55 * c);
+    this.left.position.x += 0.1 * c;
+    this.left.position.y += 0.03 * c;
+    this.left.rotation.y -= 0.3 * c;
     const [L, R] = this.mix;
     L.act.Trigger?.setEffectiveWeight(this.kick);
     L.act.Open?.setEffectiveWeight(t);

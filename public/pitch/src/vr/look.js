@@ -4,7 +4,6 @@
  * eye and rock, the sun's column, the torch's beam in the mist) is worked out per corner, what one sees up close per pixel, noise comes out of a small 3D picture.
  */
 import * as THREE from 'three';
-import { BLUE } from './blue.js';
 import { GRADE } from '../grade.js';
 import { shared, noiseFrom, GORE, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, roomLook } from '../rock.js';
 
@@ -82,24 +81,24 @@ export const sky = {
 };
 
 /**
- * from one level of detail to the next (tools/pitch/melt.mjs): as you step back every corner the coarser level does without is led to where that runs, with its
- * direction and its light; once it is there the two look the same, and then grain by grain the other one takes over (CHANGE)
+ * from one level of detail to the next (tools/pitch/fold.mjs): every corner of a finer level knows which corner of the coarser one it becomes. As you step back it goes there,
+ * with its direction, its light and what it is made of. By the time the coarser level takes its place (lots.js) the two are the same surface: nothing to see, nothing to hide
  */
 const MELT = /* glsl */ `
-attribute vec4 aTo; uniform vec2 uMelt; uniform vec3 uHead; uniform vec4 uBand;
-float melted(vec3 p){ float d = distance(p, uHead); return aTo.w < .004 ? 0. : aTo.w < .012 ? smoothstep(uBand.x, mix(uBand.x, uBand.y, .7), d) : smoothstep(uBand.z, mix(uBand.z, uBand.w, .7), d); }
-#define WAY (aTo.xyz * (aTo.w < .012 ? uMelt.x : uMelt.y))`;
+attribute vec4 aTo; uniform vec3 uHead; uniform vec4 uBand; // (where that happens: from, to, from, to, in metres from the head, the same for both eyes)
+float melted(vec3 p){ float d = distance(p, uHead), l = mod(aTo.w * 65535. + .5, 256.); return l < 1. ? smoothstep(uBand.x, uBand.y, d) : l < 2. ? smoothstep(uBand.z, uBand.w, d) : 0.; }`;
 
 const VERT = /* glsl */ `
 attribute vec4 aPos, aNor, aLight, aMix;
 uniform vec3 uLo, uSize;
-#ifdef FADE
-attribute vec4 aToN, aToL;
+attribute vec4 aToN, aToL, aToM;
 ${MELT}
-#endif
 varying highp vec3 vW; varying vec3 vN; varying vec4 vLight, vMix; varying vec3 vK; varying vec4 vAir; varying vec4 vSlow;
 #ifdef CRYSTAL
 flat varying vec3 vAx;
+#endif
+#ifdef SHOW
+varying float vLevel;
 #endif
 uniform vec3 uLampPos, uLampDir, uLampCol, uAmb, uSun; uniform float uTime, uMist, uSunOn, uLampOn; uniform vec4 uFall;
 ${NOISE3}
@@ -127,12 +126,12 @@ vec4 haze(vec3 o, vec3 p){
 }
 void main(){
   vec3 p = uLo + aPos.xyz * uSize; float k = aPos.w * 65535. + .5, b = floor(k / 256.);
-  vN = aNor.xyz; vLight = aLight; vMix = aMix;
-  #ifdef FADE
-  float m = melted(p); p += WAY * m; vN += aToN.xyz * 2. * m; vLight += aToL * m;
+  float m = melted(p); p = mix(p, uLo + aTo.xyz * uSize, m); vN = mix(aNor.xyz, aToN.xyz, m); vLight = mix(aLight, aToL, m); vMix = mix(aMix, aToM, m);
+  #ifdef SHOW
+  vLevel = floor(mod(aTo.w * 65535. + .5, 256.));
   #endif
   vW = p;
-  float kd = floor(mod(k, 256.) / 64. + .002); vK = vec3(kd + (mod(k, 256.) - kd * 64.) / 91., max(aNor.w, 0.), (b - 128.) / 127.); // (what is left over: which loose stone, stones.js)
+  float kd = floor(mod(k, 256.) / 64. + .002); vK = vec3(kd + (mod(k, 256.) - kd * 64.) / 91., max(mix(aNor.w, aToN.w, m), 0.), (mix(b, floor((aTo.w * 65535. + .5) / 256.), m) - 128.) / 127.); // (what is left over: which loose stone, stones.js)
   #ifdef CRYSTAL
   vAx = aMix.xyz * 2. - 1. + (vec3(b, aNor.w * 127. + 127., aMix.w * 255.) - vec3(128., 127., 128.)) / 32385.;
   #endif
@@ -146,24 +145,12 @@ varying highp vec3 vW; varying vec3 vN; varying vec4 vLight, vMix; varying vec3 
 uniform vec3 uLampPos, uLampDir, uLampCol; uniform float uTime, uLampOn, uExp;
 uniform vec3 uGlowP[4]; uniform vec3 uGlowC[4]; uniform int uGlows;
 uniform sampler2DShadow tShade; uniform sampler2D tCookie; uniform mat4 uShadeM; uniform float uShadePx, uBias;
-uniform vec3 uHead; uniform vec4 uBand; // where levels of detail give way: from, to, from, to, in metres from the head (the same for both eyes)
-// two levels of detail share the rock between them, grain by grain: what one leaves out, the other draws. Further off, more and more grains are the coarser one's.
-// (not before the finer one has melted into the shape of the coarser, MELT: a grain that lies a little deeper would be in the other's shadow, a black dot.
-// And what comes begins a hand's breadth early: the two do not lie quite in one place, and there must be no holes)
-#ifdef FADE
-uniform float uLod, uGrow; uniform sampler2D tBlue;
-#define CHANGE { float hd = distance(vW, uHead), ig = texelFetch(tBlue, ivec2(gl_FragCoord.xy) & 63, 0).r * .996 + .002; \
-  vec2 at = vec2(smoothstep(mix(uBand.x, uBand.y, .68), uBand.y, hd), smoothstep(mix(uBand.z, uBand.w, .68), uBand.w, hd)), on = vec2(smoothstep(mix(uBand.x, uBand.y, .68), uBand.y, hd + .1), smoothstep(mix(uBand.z, uBand.w, .68), uBand.w, hd + .24)); \
-  if ((uLod < .5 && ig < at.x) || (uLod > .5 && uLod < 1.5 && (ig >= on.x || ig < at.y)) || (uLod > 1.5 && ig >= on.y)) discard; }
+uniform vec3 uHead; uniform vec4 uBand; uniform float uGrow;
+#ifdef SHOW
+varying float vLevel;
+#define SHOWN gl_FragColor.rgb = gl_FragColor.rgb * .6 + (vLevel < .5 ? vec3(.0, .30, .05) : vLevel < 1.5 ? vec3(.0, .08, .42) : vec3(.42, .02, .0));
 #else
-#define CHANGE
-#endif
-#if defined(FADE) && !defined(SHOW)
 #define SHOWN gl_FragColor.rgb *= uGrow; // (a room that has just been loaded comes up out of the dark, as if the light had only now got there)
-#elif defined(SHOW)
-#define SHOWN gl_FragColor.rgb = gl_FragColor.rgb * .6 + (uLod < .5 ? vec3(.0, .30, .05) : uLod < 1.5 ? vec3(.0, .08, .42) : vec3(.42, .02, .0));
-#else
-#define SHOWN
 #endif
 ${NOISE3}
 ${AMBIENT}
@@ -392,7 +379,6 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   return sum;
 }
 void main(){
-  CHANGE
   vec3 V = cameraPosition - vW, dx = dFdx(vW), dy = dFdy(vW); float far = length(V); V /= far; gN = normalize(vN);
   vec3 l; float ln; vec3 T = torch(gN, l, ln), b = vLight.rgb * vLight.rgb * 4. + bounce(vW, gN) * mix(vLight.a, 1., .06); vec3 own = mix(uMeC, uMeF, step(.5, vMix.y)) * uTint * .62; float lit = reach(T, b, own);
   vec3 sum = (b * .9 + T * max(ln, 0.) * .3183) * own; if (lit > NIGHT) sum = mix(sum, stone(V, far, dx, dy, T, l, lit), min(1., lit / NIGHT - 1.));
@@ -408,7 +394,6 @@ const CRYSTAL = /* glsl */ `
 ${LIGHT}
 flat varying vec3 vAx;
 void main(){
-  CHANGE
   vec3 V = cameraPosition - vW; float far = length(V); V /= far;
   vec3 gN = normalize(vN), ax = normalize(vAx), ac = normalize(cross(ax, gN) + 1e-5), cr = cross(ax, ac);
   float id = floor(fract(dot(floor(ax * 60. + .5), vec3(.137, .391, .713))) * 200.), along = dot(vW, ax), across = dot(vW, ac), fine = 1. - smoothstep(2., 9., far);
@@ -433,13 +418,6 @@ void main(){
   #include <colorspace_fragment>
   SHOWN
 }`;
-
-/** blue noise as a picture */
-function grain() {
-  const t = new THREE.DataTexture(Uint8Array.from(atob(BLUE), (c) => c.charCodeAt(0)), 64, 64, THREE.RedFormat);
-  t.needsUpdate = true;
-  return t;
-}
 
 /** the colour of every scanned stone as a whole: asked of the pictures once, not for every point on the glass */
 function means(renderer, u) {
@@ -475,15 +453,8 @@ export function looks(stone, cave, tier, renderer) {
   const mean = means(renderer, stone.u);
   const inv = (v) => 1 / v;
   if (!tier.full) for (const t of Object.values(stone.u)) t.value.anisotropy = Math.min(4, t.value.anisotropy); // (each of these costs four looks at a picture, on a slope)
-  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 }, uRich: { value: 2 }, uBias: { value: 0.00025 }, uMelt: { value: new THREE.Vector2(0.16, 0.5) }, uHead: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector4(1, 2, 3, 4) }, uEase: { value: new THREE.Vector2(1, 1) } };
-  const tBlue = { value: grain() };
-  // the same stone where levels of detail give way to one another: one for every level (lots.js)
-  const pair = (m) => {
-    const grow = (m.userData.grow = { value: 1 });
-    m.userData.change = [0, 1, 2].map((k) => Object.assign(new THREE.ShaderMaterial({ vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, defines: { ...m.defines, FADE: 1, ...(tier.show ? { SHOW: 1 } : {}) }, uniforms: { ...m.uniforms, tBlue, uGrow: grow, uLod: { value: k } } }), { userData: { eye: true }, name: m.name }));
-    return m;
-  };
-  const made = (fragmentShader, defines, uniforms) => Object.assign(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, defines: { ...n, ...defines }, uniforms: { ...base, ...uniforms } }), { userData: { eye: true } }); // (toEye has nothing to add)
+  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 }, uRich: { value: 2 }, uBias: { value: 0.00025 }, uHead: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector4(1, 2, 3, 4) }, uEase: { value: new THREE.Vector2(1, 1) } };
+  const made = (fragmentShader, defines, uniforms) => Object.assign(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, defines: { ...n, ...(tier.show ? { SHOW: 1 } : {}), ...defines }, uniforms: { ...base, uGrow: { value: 1 }, ...uniforms } }), { userData: { eye: true } }); // (toEye has nothing to add)
   return {
     base,
     rock(room, lo, size) {
@@ -498,17 +469,17 @@ export function looks(stone, cave, tier, renderer) {
         uMeC: { value: mean[0][L.a] }, uMeD: { value: mean[1][L.d] }, uMeF: { value: mean[1][L.floor] },
       });
       m.name = `rock:${room.id}`;
-      return pair(m);
+      return m;
     },
     crystal(room, lo, size) {
       const m = made(CRYSTAL, { CRYSTAL: 1 }, { uLo: { value: lo }, uSize: { value: size } });
       m.name = 'crystal';
-      return pair(m);
+      return m;
     },
     depth(lo, size) {
       return new THREE.ShaderMaterial({
-        uniforms: { uLo: { value: lo }, uSize: { value: size }, uMelt: base.uMelt, uHead: base.uHead, uBand: base.uBand },
-        vertexShader: `attribute vec4 aPos; uniform vec3 uLo, uSize; ${MELT}\nvoid main(){ vec3 p = uLo + aPos.xyz * uSize; gl_Position = projectionMatrix * viewMatrix * vec4(p + WAY * melted(p), 1.); }`,
+        uniforms: { uLo: { value: lo }, uSize: { value: size }, uHead: base.uHead, uBand: base.uBand },
+        vertexShader: `attribute vec4 aPos; uniform vec3 uLo, uSize; ${MELT}\nvoid main(){ vec3 p = uLo + aPos.xyz * uSize; gl_Position = projectionMatrix * viewMatrix * vec4(mix(p, uLo + aTo.xyz * uSize, melted(p)), 1.); }`,
         fragmentShader: '#include <packing>\nvoid main(){ gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }',
       });
     },

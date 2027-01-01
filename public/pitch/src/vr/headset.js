@@ -302,6 +302,9 @@ export class Headset {
     o.pause = L.hit(5) || R.hit(6) || L.hit(6);
     o.flare = L.hit(4);
     o.lamp = B.hit(0);
+    // (held: the battery)
+    this.long = B.down(0) ? (this.long || 0) + dt : 0;
+    o.cell = this.long > 0.55 && this.long - dt <= 0.55;
     o.hook = T.hit(0);
     // the launcher points for itself
     V.set(0, 0, -1).applyQuaternion(T.q);
@@ -487,7 +490,7 @@ export class Headset {
         this.right.pulse(0.1 + 0.4 * k, 60);
       }
     }
-    this.wrist.show(p, g.cave.spawn[1] - p.y, g.flares, dt);
+    this.wrist.show(p, g.cave.spawn[1] - p.y, g.flares, dt, g.cell);
     this.note.frame(dt, this.s.camera);
     this.panel.frame(dt, this.hands, this.set.hook === 'left' ? this.right : this.left);
   }

@@ -13,9 +13,12 @@ import { Sound } from '../../public/pitch/src/sound.js';
 import { Shake } from '../../public/pitch/src/shake.js';
 import { Fear, GESTURES, rotate } from '../../public/pitch/src/mason-fear.js';
 import { Appendages } from '../../public/abyssal-tether-3d/src/render/mason/masonAppendages.js';
+import { blockScales, computeFrames } from '../../public/abyssal-tether-3d/src/render/mason/masonPose.js';
+import { CaveLegs, LONG, pace } from '../../public/pitch/src/mason-legs.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
+const WIDE = Number(/export const WIDE = ([\d.]+)/.exec(fs.readFileSync(new URL('../../public/pitch/src/vr/lots.js', import.meta.url), 'utf8'))[1]);
 const net = loadNav();
 const nav = CaveNav.from(c, net);
 const none = { fx: 0, fz: 0 };
@@ -100,8 +103,8 @@ test("a headset's rooms: light, whole, and the same rock", () => {
     for (let i = 0; i < index; i++) if (ix[i] >= n) assert.fail(`${r.id}: a corner that is not there`);
     const T = [1, 8, 10].map((k) => chunks.reduce((a, q) => a + q[k], 0) / 3);
     T.forEach((t, k) => (most[k] = Math.max(most[k], t)));
-    assert.ok(T[0] > 4e5 && T[0] < 7e5 && T[1] < T[0] * 0.5 && T[2] < T[1] * 0.4, `${r.id}: ${T}`);
-    for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[b] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
+    assert.ok(T[0] > 4e5 && T[0] < 6.8e5 && T[1] < T[0] * 0.4 && T[2] < T[1] * 0.4, `${r.id}: ${T}`);
+    for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[1] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
     // how far the rock one sees is from the rock one bumps into, against the rooms of the screen version: the ground the same, walls by what relief.mjs cuts into them
     const full = readPack(r.id);
     const was = away(full.head, Uint8Array.from(full.at('v', Uint8Array)), full.at('i', Uint32Array), full.head.chunks.filter((q) => !q.at(-1)), 30);
@@ -262,26 +265,114 @@ test('the Mason never goes out like a light: what you see of it runs off, three 
   return `${runs} times off at ${quick.toFixed(0)} m/s, ${((sunk / parts) * 100).toFixed(1)} % of its body in the rock`;
 });
 
-test('a level of detail melts into the next: every corner knows where the coarser rock is, and it is not far', () => {
-  let worst = 0;
+test('a level of detail turns into the next without a seam: its corners where they go, it is the coarser rock, triangle for triangle', () => {
   let moved = 0;
   let all = 0;
+  let wide = 0;
   for (const r of c.rooms) {
     const { head, at } = readPack(`vr/${r.id}`);
-    const m = new Uint8Array(head.verts * 12);
-    MeshoptDecoder.decodeVertexBuffer(m, head.verts, 12, at('m', Uint8Array));
-    const d = new DataView(m.buffer);
-    for (let i = 0; i < head.verts; i += 7) {
-      const a = [0, 1, 2].map((o) => d.getInt8(i * 12 + o) / 127);
-      assert.ok(m[i * 12 + 3] <= 2, 'a level that is not there');
-      const far = Math.hypot(...a);
-      worst = Math.max(worst, far);
-      moved += far > 1e-4;
-      all++;
+    const m = new Uint8Array(head.verts * 4);
+    MeshoptDecoder.decodeVertexBuffer(m, head.verts, 4, at('m', Uint8Array));
+    const ix = new Uint32Array(head.index);
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), head.index, 4, at('i', Uint8Array));
+    const V = new Uint8Array(head.verts * 20);
+    MeshoptDecoder.decodeVertexBuffer(V, head.verts, 20, at('v', Uint8Array));
+    const P = new Uint16Array(V.buffer);
+    const to = new Uint32Array(m.buffer);
+    const lo = head.min;
+    const q = [0, 1, 2].map((a) => (head.max[a] - lo[a]) / 65535);
+    wide = Math.max(wide, head.wide);
+    const name = (a, b, d) => (a < b && a < d ? `${a},${b},${d}` : b < d ? `${b},${d},${a}` : `${d},${a},${b}`); // (turned, never turned over)
+    for (const [n, g] of head.chunks.entries()) {
+      if (g[6]) continue;
+      const level = [[g[0], g[1]], [g[7], g[8]], [g[9], g[10]]];
+      // (the headset asks how far the cell is, not how far its corners are: none may lie outside)
+      for (let i = g[0]; i < g[0] + g[1]; i += 11) for (let a = 0; a < 3; a++) assert.ok(Math.abs(lo[a] + P[ix[i] * 10 + a] * q[a] - g[2 + a]) <= g[11 + a] + 0.006, `${r.id}: a corner outside its cell`);
+      for (let k = 0; k < 2; k++) {
+        const next = new Set();
+        for (let i = level[k + 1][0]; i < level[k + 1][0] + level[k + 1][1]; i += 3) next.add(name(ix[i], ix[i + 1], ix[i + 2]));
+        const whole = new Set();
+        for (let i = level[k][0]; i < level[k][0] + level[k][1]; i += 3) {
+          const t = [0, 1, 2].map((e) => to[ix[i + e]]);
+          assert.ok(t.every((e) => (e & 3) === k), `${r.id}: a corner of another level`);
+          const [a, b, d] = t.map((e) => e >>> 2);
+          all += 3;
+          for (let e = 0; e < 3; e++) moved += P[ix[i + e] * 10] !== P[(t[e] >>> 2) * 10];
+          if (a === b || b === d || d === a) continue;
+          whole.add(name(a, b, d));
+          if (!next.has(name(a, b, d))) assert.fail(`${r.id}, cell ${n}: a triangle of level ${k} becomes none of level ${k + 1}`);
+        }
+        assert.equal(whole.size, next.size, `${r.id}, cell ${n}: not all of level ${k + 1} is there`);
+      }
     }
   }
-  assert.ok(worst <= 1.74 && moved > all * 0.3, `${worst} ${moved / all}`); // (each axis within its own -1..1)
-  return `${Math.round((moved / all) * 100)} % of the corners move`;
+  assert.ok(wide <= WIDE, `a cell of ${wide} m`);
+  return `${Math.round((moved / all) * 100)} % of the corners move, the widest cell ${wide.toFixed(1)} m`;
+});
+
+test('no rock hangs in the air, and none is a mere scrap: every boulder and every loose stone has its faces at every distance', () => {
+  let n = 0;
+  let least = 1e9;
+  const doubt = [];
+  for (const [z, r] of c.rooms.entries()) {
+    const { head, at } = readPack(`vr/${r.id}`);
+    const ix = new Uint32Array(head.index);
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), head.index, 4, at('i', Uint8Array));
+    const V = new Uint8Array(head.verts * 20);
+    MeshoptDecoder.decodeVertexBuffer(V, head.verts, 20, at('v', Uint8Array));
+    const P = new Uint16Array(V.buffer);
+    const q = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
+    // (corners in the same place are one)
+    const same = new Map();
+    const one = Int32Array.from({ length: head.verts }, (_, i) => {
+      const e = (P[i * 10] * 65536 + P[i * 10 + 1]) * 65536 + P[i * 10 + 2];
+      if (!same.has(e)) same.set(e, i);
+      return same.get(e);
+    });
+    for (const k of [0, 1, 2]) {
+      const up = one.slice();
+      const root = (x) => {
+        while (up[x] !== x) x = up[x] = up[up[x]];
+        return x;
+      };
+      const mine = head.chunks.filter((g) => !g[6]).map((g) => [[g[0], g[1]], [g[7], g[8]], [g[9], g[10]]][k]);
+      for (const [s, l] of mine) for (let i = s; i < s + l; i += 3) (up[root(ix[i])] = root(ix[i + 1])), (up[root(ix[i + 1])] = root(ix[i + 2]));
+      const piece = new Map();
+      for (const [s, l] of mine)
+        for (let i = s; i < s + l; i++) {
+          const v = ix[i];
+          const p = piece.get(root(v)) || { n: 0, kind: V[v * 20 + 6] >> 6, d: 1e9, size: 0, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
+          p.n += 1 / 3;
+          const x = [0, 1, 2].map((a) => head.min[a] + P[v * 10 + a] * q[a]);
+          p.d = Math.min(p.d, c.dist(...x));
+          x.forEach((e, a) => ((p.lo[a] = Math.min(p.lo[a], e)), (p.hi[a] = Math.max(p.hi[a], e))));
+          p.size = Math.max(...p.hi.map((e, a) => e - p.lo[a]));
+          piece.set(root(v), p);
+        }
+      for (const p of piece.values()) {
+        const t = Math.round(p.n);
+        if (p.kind === 0 && [20, 80, 320].includes(t)) continue; // (a loose stone: laid on the very mesh, on boulders too, and of those the field knows nothing)
+        n++;
+        if (p.kind === 0 && p.size < 1 && p.d > 0.05) doubt.push({ z, k, p }); // (the tip of a rock that stands in the next room?)
+        if ((p.kind === 1 || p.kind === 2) && p.d > -0.2) least = Math.min(least, t); // (not what is buried)
+        if (p.kind && p.size > 0.5) assert.ok(p.d < [0.16, 0.16, 0.2][k], `${r.id}, level ${k}: a piece of ${p.size.toFixed(2)} m hangs ${p.d.toFixed(2)} m from any rock`);
+      }
+    }
+  }
+  for (const { z, k, p } of doubt) {
+    let d = 1e9;
+    for (const o of [z - 1, z + 1].filter((o) => c.rooms[o])) {
+      const { head, at } = readPack(`vr/${c.rooms[o].id}`);
+      const V = new Uint8Array(head.verts * 20);
+      MeshoptDecoder.decodeVertexBuffer(V, head.verts, 20, at('v', Uint8Array));
+      const P = new Uint16Array(V.buffer);
+      const q = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
+      for (let i = 0; i < head.verts; i++) d = Math.min(d, Math.hypot(...[0, 1, 2].map((a) => Math.max(0, p.lo[a] - (head.min[a] + P[i * 10 + a] * q[a]), head.min[a] + P[i * 10 + a] * q[a] - p.hi[a]))));
+    }
+    assert.ok(Math.min(d, p.d) < 0.14, `${c.rooms[z].id}, level ${k}: a bit of ${p.size.toFixed(2)} m hangs ${Math.min(d, p.d).toFixed(2)} m from any rock (${p.lo.map((v) => v.toFixed(1))})`);
+  }
+  assert.ok(least > 9, `a boulder of ${least.toFixed(0)} triangles`);
+  return `${n} pieces, none with fewer than ${least.toFixed(0)} triangles`;
 });
 
 test('the waterfall: what comes down arrives, nothing is lost, it stays within its bed and its time', () => {
@@ -402,7 +493,7 @@ const rig = () => {
   const bones = {};
   for (const n of g.nodes) bones[n.name] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: n.translation?.[0] || 0, y: n.translation?.[1] || 0, z: n.translation?.[2] || 0 } };
   for (const n of ['palp_R_0', 'palp_R_1', 'palp_L_0', 'palp_L_1']) bones[n] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: 0, y: 0, z: 0 } };
-  const v = { app: new Appendages(bones, meta), bones, neck: bones.neck, root: { visible: true }, mixer: { timeScale: 1 }, eyes: { glow: 1, ride() {}, update() {}, boost() {}, haloMaterial: { opacity: 1 } } };
+  const v = { app: new Appendages(bones, meta), meta, mandibles: { open: 0.3, aim: [0, 0] }, graph: { snapshot: {} }, bones, neck: bones.neck, root: { visible: true }, mixer: { timeScale: 1 }, eyes: { glow: 1, ride() {}, update() {}, boost() {}, haloMaterial: { opacity: 1 } } };
   return v;
 };
 /** it hangs at the origin and looks at you, `far` metres before it */
@@ -421,6 +512,106 @@ const dread = (seed, far = 9) => {
   return { F, v, m, step, all };
 };
 const hands = (v) => JSON.stringify([...v.app.fingers.map((f) => f.a.quaternion), ...v.app.arms.map((a) => a.b.quaternion), v.app.tusks.map((q) => q.quaternion)]);
+
+test('its legs carry it: every claw in the rock, not one slides, none is stretched, one of a pair always holds on', () => {
+  const notes = [];
+  for (const [speed, id] of [[1.5, 'pitch'], [5, 'glow'], [5, 'camp'], [BOLT, 'pitch']]) {
+    const room = c.rooms.find((q) => q.id === id);
+    const g = room.guide[Math.floor(room.guide.length / 2)];
+    const b = { x: g[0], y: g[1] + 1, z: g[2], vx: 0, vy: 0, vz: 0, alive: true };
+    const m = new CaveMason(c, nav, diff, null, { rand: random(5) });
+    m.reset({ ...b });
+    m.update(1 / 60, b, 0);
+    for (let a = 0; a < 24 && !m.parade; a++) m.passNear(b, { x: Math.sin(a), y: 0, z: Math.cos(a) }, speed);
+    const { bones, meta } = rig();
+    const legs = new CaveLegs(bones, meta, SIZE);
+    const F = new Float32Array(240);
+    const S = new Float32Array(20);
+    const was = new Map();
+    const n = { all: 0, on: 0, air: 0, off: 0, slid: 0, pair: 0, pairs: 0, steps: 0, t: 0 };
+    for (let i = 0; i < 900 && m.parade && m.parade.i < m.parade.line.length; i++) {
+      m.update(1 / 60, b, i / 60);
+      computeFrames(m.body, 20, F, 1 / 60, i === 0);
+      legs.haul(1 / 60, F, 20, SIZE);
+      blockScales(m.body, m.body.spine, SIZE / meta.P0, 0.08, S);
+      legs.cycle = m.gait;
+      legs.v = m.walk;
+      legs.update(1 / 60, F, S, m.body.limbs, m.level, false, false, m.speed, null);
+      if (i < 30) continue;
+      n.t += 1 / 60;
+      for (const [k, L] of legs.legs.entries()) {
+        n.all++;
+        const on = L.step < 0 && !L.air;
+        if (L.air) n.air++;
+        const tip = L.lower.at(-1).matrixWorld.elements;
+        assert.ok(tip.every(Number.isFinite), 'a leg is nowhere');
+        if (on) {
+          n.on++;
+          if (Math.abs(c.dist(L.fx, L.fy, L.fz)) > 0.2) n.off++;
+          // (where the claw really is: what the bones cannot do, L.gap, and what it has moved since the last picture)
+          const at = [tip[12], tip[13], tip[14]];
+          const q = was.get(L);
+          if (L.gap > 0.03 || (q && Math.hypot(at[0] - q[0], at[1] - q[1], at[2] - q[2]) > 0.25)) n.slid++;
+          was.set(L, at);
+        } else {
+          if (was.get(L)) n.steps++;
+          was.set(L, null);
+        }
+        if (L.side > 0) continue;
+        const M = legs.pair[k];
+        n.pairs++;
+        if (L.step >= 0 && M.step >= 0 && !L.air && !M.air) n.pair++;
+      }
+    }
+    const note = `${speed} m/s: ${Math.round((n.on / n.all) * 100)} % stand, ${(n.steps / 36 / n.t).toFixed(1)} steps/s`;
+    assert.ok(n.t > 0.6, `${id}: it does not walk`);
+    assert.ok(n.air / n.all < 0.22, `${note}: ${((n.air / n.all) * 100).toFixed(0)} % find nothing to hold`);
+    assert.ok(n.off / n.on < 0.02, `${note}: ${((n.off / n.on) * 100).toFixed(1)} % stand beside the rock`);
+    assert.ok(n.slid / n.on < 0.01, `${note}: ${((n.slid / n.on) * 100).toFixed(1)} % slide`);
+    assert.ok(speed > 6 || n.pair / n.pairs < 0.2, `${note}: both of a pair in the air ${((n.pair / n.pairs) * 100).toFixed(0)} % of the time`);
+    notes.push(note);
+  }
+  return notes.join('; ');
+});
+
+test('it goes in pulls, as its front legs haul, and is no slower for it', () => {
+  for (const v of [1, 3, 6, 12]) {
+    const m = { walk: v, gait: 0, heave: CaveMason.prototype.heave };
+    let way = 0;
+    let [lo, hi] = [9, 0];
+    const T = 400;
+    for (let t = 0; t < T; t += 1 / 60) {
+      const h = m.heave();
+      [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
+      way += (v * h) / 60;
+      m.gait += (v * h) / 60 / pace(v).round;
+    }
+    assert.ok(Math.abs(way / T / v - 1) < 0.02, `${v} m/s has become ${(way / T).toFixed(2)}`);
+    assert.ok(v > 11 || hi - lo > 0.2, `${v} m/s: no pull in it`);
+    assert.ok(pace(v).round < 2 * LONG && pace(v).half < 0.4, 'steps longer than its legs');
+  }
+});
+
+test('its mandibles stand half closed, their points on you, and open wide only to strike', () => {
+  const yaw = (v, i) => {
+    const d = rotate([...'xyzw'].map((k) => v.app.tusks[i].quaternion[k]), [0, 0, -1]);
+    return ((i ? 1 : -1) * Math.atan2(d[0], -d[2]) * 180) / Math.PI; // + : inwards
+  };
+  const { v, step } = dread(6, 7);
+  const all = [];
+  for (let i = 0; i < 1200; i++) {
+    step(i % 400 > 200);
+    if (i > 60) all.push(yaw(v, 0), yaw(v, 1));
+  }
+  const [lo, hi] = [Math.min(...all), Math.max(...all)];
+  const mean = all.reduce((a, b) => a + b) / all.length;
+  assert.ok(lo > -4 && mean > 10 && mean < 22, `they turn from ${lo.toFixed(0)} to ${hi.toFixed(0)} degrees inwards (31: shut)`);
+  v.graph.snapshot.phase = 'windup';
+  v.mandibles.open = 1;
+  for (let i = 0; i < 60; i++) step(false);
+  assert.ok(yaw(v, 0) < -5, `${yaw(v, 0).toFixed(0)}: it does not open them to strike`);
+  return `${mean.toFixed(0)} degrees inwards, ${lo.toFixed(0)} to ${hi.toFixed(0)}`;
+});
 
 test('in the light the Mason stops, all of it, and then only its eyes move', () => {
   const { F, v, step, all } = dread(3);

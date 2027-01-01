@@ -9,13 +9,16 @@ import { Sound } from './sound.js';
 import { Crawl } from './crawl.js';
 import { RopeView } from './rope.js';
 import { unpack } from './cave.js';
-import { CaveMason, CaveNav } from './mason-sim.js';
+import { CaveNav } from './mason-sim.js';
+import { Mason } from './mason-mind.js';
 import { Glow, loadMason } from './mason-view.js';
 import { Fear } from './mason-fear.js';
 import { Hands } from './hands.js';
 import { Blood } from './blood.js';
 import { Debris } from './debris.js';
 import { Shake } from './shake.js';
+import { Battery, gives, SWAP } from './battery.js';
+import { Spares } from './spares.js';
 
 const q = new URLSearchParams(location.search);
 const store = {
@@ -65,6 +68,7 @@ class Game {
     this.time = 0;
     this.shake = new Shake(store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1));
     this.todo = [];
+    this.cell = new Battery();
   }
 
   async boot() {
@@ -87,6 +91,7 @@ class Game {
     const few = vr ? tier === 'vr' : tier === 'low';
     this.debris = new Debris(s.scene, this.cave, few ? { stones: 48, grit: 360, puffs: 44 } : { stones: 120, grit: 900, puffs: 130 }, s.dust.u, (o, v, w) => this.knocked(o, v, w));
     this.wake = wakes(this.cave);
+    this.spares = new Spares(s.scene, s.embers);
     this.exit();
     const fit = () => this.head?.on || s.resize(innerWidth, innerHeight, this.scale);
     fit();
@@ -95,7 +100,12 @@ class Game {
     await s.rooms.keep(0);
     ui.loading(0.9);
     this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
-      .then((v) => ((this.view = v), (this.fear = new Fear(v, this.cave))))
+      .then((v) => {
+        this.view = v;
+        this.fear = new Fear(v, this.cave);
+        // (where its claws really strike, mason-legs.js)
+        v.legs.onLand = (x, y, z, side, w) => this.heard('creature:step', { x, y, z, intensity: w, distance: Math.hypot(x - s.camera.position.x, y - s.camera.position.y, z - s.camera.position.z), claw: true });
+      })
       .catch((e) => console.warn('[pitch] mason', e));
     this.hands = new Hands(s.scene);
     s.post.unseen?.push(this.hands.o);
@@ -188,7 +198,7 @@ class Game {
 
   newMason() {
     const diff = { key: 'normal', creature: { enabled: q.get('mason') !== 'off', speed: 0.92, aggression: 1, staminaDrain: 1, staminaRegen: 1, killRadius: 2.2 } };
-    this.mason = new CaveMason(this.cave, this.nav, diff, this.bus, {});
+    this.mason = new Mason(this.cave, this.nav, diff, this.bus, {});
   }
 
   reset(room) {
@@ -205,7 +215,14 @@ class Game {
     if (room === 0) {
       this.run = { t: 0, deaths: 0, hits: 0, flares: 5, passed: {} };
       this.flares = 5;
-    } else this.flares = Math.max(3, this.flares);
+      this.cell.fresh();
+      this.spares.fresh();
+    } else {
+      this.flares = Math.max(3, this.flares);
+      this.cell.wake();
+    }
+    this.stage.lamp.on = true;
+    this.note = null;
     this.immune = 0;
     this.fear?.reset();
     this.stage.camera.position.set(this.player.x, this.player.eyeY, this.player.z);
@@ -216,7 +233,7 @@ class Game {
   title() {
     this.state = 'title';
     ui.veil(false);
-    const text = 'A hole in the forest, 260 metres deep. The only way out is at the bottom, and something lives on the walls.';
+    const text = 'A hole in the forest, 260 metres deep. The only way out is at the bottom. Something lives on the walls: it is blind, but it does not miss a light.';
     if (vr && !this.head.on)
       return ui.card({
         title: 'Pitch',
@@ -319,6 +336,8 @@ class Game {
     const at = { x: o.x, y: o.y, z: o.z };
     const follow = this.mason; // (its voice stays with it, however it runs while it sounds)
     if (t === 'creature:step') {
+      if (!o.claw && this.view?.root.visible) return; // (its mind counts other steps than its legs take)
+      if (o.claw && o.distance < 12 && Math.random() < 0.25 * o.intensity) this.debris.chips(o.x, o.y, o.z, 2, 0.012, 1.2);
       if (this.time - (this.lastStep || 0) < 0.07 || o.distance > 45) return;
       this.lastStep = this.time;
       // (one foot put down hard now and then, over what crawl.js plays all the time)
@@ -327,6 +346,22 @@ class Game {
       if (o.distance < 16 && Math.random() < 0.2) this.debris.trickle(o.x, o.y, o.z, 14, 0.6); // (what it walks on over your head comes down on you)
     } else if (t === 'creature:call' || t === 'creature:stare') S.play(`mason_roar${v}`, { follow, gain: -3 + 6 * (o.intensity ?? 0.6), ref: 9, wet: 1.6 });
     const how = this.nearness(at);
+    if (t === 'creature:turn') {
+      // it stops. Nothing crawls any more. Then a neck
+      if (this.fear) [this.fear.hush, this.fear.cool] = [1, 14];
+      S.play('mason_throat', { follow, gain: 2, rate: 0.68, ref: 5, wet: 1.4, delay: 0.25 });
+      for (const d of [0.1, 0.75]) this.todo.push([this.time + d, () => S.heart(1)]);
+      if (this.head?.on) this.head.feel({ t: 'shake', k: 0.35 });
+    } else if (t === 'creature:joint') {
+      S.play('bone_crack', { follow, gain: -5 + 7 * o.k, rate: 1.25 - 0.3 * o.k, ref: 5 });
+      S.play('squish', { follow, gain: -12, rate: 0.7, ref: 4 });
+    } else if (t === 'creature:hunt') {
+      S.play(`mason_scream${v}`, { follow, gain: 2, rate: 0.96, ref: 8, wet: 1.4 });
+      this.blood.spill(1.2);
+      this.quake(how * 0.8, 0.9);
+      if (this.fear) this.fear.cool = 12;
+    } else if (t === 'creature:lose') S.play('hiss', { follow, gain: -5, rate: 0.55, ref: 5, wet: 1.3 });
+    else if (t === 'creature:sniff') [0.15, 1.15, 2.05].forEach((delay, i) => S.play('monster_breath', { follow, gain: -2 - i * 2, rate: 1.1 - 0.12 * i, ref: 3.5, wet: 0.9, delay }));
     if (t === 'creature:call' || t === 'creature:stare') {
       this.blood.spill(1.6);
       this.quake(how * (0.75 + 0.35 * (o.intensity ?? 0.6)), 1.7);
@@ -449,6 +484,7 @@ class Game {
         this.stage.lamp.on = !this.stage.lamp.on;
         this.sound.play('gun_click', { gain: -16, rate: 1.4 });
       }
+      this.feed(dt, i);
       if (i.hook) p.fire();
       if (i.flare && this.flares > 0) {
         this.flares--;
@@ -496,7 +532,52 @@ class Game {
     this.hints(room, i);
   }
 
-  /** two times you see it before it sees you */
+  /** the torch and its batteries */
+  feed(dt, i) {
+    const C = this.cell;
+    const L = this.stage.lamp;
+    const S = this.sound;
+    const p = this.player;
+    if (i.cell && !C.swap()) S.play('gun_click', { gain: -20, rate: 1.9 });
+    C.update(dt, L.on);
+    const here = () => S.by(0.25, -0.35, 0.35);
+    for (const e of C.events.splice(0)) {
+      if (e === 'open') {
+        S.play('strap', { at: here(), gain: -9, rate: 1.7 });
+        S.play('gun_click', { at: here(), gain: -12, rate: 0.9, delay: 0.3 });
+      } else if (e === 'in') {
+        S.play('clip', { at: here(), gain: -7, rate: 0.85 });
+        S.play('strap', { at: here(), gain: -12, rate: 2, delay: 0.3 });
+      } else if (e === 'done') {
+        L.on = true;
+        S.play('gun_click', { at: here(), gain: -12, rate: 1.3 });
+      } else if (e === 'empty') S.play('gun_click', { at: here(), gain: -18, rate: 2.2 });
+      if (this.head?.on && (e === 'in' || e === 'done')) this.head.torch.pulse(0.5, 40);
+    }
+    const hands = this.head?.on ? this.head.hands.filter((h) => h.live).map((h) => h.p) : [];
+    const k = p.health > 0 ? this.spares.reach(p, hands) : -1;
+    if (k < 0) return void (this.full = -1);
+    if (C.take()) {
+      this.spares.take(k);
+      S.play('clip', { at: here(), gain: -5, rate: 0.7 });
+      S.play('cloth', { gain: -12, rate: 1.2, delay: 0.15 });
+      if (this.head?.on) this.head.feel({ t: 'letgo' });
+      this.note = { text: `A battery. You have ${C.spares.length}.`, t: 2.6 };
+    } else if (this.full !== k) {
+      this.full = k;
+      this.note = { text: 'Your pockets are full.', t: 2 };
+    }
+  }
+
+  /** is there light where you are, for something that looks for light? */
+  get lit() {
+    const C = this.cell;
+    if (this.stage.lamp.on && !C.changing && gives(C.cell) > 0.04) return true;
+    const p = this.player;
+    return this.stage.flares.list.some((f) => f.life - f.t > 1.5 && Math.hypot(f.p.x - p.x, f.p.y - p.y - 1, f.p.z - p.z) < 2.6);
+  }
+
+  /** two times it crosses the rock before you. What it does then is up to you */
   scenes(room) {
     const id = this.cave.rooms[room].id;
     const p = this.player;
@@ -525,6 +606,8 @@ class Game {
     const t = ui.kind === 'touch' ? 1 : ui.kind === 'vr' ? 2 : 0;
     const k = (...a) => `<kbd>${a[t]}</kbd>`;
     let h = '';
+    const m = this.mason;
+    const C = this.cell;
     const know = (n) => this.told.has(n);
     const learn = (n) => {
       if (!this.told.has(n)) {
@@ -535,6 +618,24 @@ class Game {
     if (p.rope && !p.ground && p.y < this.ropeY - 4) learn('rope');
     if (!p.rope) this.ropeY = p.y;
     if (p.hold && (this.held = (this.held || 0) + 0.016) > 1.5) learn('grip');
+    // first what cannot wait
+    const close = m.about && m.parade?.then !== 'off' && m.distance < 32;
+    if (close && !know('dark') && (this.warned ||= this.lit && (!!m.mark || m.inPlay || m.distance < 22))) {
+      if (this.lit) this.hid = 0;
+      else if ((this.hid = (this.hid || 0) + this.dt) > 7) learn('dark');
+      return ui.tell(this.lit ? `It comes for your light. Put the torch out: ${k('F', 'Torch', 'Torch trigger')}.` : 'Keep still. Without a light it does not notice you.');
+    }
+    if (!close && this.warned) {
+      this.warned = false;
+      if (this.hid > 2) learn('dark');
+    }
+    if (this.note && (this.note.t -= this.dt) > 0) return ui.tell(this.note.text);
+    const swap = k('R', 'Battery', 'Torch trigger');
+    if (C.cell < 0.2 && !C.changing && !(m.inPlay && m.distance < 15)) {
+      if (C.could && !(C.cell > 0.05 && know('cell'))) return ui.tell(t === 2 ? `The torch is going out. Hold the ${swap} for a new battery.` : `The torch is going out. ${swap} puts in a new battery.`);
+      if (!C.could && C.cell < 0.12) return ui.tell(`No battery left. Look for a small light that blinks, and save what you have: ${k('F', 'Torch', 'Torch trigger')}.`);
+    }
+    if (C.changing > 0) learn('cell');
     if (!know('rope')) {
       if (p.rope) h = `Step off the edge. ${k('C', 'Down', 'B')} lets out rope, ${k('Space', 'Up', 'A')} pulls you up, ${k('Left click', 'Hook', 'Trigger')} lets go.`;
       else if (this.run.t > 1.5) h = `Aim ${t === 2 ? 'the launcher ' : ''}at rock and throw the hook: ${k('Left click', 'Hook', 'Trigger')}. A long fall kills.`;
@@ -543,7 +644,7 @@ class Game {
       this.gt = (this.gt || 0) + 0.016;
       if (this.gt > 12) learn('grip');
     } else if (this.mason.inPlay && !know('flare')) {
-      h = `It hunts what it sees and hears. Throw a flare to draw it away: ${k('G', 'Flare', 'X')}. It does not fit through the narrow holes.`;
+      h = `It goes for the brightest light. Throw a flare to draw it away: ${k('G', 'Flare', 'X')}. It does not fit through the narrow holes.`;
       this.fl = (this.fl || 0) + 0.016;
       if (this.fl > 9 || this.flares < 3) learn('flare');
     }
@@ -656,7 +757,7 @@ class Game {
     this.about(dt, S);
     const m = this.mason;
     S.quiet = 1 - 0.6 * (this.fear?.hush || 0); // (it holds its breath; it never goes dead: that sounds like a fault)
-    S.set('low', m.inPlay ? Math.min(0.9, 7 / (2 + m.distance)) : 0);
+    S.set('low', m.about ? Math.min(0.9, 7 / (2 + m.distance)) * (m.calm ? 0.7 : 1) : 0);
     (this.crawl ||= new Crawl(S)).update(dt, m, (m.inPlay || !!m.parade) && !(this.fear?.frozen > 0), this.fear?.holds);
   }
 
@@ -762,7 +863,7 @@ class Game {
       S.play('flame', { follow: f.p, gain: -7, rate: 1.25, ref: 2.5 });
     }
     const m = this.mason;
-    const near = this.state === 'play' && m.inPlay ? Math.max(0, 1 - m.distance / 18) : 0;
+    const near = this.state === 'play' && m.about ? Math.max(0, 1 - m.distance / (m.calm ? 22 : 18)) : 0;
     this.heartT = (this.heartT || 0) - dt;
     if (near > 0 && this.heartT <= 0) {
       this.heartT = 1.1 - 0.6 * near;
@@ -833,7 +934,9 @@ class Game {
       const b = this.body();
       p.dir(DIR);
       m.setGaze(DIR.x, DIR.y, DIR.z);
-      m.setSight(true, s.lamp.on, false);
+      m.setSight(true, this.lit, false);
+      m.glare = s.lamp.on ? gives(this.cell.cell) : 1;
+      m.beam = this.fear?.lit > 0.5;
       m.immune = this.immune > 0;
       this.afraid(dt, m, p);
       if (this.view && !this.fear?.holds) m.update(dt, b, this.time); // (in your light it stops)
@@ -855,15 +958,20 @@ class Game {
     this.glow.update(m);
     shared.uShy.value.set(m.x, m.y, m.z, m.body.visible ? 1 : 0);
     // near it, the lamp fails
-    const near = m.inPlay && this.state === 'play' ? Math.max(0, 1 - m.distance / 11) : 0;
+    const near = m.about && this.state === 'play' ? Math.max(0, 1 - m.distance / (m.calm ? 19 : 11)) : 0;
+    s.lamp.fed = this.cell.power;
+    s.lamp.warm = this.cell.warm;
+    this.spares.update(dt, s.camera.position, this.time);
     this.debris.update(dt, this.time, s.camera.position);
     s.you = this.state === 'play' ? p : null;
     s.lamp.level = Math.max(near, this.shake.k - 0.3) > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - Math.max(near, this.shake.k * 0.9) * 1.5 ? 0.35 : 1;
     if (this.fear && this.state === 'play') s.lamp.level *= this.fear.lamp;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
+    const shines = s.lamp.on && this.cell.power > 0.04;
+    this.hands.change = Math.sin(Math.PI * Math.min(1, this.cell.changing / SWAP)) ** 0.6;
     if (on) {
-      this.hands.hold(dt, this.head, p, this.state !== 'end', s.lamp.on);
+      this.hands.hold(dt, this.head, p, this.state !== 'end', shines);
       s.lamp.hand = this.head.torch.live ? { p: this.head.torch.at || this.head.torch.p, q: this.head.torch.q } : null;
     } else {
       if (vr) {
@@ -871,13 +979,13 @@ class Game {
         s.lamp.hand = null;
         kit.frusta([[s.camera.projectionMatrix, s.camera.matrixWorld]], s.rooms.frusta);
         s.post.pixels.value = 2 / (s.camera.projectionMatrix.elements[5] * s.renderer.domElement.height);
-      } else this.hands.update(dt, s.camera, p, this.state === 'play', s.lamp.on);
+      } else this.hands.update(dt, s.camera, p, this.state === 'play', shines);
     }
     this.rope.update(dt, p, s.camera, s.amb, this.hands.o.visible ? this.hands.muzzle : null);
     if (on) this.head.frame(dt);
     if (vr) s.post.torchGlow.value.set(s.lamp.pos.x, s.lamp.pos.y, s.lamp.pos.z, s.lamp.now > 0.1 && on ? 2.4 * Math.max(0.04, V.subVectors(s.camera.position, s.lamp.pos).normalize().dot(s.lamp.dir)) : 0);
     s.frame(dt, m);
-    if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares);
+    if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
   }
 
   /** keep it fluent: fewer pixels before fewer frames */

@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { MeshoptDecoder as D } from 'meshoptimizer';
 import { loadCave } from './node-cave.mjs';
-import { pack } from './melt.mjs';
+import { pack } from './pack.mjs';
 import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
