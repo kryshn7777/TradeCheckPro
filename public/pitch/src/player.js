@@ -32,6 +32,7 @@ export class Player {
     this.sinceHurt = 99;
     this.events = [];
     this.calls = 0;
+    this.hand = null; // in a headset: where the launcher is and points { x,y,z, dx,dy,dz }
   }
 
   emit(t, o) {
@@ -81,17 +82,20 @@ export class Player {
 
   /** what the hook would bite: { x, y, z, d } or null */
   aim() {
-    const d = this.dir();
-    const t = this.cave.ray(this.x, this.eyeY, this.z, d.x, d.y, d.z, P.reach, 0.02);
-    return t === Infinity ? null : { x: this.x + d.x * t, y: this.eyeY + d.y * t, z: this.z + d.z * t, d: t };
+    const h = this.hand;
+    const d = h ? { x: h.dx, y: h.dy, z: h.dz } : this.dir();
+    const [x, y, z] = h ? [h.x, h.y, h.z] : [this.x, this.eyeY, this.z];
+    const t = this.cave.ray(x, y, z, d.x, d.y, d.z, P.reach, 0.02);
+    return t === Infinity ? null : { x: x + d.x * t, y: y + d.y * t, z: z + d.z * t, d: t };
   }
 
   fire() {
     if (this.health <= 0) return;
     if (this.rope || this.hook) return this.letGo(true);
-    const d = this.dir();
+    const h = this.hand;
+    const d = h ? { x: h.dx, y: h.dy, z: h.dz } : this.dir();
     const a = this.aim();
-    this.hook = { ox: this.x, oy: this.eyeY - 0.25, oz: this.z, dx: d.x, dy: d.y, dz: d.z, t: 0, hit: a, max: a ? a.d : P.reach };
+    this.hook = { ox: h ? h.x : this.x, oy: h ? h.y : this.eyeY - 0.25, oz: h ? h.z : this.z, dx: d.x, dy: d.y, dz: d.z, t: 0, hit: a, max: a ? a.d : P.reach };
     this.emit('throw');
   }
 
@@ -211,7 +215,7 @@ export class Player {
     return s;
   }
 
-  /** i: { fx, fz (-1..1, forward and right), run, crouch, jump (pressed), up, down (held), grip (held) } */
+  /** i: { fx, fz (-1..1, forward and right), run, crouch, jump (pressed), up, down (held: 0..1), grip (held) }; a headset adds tall (how high you stand) and hang (a hand on the rock: how fast it pulls you, m/s) */
   update(dt, i) {
     this.events.length = 0;
     this.sinceHurt += dt;
@@ -237,7 +241,7 @@ export class Player {
       wz /= wl;
     }
     // crouch: down at once, up only where there is room
-    const want = i.crouch || dead ? P.low : P.tall;
+    const want = i.tall ?? (i.crouch || dead ? P.low : P.tall);
     if (want < this.h) this.h = Math.max(want, this.h - dt * 6);
     else if (want > this.h && c.dist(this.x, this.y + this.h + 0.02, this.z) > P.r * 0.55) this.h = Math.min(want, this.h + dt * 5);
 
@@ -267,7 +271,15 @@ export class Player {
     if (i.grip && !dead && this.wind > 0.05) gd = c.normal(this.x, this.y + 1.05, this.z, N);
     const was = this.hold;
     this.hold = gd < P.grip && (!this.ground || i.fx > 0.1 || was) && N.y < 0.82;
-    if (this.hold) {
+    if (i.hang && !dead && this.wind > 0.05) {
+      // a hand of flesh and blood on the rock: where it pulls, there you go
+      this.hold = true;
+      this.wind -= dt * 0.55;
+      if (this.wind <= 0.05) this.emit('slip');
+      this.vx = i.hang.x;
+      this.vy = i.hang.y;
+      this.vz = i.hang.z;
+    } else if (this.hold) {
       if (!was) this.emit('grip');
       this.wind -= dt * (N.y < -0.45 ? 1.7 : 1);
       if (this.wind <= 0.05) this.emit('slip');
@@ -373,8 +385,8 @@ export class Player {
       let dz = this.z - a.z;
       let d = Math.hypot(dx, dy, dz) || 1e-6;
       const all = fix + d;
-      if (i.up && !dead) R.len = Math.max(fix + 0.9, Math.min(R.len, all + 0.05) - P.up * dt);
-      else if (i.down) R.len = Math.min(P.ropeMax, Math.max(R.len, all) + P.down * dt * (this.ground ? 0 : 1));
+      if (i.up && !dead) R.len = Math.max(fix + 0.9, Math.min(R.len, all + 0.05) - P.up * dt * +i.up);
+      else if (i.down) R.len = Math.min(P.ropeMax, Math.max(R.len, all) + P.down * dt * +i.down * (this.ground ? 0 : 1));
       else if (this.ground && !this.taut) R.len = Math.min(P.ropeMax, Math.max(R.len, all + 0.05)); // on your feet it pays out by itself
       R.reel = i.up ? 1 : i.down ? -1 : 0;
       const free = Math.max(0.6, R.len - fix);
@@ -397,7 +409,7 @@ export class Player {
         if (i.up) {
           // pulled up: along the rope, not against it
           const v = this.vx * dx + this.vy * dy + this.vz * dz;
-          const add = Math.min(0, -P.up - v);
+          const add = Math.min(0, -P.up * +i.up - v);
           this.vx += dx * add;
           this.vy += dy * add;
           this.vz += dz * add;

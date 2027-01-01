@@ -5,6 +5,7 @@ import { Player, wakes } from '../../public/pitch/src/player.js';
 import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readPack } from './node-cave.mjs';
+import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
 const net = loadNav();
@@ -12,6 +13,7 @@ const nav = CaveNav.from(c, net);
 const none = { fx: 0, fz: 0 };
 const diff = { key: 'normal', creature: { enabled: true, speed: 0.92, aggression: 1, staminaDrain: 1, staminaRegen: 1, killRadius: 2.2 } };
 let failed = 0;
+await MeshoptDecoder.ready;
 const test = (name, fn) => {
   const t = performance.now();
   try {
@@ -52,14 +54,51 @@ test('start and exit are in the open', () => {
 
 test('the download stays small', () => {
   const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(`${d}/${e.name}`) : fs.statSync(`${d}/${e.name}`).size), 0);
-  const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20;
+  const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
+  const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
   assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
+  assert.ok(vr < 16, `${vr.toFixed(1)} MB of rooms for a headset`);
   // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
   const first = tex.reduce((a, f) => a + of(`assets/tex/${f}`), 0) + ['field', 'nav', 'mouth', 'choke'].reduce((a, f) => a + of(`data/${f}.bin.gz`), 0);
   assert.ok(first < 48, `${first.toFixed(1)} MB before one can start`);
-  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start`;
+  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start, a headset's rooms ${vr.toFixed(1)} MB`;
+});
+
+/** the middles of some triangles: 95 % of them are no further than this from the field */
+const away = ({ min, max }, bytes, ix, chunks, every) => {
+  const p = new Uint16Array(bytes.buffer);
+  const l = [];
+  for (const q of chunks)
+    for (let i = q[0]; i + 2 < q[0] + q[1]; i += every) l.push(Math.abs(c.dist(...[0, 1, 2].map((a) => min[a] + ((p[ix[i] * 10 + a] + p[ix[i + 1] * 10 + a] + p[ix[i + 2] * 10 + a]) / 3 / 65535) * (max[a] - min[a])))));
+  return l.sort((a, b) => a - b)[Math.floor(l.length * 0.95)];
+};
+
+test("a headset's rooms: light, whole, and the same rock", () => {
+  const most = [0, 0, 0];
+  let off = -9;
+  for (const r of c.rooms) {
+    const m = readPack(`vr/${r.id}`);
+    const { verts: n, index, chunks } = m.head;
+    const v = new Uint8Array(n * 20);
+    const ix = new Uint32Array(index);
+    MeshoptDecoder.decodeVertexBuffer(v, n, 20, m.at('v', Uint8Array));
+    MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer), index, 4, m.at('i', Uint8Array));
+    for (let i = 0; i < index; i++) if (ix[i] >= n) assert.fail(`${r.id}: a corner that is not there`);
+    const T = [1, 8, 10].map((k) => chunks.reduce((a, q) => a + q[k], 0) / 3);
+    T.forEach((t, k) => (most[k] = Math.max(most[k], t)));
+    assert.ok(T[0] > 1e5 && T[0] < 2e5 && T[1] < T[0] * 0.5 && T[2] < T[1] * 0.6, `${r.id}: ${T}`);
+    for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[b] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
+    // how far the rock one sees is from the rock one bumps into: no further than in the rooms of the screen version
+    const full = readPack(r.id);
+    off = Math.max(off, away(m.head, v, ix, chunks.filter((q) => !q[6]), 30) - away(full.head, Uint8Array.from(full.at('v', Uint8Array)), full.at('i', Uint32Array), full.head.chunks.filter((q) => !q.at(-1)), 90));
+  }
+  assert.ok(off < 0.03, `rock ${(off * 100).toFixed(1)} cm further from where one bumps into it`);
+  const t = readPack('vr/things');
+  const l = t.at('i', Uint32Array);
+  for (const [k, [a, b, n]] of Object.entries(t.head.parts)) for (let i = a; i < a + b; i++) if (l[i] >= n) assert.fail(`${k}: a corner that is not there`);
+  return `at most ${most.map((x) => `${(x / 1e3).toFixed(0)}k`).join(' / ')} triangles near / further / far; the rock ${(off * 100).toFixed(1)} cm off at most`;
 });
 
 test('the main menu of The Lantern leads here, and back', () => {

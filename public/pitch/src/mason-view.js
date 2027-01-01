@@ -7,7 +7,7 @@ import { MasonRigView } from '../../abyssal-tether-3d/src/render/masonRigView.js
 import { MasonLegs } from '../../abyssal-tether-3d/src/render/mason/masonLegs.js';
 import { HeadFit } from '../../abyssal-tether-3d/src/render/mason/masonFit.js';
 import { SIZE } from './mason-sim.js';
-import { NOISE } from './rock.js';
+import { NOISE, shared } from './rock.js';
 
 const N = { x: 0, y: 1, z: 0 };
 const MAX = 14;
@@ -84,6 +84,7 @@ function weather(mat) {
   const key = mat.customProgramCacheKey;
   mat.onBeforeCompile = (s, r) => {
     was.call(mat, s, r);
+    if (shared.tNoise) s.uniforms.tNoise = shared.tNoise;
     s.fragmentShader = s.fragmentShader
       .replace('void main() {', /* glsl */ `${NOISE}
 float wA, wB, wC, wMud;
@@ -115,7 +116,7 @@ export async function loadMason(scene, renderer, old, tier = 'high') {
   const l = new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
   const g = await l.loadAsync(`${old}assets/models/mason_rig.glb`);
   k.dispose();
-  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 8, medium: 16 }[tier] ?? 30, hideDistance: 90 });
+  const v = new MasonRigView(scene, g, { size: SIZE, fogHide: 0, lodDistance: { low: 8, vr: 8, medium: 16 }[tier] ?? 30, hideDistance: 90 });
   v.root.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
