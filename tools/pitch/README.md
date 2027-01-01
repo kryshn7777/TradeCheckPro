@@ -1,7 +1,8 @@
 # Pitch
 
 A small cave-exploration demo on its own page (`public/pitch/`, live under `/TradeCheckPro/pitch/`). It shares nothing with The Lantern but the Mason,
-the recorded sounds and three.js, which it loads from `public/abyssal-tether-3d`. Nothing there is changed.
+the gloves, the recorded sounds and three.js, which it loads from `public/abyssal-tether-3d`. The Lantern's main menu has a button that leads here, and
+every menu here has one that leads back.
 
 - **The descent**: ten rooms, about 255 m from top to bottom. Only the room you are in and its neighbours are loaded.
 - **Real stone**: the walls are whole scanned cliffs at their true size. `bake.py` cuts their relief into the cave's shape, `src/rock.js` lays the same

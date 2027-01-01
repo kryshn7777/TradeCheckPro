@@ -62,6 +62,16 @@ test('the download stays small', () => {
   return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start`;
 });
 
+test('the main menu of The Lantern leads here, and back', () => {
+  const read = (f) => fs.readFileSync(new URL(`../../public/${f}`, import.meta.url), 'utf8');
+  const there = read('abyssal-tether-3d/src/ui/ui3d.js');
+  assert.match(there, /data-action="cave"/);
+  for (const [text, from] of [[there, 'abyssal-tether-3d'], [read('pitch/src/main.js'), 'pitch']]) {
+    const to = text.match(/location\.assign\(new URL\('([^']+)'/)[1];
+    assert.ok(fs.existsSync(new URL(`../../public/${from}/${to}`, import.meta.url)), to);
+  }
+});
+
 test('the way down can be played from top to bottom, without dying and without getting stuck', () => {
   const r = descend(c, net.way);
   assert.ok(r.ok, JSON.stringify(r).slice(0, 300));

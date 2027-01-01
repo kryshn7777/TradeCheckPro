@@ -134,10 +134,15 @@ class Game {
     ui.card({
       title: 'Pitch',
       text: 'A hole in the forest, 260 metres deep. The only way out is at the bottom, and something lives on the walls.',
-      buttons: [['Go down', () => this.play(), true], ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : [])],
+      buttons: [['Go down', () => this.play(), true], ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ['Main menu', () => this.leave()]],
       settings: this.settings(),
       keys: true,
     });
+  }
+
+  /** back to The Lantern, whose main menu leads here */
+  leave() {
+    location.assign(new URL('../abyssal-tether-3d/index.html', location.href).href);
   }
 
   deepest() {
@@ -167,7 +172,7 @@ class Game {
     this.input.active = false;
     this.input.free();
     this.sound.ctx?.suspend();
-    ui.card({ title: 'Pause', buttons: [['Go on', () => this.play(), true], ['Back to the last ledge', () => (this.reset(this.check), this.mason.onRespawn(this.body()), this.play())], ['Start again', () => (this.reset(0), this.play())]], settings: this.settings(), keys: true });
+    ui.card({ title: 'Pause', buttons: [['Go on', () => this.play(), true], ['Back to the last ledge', () => (this.reset(this.check), this.mason.onRespawn(this.body()), this.play())], ['Start again', () => (this.reset(0), this.play())], ['Main menu', () => this.leave()]], settings: this.settings(), keys: true });
   }
 
   die(why) {
@@ -196,7 +201,7 @@ class Game {
       ui.card({
         title: 'Daylight',
         text: `You came out on the other side of the hill, ${Math.floor(t / 60)} min ${t % 60} s after you went in. ${this.run.deaths ? `The cave killed you ${this.run.deaths === 1 ? 'once' : `${this.run.deaths} times`}.` : 'The cave never had you.'}`,
-        buttons: [['Go down again', () => (ui.black.classList.remove('on', 'white'), this.reset(0), this.play()), true]],
+        buttons: [['Go down again', () => (ui.black.classList.remove('on', 'white'), this.reset(0), this.play()), true], ['Main menu', () => this.leave()]],
       });
     }, 1500);
   }
