@@ -26,8 +26,8 @@ export function sky() {
       fragmentShader: `varying vec3 vP; uniform float uTime; ${NOISE2}
       void main(){ vec2 p = vP.xy + vec2(sin(uTime * .3) * .08, cos(uTime * .23) * .06); float r = length(p);
         vec3 c = mix(vec3(2.6, 2.75, 2.9), vec3(3.6, 3.3, 2.8), smoothstep(14., 0., length(p - vec2(5., -4.)))) * (.72 + .5 * f2(p * .09));
-        float b = abs(n2(p * .62 + f2(p * .8) * 2.4) - .5) * 2.; float br = smoothstep(.05, .13, b + .5 * smoothstep(9., 2., r) - .1);
-        float leaf = smoothstep(.62, .5, f2(p * 1.7 + 9.) + .24 * smoothstep(3., 13., r) - .06);
+        float b = abs(n2(p * .62 + f2(p * .8) * 2.4) - .5) * 2.; float bv = b + .5 * smoothstep(9., 2., r) - .1, lv = f2(p * 1.7 + 9.) + .24 * smoothstep(3., 13., r) - .06, be = max(.04, fwidth(bv)), le = max(.06, fwidth(lv)); // (an edge is never harder than a point of the picture: else it crumbles into dots)
+        float br = smoothstep(.09 - be, .09 + be, bv), leaf = smoothstep(.56 + le, .56 - le, lv);
         gl_FragColor = vec4(c * mix(.05, 1., br * leaf), 1.); }`,
       uniforms: { uTime: shared.uTime },
     }),

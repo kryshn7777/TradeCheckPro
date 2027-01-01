@@ -37,8 +37,9 @@ const EYE = { value: new THREE.Matrix4() };
 function torch() {
   const g = new THREE.Group();
   const metal = front(new THREE.MeshStandardMaterial({ color: 0x14160f, metalness: 0.1, roughness: 0.55 }), /* glsl */ `
-  float wear = n31(vO * 190.) * .5 + n31(vO * 620.) * .5, dirt = smoothstep(.45, .8, n31(vO * 85. + 4.) * .6 + n31(vO * 400.) * .4);
-  float edge = smoothstep(.70, .80, wear) * step(.42, n31(vO * 60.)); diffuseColor.rgb = mix(diffuseColor.rgb * (.7 + .5 * wear), vec3(.30, .29, .27), edge * .75); metalnessFactor = mix(metalnessFactor, .9, edge * .75);
+  float wear = n31(vO * 170.) * .6 + n31(vO * 380.) * .4, we = max(.07, fwidth(wear)), // (no finer than a picture shows at arm's length: else it is white dots)
+    dirt = smoothstep(.45, .8, n31(vO * 85. + 4.) * .6 + n31(vO * 400.) * .4);
+  float edge = smoothstep(.73 - we, .73 + we, wear) * smoothstep(.36, .5, n31(vO * 60.)) * .7; diffuseColor.rgb = mix(diffuseColor.rgb * (.7 + .5 * wear), vec3(.30, .29, .27), edge * .75); metalnessFactor = mix(metalnessFactor, .9, edge * .75);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .055, .035), dirt * .7); roughnessFactor = clamp(mix(.36 + .3 * wear, .95, dirt), .2, 1.);`);
   const turn = (p) => new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), 36);
   const rib = [];

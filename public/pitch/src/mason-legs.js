@@ -146,13 +146,15 @@ export class CaveLegs extends MasonLegs {
   /** onto the surface exactly */
   _touch() {
     const { P, N, cave: c } = this;
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 6; k++) {
       const d = c.normal(P.x, P.y, P.z, N, k ? 0.12 : 0.22);
-      if (Math.abs(d) < 0.004) break;
-      P.x -= N.x * d;
-      P.y -= N.y * d;
-      P.z -= N.z * d;
+      if (Math.abs(d) < 0.01) return true;
+      const m = d * (k < 2 ? 1 : 0.6); // (on a sharp edge a full step jumps from side to side)
+      P.x -= N.x * m;
+      P.y -= N.y * m;
+      P.z -= N.z * m;
     }
+    return Math.abs(c.dist(P.x, P.y, P.z)) < 0.06;
   }
 
   /** how a claw goes in at P: like an ice axe, from above, towards the body, against the pull (stretched out, it just reaches) */
@@ -207,7 +209,7 @@ export class CaveLegs extends MasonLegs {
         if (!this._stone(hx, hy, hz, B[0] + B[3] * a + B[9] * b + B[6] * L.oy0, B[1] + B[4] * a + B[10] * b + B[7] * L.oy0, B[2] + B[5] * a + B[11] * b + B[8] * L.oy0, B, s, long)) continue;
         cost = Math.abs(T[0]) * 0.9 + Math.abs(T[1]) * 0.7;
       }
-      this._touch();
+      if (!this._touch()) continue;
       const dx = P.x - hx;
       const dy = P.y - hy;
       const dz = P.z - hz;

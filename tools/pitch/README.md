@@ -28,6 +28,8 @@ every menu here has one that leads back.
   through you then: on a screen the view trembles (a setting); in a headset the view never moves by itself, there the hands feel it and the torch fails.
 - **The waterfall is a fluid** (`src/water-sim.js`, drawn by `src/fall.js`): up to 2,400 parcels of water that drag each other along on their way down, and shallow water on the real rock
   below. About 0.7 ms a step. `fall.mjs` cuts the floor it runs on out of the baked rooms.
+- **No grain**: nothing in the picture is made with visible noise, and nothing is drawn finer than the picture can show. Scans are read a little wider than one point of the picture, where
+  bumps turn within one point their shine is spread (`lights_physical_fragment` in `src/rock.js`, `rough` in `src/vr/look.js`), and there is no film grain over it.
 - **The pools are mirrors** on a screen (`reflect` in `src/post.js`, pictures "Good" and "Best"): the cave is drawn once more, turned over at the water, and only while a pool is in sight.
 - **Sound all round you** (`src/ears.js`, wants headphones): every sound has its place and stays with what makes it; rays feel for the rock round you and each wall sends back its own
   echo, from its side, as late as it is far; what sounds behind rock comes out of the opening it would really come through; wind and, now and then, something else goes round your head.

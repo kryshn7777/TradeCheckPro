@@ -191,11 +191,12 @@ vec3 gN; ivec2 gAx; vec2 gA, gB, dAx, dAy, dBx, dBy; float wa, wb, gLod;
 uniform float uRich; // 2: height you can look into; 1: pictures stay sharp on a slope, grain up close; 0: the plain way, for a headset that cannot keep up
 uniform vec2 uEase; // how much there is of the first and of the grain: they come and go slowly
 uniform vec3 uHigh; // how far the tops stand over the gaps, in metres: close, floor, extra
+#define SOFT 1.35 // (a picture point a little wider than a point on the glass: finer than that it does not get sharper, it only sparkles)
 #ifdef LITE
 // (a picture drawn out along a slope costs four to eight times as much as one that is not: only the floor gets two looks, see LONG)
 #define PIC(t, p, px, py, l, s, big) textureLod(t, vec3((p) * (s), l), gLod + log2((s) * (big)))
 #else
-#define PIC(t, p, px, py, l, s, big) (uRich > .5 ? textureGrad(t, vec3((p) * (s), l), (px) * (s), (py) * (s)) : textureLod(t, vec3((p) * (s), l), gLod + log2((s) * (big))))
+#define PIC(t, p, px, py, l, s, big) (uRich > .5 ? textureGrad(t, vec3((p) * (s), l), (px) * ((s) * SOFT), (py) * ((s) * SOFT)) : textureLod(t, vec3((p) * (s), l), gLod + log2((s) * (big))))
 #endif
 vec2 side(vec3 v, int k){ return k == 0 ? vec2(v.z, -v.y) : k == 1 ? v.xz : vec2(v.x, -v.y); }
 vec3 lift(vec2 t, int k){ return k == 0 ? vec3(0, t.y, t.x) : k == 1 ? vec3(t.x, 0, -t.y) : vec3(t.x, t.y, 0); }
@@ -213,7 +214,7 @@ mediump vec3 NRM(mediump sampler2DArray t, float l, float s, float big, out medi
 float gPit = 0., gSelf = 1., pL, pS, pH = 0., pLod;
 float pit(vec2 p){ return 1. - textureLod(tDC, vec3(p * pS, pL), pLod).a; }
 void sink(vec3 V, float l, float s, float high, float far){
-  pL = l; pS = s; pH = high; pLod = max(gLod + .35 + log2(s * 1024.), 0.);
+  pL = l; pS = s; pH = high; pLod = max(gLod + .9 + log2(s * 1024.), 0.);
   // (measured on the plane the picture is laid on from, not on every bump of the rock: else the stones swirl)
   float nz = max(abs(V[gAx.x]), .2); vec2 way = -side(V, gAx.x) / nz * high; way *= min(1., high * 2.6 / (length(way) + 1e-4));
   #ifdef LITE
@@ -251,7 +252,7 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   if (wa < .04) wa = 0.; if (wa > .96) wa = 1.; wb = 1. - wa;
   dAx = side(dx, i); dAy = side(dy, i); dBx = side(dx, j); dBy = side(dy, j);
   // one picture point for one point on the glass, between what it is along and across the slope
-  gLod = log2(far * uPix / sqrt(max(abs(dot(V, gN)), .12))) - .35;
+  gLod = log2(far * uPix / sqrt(max(abs(dot(V, gN)), .12))) + .1;
   mediump vec3 bump = vec3(0); mediump vec4 c = vec4(0); mediump vec2 ra = vec2(.8, 1.), r1;
   float drip = step(1.5, vK.x), loose = vK.x > .008 && vK.x < .9 ? vK.x * 2.9 : 0., fl = vMix.y, ex = vMix.z, seam = abs(vK.z), relief = .5, soft = 0.;
   vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
@@ -324,7 +325,7 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   // the grain of the stone itself, from arm's length
   if (uRich > .5 && far < GRIT && cal < .6 && lit > NIGHT * 2.){
     float k = (1. - smoothstep(GRIT * .3, GRIT, far)) * (1. - cal) * (1. - .6 * fl) * uEase.y * smoothstep(NIGHT * 2., NIGHT * 5., lit); vec4 g = PIC(tDN, gA, dAx, dAy, uClo.x, 1.57, 1024.), m = PIC(tDC, gA, dAx, dAy, uClo.x, 1.57, 1024.);
-    bump += lift(g.xy * 2. - 1., gAx.x) * 1.05 * k; c.rgb *= mix(vec3(1.), clamp(m.rgb / (uMeD + .01), .35, 1.7) * (.55 + .5 * g.w), .75 * k);
+    bump += lift(g.xy * 2. - 1., gAx.x) * .6 * k; c.rgb *= mix(vec3(1.), clamp(m.rgb / (uMeD + .01), .45, 1.5) * (.55 + .5 * g.w), .45 * k);
   }
   c.rgb *= tint * (loose > 0. ? .62 + .8 * loose : 1.);
   if (cal > .03){ // flowstone: the scanned stone of this room, its marks closer together than on the cliff, pitted and dull; the water has only drawn bands, stains and dirt on it
@@ -358,6 +359,8 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   vec2 red = gore(vW, gN, 1. - relief);
   if (red.x > 0.){ c.rgb = mix(c.rgb, mix(vec3(.016, .0024, .0018), vec3(.030, .0008, .0006), red.y) * (1.35 - .6 * red.x), smoothstep(0., .7, red.x) * .98); bump *= 1. - .62 * red.x; cav = mix(cav, 1., red.x * .6); rough = mix(rough, mix(.5, .14, red.y), red.x); }
   bump *= 1. - .3 * wet; bump -= gN * dot(bump, gN); vec3 n = normalize(gN + bump);
+  { // (where the bumps turn within one point on the glass, its shine is spread: else single points light up and go out as the head moves)
+    vec3 nx = dFdx(n), ny = dFdy(n); rough = sqrt(sqrt(min(1., rough * rough * rough * rough + min(.35 * (dot(nx, nx) + dot(ny, ny)), .3)))); }
   // light: the torch, what it throws back, what was there before, small fires
   float ao = vLight.a * mix(.35, 1., cav), nv = max(dot(n, V), .03);
   if (T.r + T.g > 0.) hide(l); T *= gSelf; ln = max(dot(n, l), 0.);

@@ -155,7 +155,7 @@ void main(){
 }`;
 
 const LENS = /* glsl */ `
-uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uGrain, uAOk, uBreath; uniform vec2 uHalf;${GRADE}
+uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uAOk, uBreath; uniform vec2 uHalf;${GRADE}
 vec3 film(vec3 x){ // a gentle shoulder, deep but not crushed blacks
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   x = a * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.);
@@ -166,7 +166,7 @@ void main(){
   c.r = texture2D(tIn, vUv - ca).r; c.g = texture2D(tIn, vUv).g; c.b = texture2D(tIn, vUv + ca).b;
   { // a good lens is sharp: a little more of what the neighbours do not have, never past them
     vec2 e = 1. / uRes; vec3 n = texture2D(tIn, vUv + vec2(0, e.y)).rgb, s = texture2D(tIn, vUv - vec2(0, e.y)).rgb, w = texture2D(tIn, vUv - vec2(e.x, 0)).rgb, o = texture2D(tIn, vUv + vec2(e.x, 0)).rgb;
-    vec3 lo = min(c, min(min(n, s), min(w, o))), hi = max(c, max(max(n, s), max(w, o))); c = clamp(c + (c * 4. - n - s - w - o) * .09, lo, hi);
+    vec3 lo = min(c, min(min(n, s), min(w, o))), hi = max(c, max(max(n, s), max(w, o))); c = clamp(c + (c * 4. - n - s - w - o) * .05, lo, hi);
   }
   float ao = 1.;
   #ifdef HAS_AO
@@ -184,7 +184,7 @@ void main(){
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
   c = grade(film(c * 1.05));
   c = pow(c, vec3(1. / 2.2));
-  float l = dot(c, vec3(.33)); c += (ign(gl_FragCoord.xy + fract(uTime * 7.3) * 311.) - .5) * uGrain * (.5 + (1. - l) * .6);
+  c += (ign(gl_FragCoord.xy) - .5) / 255.; // (less than one step of brightness, and it stands still: no bands in the dark, no grain)
   gl_FragColor = vec4(c * uFade, 1.);
 }`;
 
@@ -220,7 +220,7 @@ export class Post {
     this.unseen = []; // what the water does not show: your own hands, the dust before your eyes
     this.down = mk(DOWN, { tIn: T(), uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = mk(UP, { tIn: T(), tAdd: T(), uPx: { value: new THREE.Vector2() }, uW: { value: 1 } });
-    this.lens = mk(LENS, { tIn: T(), tAO: T(), tAir: T(), tBloom: T(), uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 1 }, uGrain: { value: 0.035 }, uAOk: { value: 0.85 }, uHalf: { value: new THREE.Vector2() } }, { ...(tier.ao ? { HAS_AO: 1 } : {}), ...(tier.air ? { HAS_AIR: 1 } : {}) });
+    this.lens = mk(LENS, { tIn: T(), tAO: T(), tAir: T(), tBloom: T(), uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 1 }, uAOk: { value: 0.85 }, uHalf: { value: new THREE.Vector2() } }, { ...(tier.ao ? { HAS_AO: 1 } : {}), ...(tier.air ? { HAS_AIR: 1 } : {}) });
     this.pool = null;
   }
 

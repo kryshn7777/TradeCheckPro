@@ -538,6 +538,26 @@ export class CaveMason extends Creature3D {
         q[2] += N.z * m;
       }
     for (let r = 0; r < 4; r++) for (let i = 1; i < P.length - 1; i++) for (let k = 0; k < 3; k++) P[i][k] = (P[i - 1][k] + 2 * P[i][k] + P[i + 1][k]) / 4;
+    // where two places lie on either side of a hollow it does not fly across: that stretch sinks in, until it lies on the rock again
+    const off = P.map((q) => this.cave.dist(q[0], q[1], q[2]) > RIDE + 0.5);
+    for (let r = 0; r < 16 && off.includes(true); r++) {
+      for (let i = Math.max(1, from); i < P.length - 1; i++) {
+        if (!(off[i - 2] || off[i - 1] || off[i] || off[i + 1] || off[i + 2])) continue;
+        const q = P[i];
+        const m = clamp(RIDE - this.cave.normal(q[0], q[1], q[2], N), -0.4, 0.5);
+        q[0] += N.x * m;
+        q[1] += N.y * m;
+        q[2] += N.z * m;
+        for (let k = 0; k < 3; k++) q[k] = (P[i - 1][k] + 2 * q[k] + P[i + 1][k]) / 4;
+      }
+      // (it gets longer by that: new places in between)
+      if (r % 4 === 3)
+        for (let i = P.length - 1; i > 0; i--)
+          if (Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]) > 0.8) {
+            P.splice(i, 0, [0, 1, 2].map((k) => (P[i][k] + P[i - 1][k]) / 2));
+            off.splice(i, 0, off[i] || off[i - 1]);
+          }
+    }
     // (the smoothing may have cut a corner)
     for (const q of P.slice(from))
       for (let k = 0; k < 4; k++) {
