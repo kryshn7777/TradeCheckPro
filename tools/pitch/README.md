@@ -23,6 +23,7 @@ every menu here has one that leads back.
 - **The pools are mirrors** on a screen (`reflect` in `src/post.js`, pictures "Good" and "Best"): the cave is drawn once more, turned over at the water, and only while a pool is in sight.
 - **Sound all round you** (`src/ears.js`, wants headphones): every sound has its place and stays with what makes it; rays feel for the rock round you and each wall sends back its own
   echo, from its side, as late as it is far; what sounds behind rock comes out of the opening it would really come through; wind and, now and then, something else goes round your head.
+  All of it takes about a tenth of one core. If the device takes the sound away, or it gets stuck, `watch()` in `src/sound.js` brings it back; if it cannot keep up, it does with fewer voices.
 
 ## In a headset
 
@@ -35,8 +36,11 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
   the scans have there (`heights.py`); `stones.js` puts 1,900 loose stones into a room. Over that the shader follows the line of sight down between the stones of the
   picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail melt (`vr/lots.js`, `melt.mjs`): as you
   step back every corner goes to where the coarser rock runs, and once it is there the two change places grain by grain (blue noise, `vr/blue.js`). `?vr&lod` paints them in colours.
-- **When a headset cannot keep up** it gives up the least missed first (`EASE` in `vr/headset.js`): the rim of the view, the looked-into ground, the reach of full
-  detail, sharp slopes. The pause sheet shows the frame rate, and "Picture" there can be held at the best or the fastest.
+- **What it costs**: nearly nine tenths of the graphics chip's work is painting the stone, pixel by pixel; triangles are about a tenth, there are 50 to 90 draw calls, no layers over
+  the picture, and everything there is more than one of is instanced. So `vr/look.js` works out the light first and paints no detail where it is as good as dark, a headset of its own
+  (`LITE`) reads half as many pictures for each point, rooms are unpacked on a second thread (`vr/load.js`), and everything is drawn once before the game begins, so nothing is built during play.
+- **When a headset cannot keep up** it gives up the least missed first (`EASE` in `vr/headset.js`): the rim of the view, how fine the picture is, the looked-into ground, the reach of
+  full detail, sharp slopes. The pause sheet shows the frame rate, and "Picture" there can be held at the best or the fastest.
 - **Your hands**: the launcher and the torch point for themselves. Squeeze a grip at the rock and that hand holds on while you pull yourself along; squeeze the
   torch hand at your own rope and haul. `vr/headset.js` has all of it: body, height, turning, the narrow view, what the controllers feel like.
 - **Menus and hints** are sheets in the cave (`vr/panel.js`), made from the same cards as the ones on the screen. Depth, flares, health and grip are on the wrist.

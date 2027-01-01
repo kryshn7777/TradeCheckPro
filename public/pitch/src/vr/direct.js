@@ -165,7 +165,7 @@ export class Direct {
   render(scene, cam, light, here) {
     const { r } = this;
     const L = this.lens.uniforms;
-    r.toneMappingExposure = L.uExp.value * this.bright;
+    r.toneMappingExposure = sky.uExp.value = L.uExp.value * this.bright;
     let n = 0;
     sky.uGlowC.value.forEach((c, i) => c.x + c.y + c.z > 0.02 && (n = i + 1));
     sky.uGlows.value = n;

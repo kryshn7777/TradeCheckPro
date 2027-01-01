@@ -119,10 +119,21 @@ class Game {
     this.hands.plate = this.head.wrist.o;
     this.hands.arrange(this.head.set.hook);
     kit.toEye(s.scene);
-    const all = [];
-    s.scene.traverse((o) => o.visible || (all.push(o), (o.visible = true)));
+    const back = [];
+    const now = (o, k, v) => o[k] !== v && (back.push([o, k, o[k]]), (o[k] = v));
+    s.scene.traverse((o) => {
+      now(o, 'visible', true);
+      if (o.isMesh || o.isPoints || o.isLine) now(o, 'frustumCulled', false);
+      if (o.isInstancedMesh && !o.count) now(o, 'count', 1);
+    });
     await s.renderer.compileAsync(s.scene, s.camera);
-    for (const o of all) o.visible = false;
+    // and really drawn, a few points wide: a graphics card gets its pictures and the last of its programs ready only when something is drawn with them
+    const r = s.renderer;
+    const was = r.getViewport(new THREE.Vector4());
+    r.setViewport(0, 0, 8, 8);
+    r.render(s.scene, s.camera);
+    r.setViewport(was);
+    for (const [o, k, v] of back.reverse()) o[k] = v;
   }
 
   // ---- the headset goes on, comes off
@@ -137,7 +148,6 @@ class Game {
     };
     ui.kind = 'vr';
     this.sound.start();
-    this.sound.ctx?.resume();
     // (the sheet is put before you as soon as it is known where you look)
     this.greet = true;
   }
@@ -263,7 +273,7 @@ class Game {
     this.state = 'pause';
     this.input.active = false;
     this.input.free();
-    if (!this.head?.on) this.sound.ctx?.suspend();
+    if (!this.head?.on) this.sound.rest();
     if (vr && !this.head.on) return ui.card({ title: 'Pause', buttons: [['Back into VR', () => this.wear(), true], ['Main menu', () => this.leave()]] });
     ui.card({ title: 'Pause', buttons: [['Go on', () => this.play(), true], ['Back to the last ledge', () => (this.reset(this.check), this.mason.onRespawn(this.body()), this.play())], ['Start again', () => (this.reset(0), this.play())], ['Main menu', () => this.leave()]], settings: this.settings(), keys: true });
   }
@@ -291,7 +301,7 @@ class Game {
     store.set('room', 0);
     const t = Math.round(this.run.t);
     setTimeout(() => {
-      this.sound.ctx?.suspend();
+      this.sound.rest();
       ui.card({
         title: 'Daylight',
         text: `You came out on the other side of the hill, ${Math.floor(t / 60)} min ${t % 60} s after you went in. ${this.run.deaths ? `The cave killed you ${this.run.deaths === 1 ? 'once' : `${this.run.deaths} times`}.` : 'The cave never had you.'}`,
@@ -500,12 +510,13 @@ class Game {
     // (asked once a second: it needs rock where you are looking, and dark places on both sides of it)
     this.sceneT = (this.sceneT || 0) - this.dt;
     if (this.sceneT > 0) return;
+    const first = id === 'pitch' && !R.pass1 && p.y < -76;
+    if (!first && !(id === 'glow' && !R.pass2 && p.y < -124)) return;
+    const went = m.passSoon(this.body(), p.dir(DIR), first ? 5.4 : 4);
+    if (went === null) return;
     this.sceneT = 0.8;
-    if (id === 'pitch' && !R.pass1 && p.y < -76) {
-      R.pass1 = m.passNear(this.body(), p.dir(DIR), 5.4);
-      if (R.pass1) this.sound.play('mason_wail0', { at: m, gain: -1, ref: 9, wet: 1.6 });
-    }
-    if (id === 'glow' && !R.pass2 && p.y < -124) R.pass2 = m.passNear(this.body(), p.dir(DIR), 4);
+    R[first ? 'pass1' : 'pass2'] = went;
+    if (went && first) this.sound.play('mason_wail0', { at: m, gain: -1, ref: 9, wet: 1.6 });
   }
 
   hints(room) {
@@ -644,7 +655,7 @@ class Game {
     S.set('foot', Math.min(0.55, 2.6 / (3 + fd * fd * 0.07)), 500 + 900 / (1 + fd * 0.1));
     this.about(dt, S);
     const m = this.mason;
-    S.quiet = 1 - 0.94 * (this.fear?.hush || 0);
+    S.quiet = 1 - 0.6 * (this.fear?.hush || 0); // (it holds its breath; it never goes dead: that sounds like a fault)
     S.set('low', m.inPlay ? Math.min(0.9, 7 / (2 + m.distance)) : 0);
     (this.crawl ||= new Crawl(S)).update(dt, m, (m.inPlay || !!m.parade) && !(this.fear?.frozen > 0), this.fear?.holds);
   }
@@ -801,6 +812,7 @@ class Game {
     this.time = s.time;
     if (on) this.head.track(seen, dt);
     if (this.state === 'play' || this.state === 'dead') this.update(dt);
+    this.sound.watch();
     if (this.todo.length) this.todo = this.todo.filter(([t, f]) => t > this.time || (f(), false));
     this.shake.update(dt);
     if (on && this.shake.k > 0.06 && (this.buzz = (this.buzz || 0) - dt) < 0) {

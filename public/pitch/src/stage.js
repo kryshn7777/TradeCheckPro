@@ -60,6 +60,7 @@ export class Stage {
   async load(step) {
     this.cave = await Cave.load('data/');
     this.fall = new Fall(await unpack('data/fall.bin.gz'), this.cave, this.kit ? 'vr' : 'flat', this.kit ? !this.tier.full : this.tier.name === 'low', this.dust.u);
+    this.fall.fill();
     this.scene.add(this.fall.o);
     step?.(0.15);
     this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.45));

@@ -18,23 +18,44 @@ export class Sound {
     this.n = 0;
     this.volume = 0.9;
     this.loops = {};
-    this.live = 0;
+    this.on = new Map(); // what sounds now: when it ends, and what it was made of
     this.much = 1; // how far it goes round your head (the setting)
     this.quiet = 1;
     this.few = false; // a headset's own small computer
+    this.spare = 0; // what has been given up because this device's sound could not keep up (watch())
     this.moving = new Set();
     [this.right, this.front] = [[1, 0, 0], [0, 0, -1]];
+    this.lp = [0, 0, 0];
+  }
+
+  /** how many sounds there are now */
+  get live() {
+    return this.on.size;
+  }
+
+  /** times a second a voice is put in its place */
+  get rate() {
+    return this.spare ? 14 : this.few ? 22 : 40;
+  }
+
+  /** how many sounds at once, and how many of them with the ear's own shape */
+  get most() {
+    return this.spare > 1 ? [8, 0] : this.spare ? [11, 2] : this.few ? [16, 4] : [32, 14];
   }
 
   /** needs a click or a key first, as browsers want it */
   start() {
-    if (this.ctx) return void this.ctx.resume();
+    this.wanted = true;
+    if (this.ctx) return void (this.ctx.state !== 'running' && this.ctx.resume()?.catch?.(() => {}));
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return;
-    const c = (this.ctx = new C());
+    // (a headset gets a little more time to have the next piece of sound ready: 50 ms nobody hears, a hole everybody does)
+    const c = (this.ctx = new C(this.few ? { latencyHint: 0.05 } : undefined));
+    this.made = (this.made || 0) + 1; // (who keeps something of his own in here, crawl.js, sees that it is a new one)
+    c.onstatechange = () => c === this.ctx && this.wanted && c.state !== 'running' && c.state !== 'closed' && c.resume()?.catch?.(() => {});
     this.out = c.createGain();
     this.out.gain.value = this.volume;
-    const lim = c.createDynamicsCompressor();
+    const lim = (this.lim = c.createDynamicsCompressor());
     lim.threshold.value = -12;
     lim.ratio.value = 10;
     lim.attack.value = 0.002;
@@ -48,29 +69,72 @@ export class Sound {
       return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38));
     });
     this.out.connect(lim).connect(less).connect(bend).connect(c.destination);
-    this.wet = [0, 1].map(() => {
-      const v = c.createConvolver();
-      const g = c.createGain();
-      g.gain.value = 0;
-      v.connect(g);
-      return { v, g };
-    });
     this.wetIn = c.createChannelMerger(2);
     [this.wetL, this.wetR] = [0, 1].map((i) => {
       const g = c.createGain();
       g.connect(this.wetIn, 0, i);
       return g;
     });
-    this.lp ||= [0, 0, 0];
-    this.tail = new Tail(this, this.few);
-    for (const w of this.wet) {
-      this.wetIn.connect(w.v);
-      w.g.connect(this.tail.in);
-    }
+    this.tail = new Tail(this);
     this.walls = new Walls(this, this.few);
-    this.irs = {};
+    this.id = null;
     this.beds();
-    this.load();
+    if (!this.loading) this.loading = this.load();
+  }
+
+  /** the headset is off, the game stands still: no sound, and none is wanted */
+  rest() {
+    this.wanted = false;
+    this.ctx?.suspend()?.catch?.(() => {});
+  }
+
+  /**
+   * Is it still there? A device can take the sound away (a call, a headset put down, a chip that was late too often), and a browser does not always give it back. And one number
+   * that is none, once in an echo, stays in it for good. ms: the time by the clock on the wall. Asked every frame.
+   */
+  watch(ms = performance.now()) {
+    const c = this.ctx;
+    if (!c || !this.wanted) return void (this.w = null);
+    const now = c.currentTime;
+    const w = (this.w ||= { ms, at: now, from: ms, begun: now, still: 0, tries: 0 });
+    const real = (ms - w.ms) / 1000;
+    if (real < 1) return;
+    const went = now - w.at;
+    w.ms = ms;
+    w.at = now;
+    if (real > 2.5) return void ([w.from, w.begun] = [ms, now]); // (the page itself stood still)
+    if (c.state !== 'running') {
+      [w.from, w.begun] = [ms, now];
+      return void (c.state === 'closed' || ++w.tries > 4 ? this.renew('taken away') : c.resume()?.catch?.(() => {}));
+    }
+    w.tries = 0;
+    if (!Number.isFinite(this.lim.reduction)) return this.renew('not a number');
+    // (its clock stands, though it says it runs)
+    w.still = went < 0.05 * real ? w.still + 1 : 0;
+    if (w.still > 1) return this.renew('stands still');
+    // (its clock goes slower than the one on the wall: there are holes in it. Then it has to do with less)
+    const long = (ms - w.from) / 1000;
+    if (long < 6) return;
+    if (now - w.begun < long * 0.975 && this.spare < 2) this.spare++;
+    [w.from, w.begun] = [ms, now];
+  }
+
+  /** all of it made anew. What was loaded is kept */
+  renew(why) {
+    const t = performance.now();
+    if (t < (this.again ?? 0)) return; // (not over and over, where there is no sound to be had)
+    this.pause = Math.min(60000, (this.pause || 2000) * 2);
+    this.again = t + this.pause;
+    console.warn('[pitch] the sound is made anew:', why);
+    const old = this.ctx;
+    for (const q of this.on.values()) q.s.onended = null;
+    this.on.clear();
+    this.moving.clear();
+    this.loops = {};
+    this.ctx = this.w = null;
+    old.onstatechange = null;
+    old.close?.()?.catch?.(() => {});
+    this.start();
   }
 
   async load() {
@@ -97,31 +161,11 @@ export class Sound {
     return b;
   }
 
-  /** the echo of a room, made once: a tail that darkens (its first slaps come from the walls themselves) */
-  ir(id) {
-    if (this.irs[id]) return this.irs[id];
-    const [T, lp] = ROOM[id];
-    return (this.irs[id] = this.noise(T * 1.15, (d, sr) => {
-      let y = 0;
-      for (let i = 0; i < d.length; i++) {
-        const t = i / sr;
-        const k = Math.exp((-2 * Math.PI * (lp * Math.exp(-t * 1.6) + 300)) / sr);
-        y = y * k + (Math.random() * 2 - 1) * (1 - k);
-        d[i] = y * Math.exp((-6.9 * t) / T) * Math.min(1, Math.max(0, t - 0.012) * 40) * 5;
-      }
-    }));
-  }
-
   room(id) {
     if (!this.ctx || this.id === id) return;
     this.id = id;
-    this.cur = this.cur ? 0 : 1;
-    const t = this.ctx.currentTime;
-    const a = this.wet[this.cur];
-    const b = this.wet[1 - this.cur];
-    a.v.buffer = this.ir(id);
-    a.g.gain.setTargetAtTime(ROOM[id][2], t, 0.5);
-    b.g.gain.setTargetAtTime(0, t, 0.5);
+    const [T, lp, k] = ROOM[id];
+    this.tail.room(T, lp, k);
   }
 
   beds() {
@@ -150,9 +194,9 @@ export class Sound {
       g.gain.value = 0;
       s.connect(fl).connect(g).connect(voice ? voice.in : this.out);
       s.start(0, Math.random() * buf.duration);
-      this.loops[name] = { g: g.gain, f: fl.frequency, s, voice };
+      this.loops[name] = { g: g.gain, f: fl.frequency, fl, s, voice, next: 0, off: false };
     };
-    const there = (o) => new Voice(this, { far: false, wet: 0, ...o });
+    const there = (o) => new Voice(this, { far: false, wet: 0, cheap: true, ...o });
     loop('air', brown, 'lowpass', 260, 0.4);
     loop('low', brown, 'lowpass', 70, 2.5, 0.5); // it is near
     // the draught: two of them, going round you, never at the same pace
@@ -166,36 +210,27 @@ export class Sound {
 
   set(name, v, f) {
     const l = this.loops[name];
-    if (!l) return;
+    if (!l || !Number.isFinite(v)) return;
     if (name !== 'low') v *= this.quiet; // (the cave can hold its breath)
     const t = this.ctx.currentTime;
-    l.g.setTargetAtTime(v, t, 0.18);
-    if (f) l.f.setTargetAtTime(f, t, 0.18);
+    if (t < l.next) return;
+    l.next = t + 0.07;
+    // (what is not heard is not worked out either)
+    if (v < 1e-4 !== l.off) {
+      if (v >= 1e-4) ((l.off = false), (l.mute = 0), l.s.connect(l.fl));
+      else if ((l.mute = (l.mute || 0) + 1) > 14) ((l.off = true), l.s.disconnect());
+    } else l.mute = 0;
+    if (Math.abs(v - (l.v ?? -1)) > 0.02 * Math.abs(v) + 1e-5) l.g.setTargetAtTime((l.v = v), t, 0.14);
+    if (f && Math.abs(f - (l.hz || 0)) > 0.01 * f) l.f.value = l.hz = f;
   }
 
   listen(cam) {
     if (!this.ctx) return;
-    const L = this.ctx.listener;
     const e = cam.matrixWorld.elements;
+    if (!Number.isFinite(e[0] + e[5] + e[10] + e[12] + e[13] + e[14])) return;
     this.lp = [e[12], e[13], e[14]];
     this.right = [e[0], e[1], e[2]];
     this.front = [-e[8], -e[9], -e[10]];
-    if (L.positionX) {
-      const t = this.ctx.currentTime;
-      const put = (a, v) => a.setTargetAtTime(v, t, 0.02);
-      put(L.positionX, e[12]);
-      put(L.positionY, e[13]);
-      put(L.positionZ, e[14]);
-      put(L.forwardX, -e[8]);
-      put(L.forwardY, -e[9]);
-      put(L.forwardZ, -e[10]);
-      put(L.upX, e[4]);
-      put(L.upY, e[5]);
-      put(L.upZ, e[6]);
-    } else {
-      L.setPosition(e[12], e[13], e[14]);
-      L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]);
-    }
   }
 
   /** a bed at a place */
@@ -216,6 +251,8 @@ export class Sound {
     this.put('draught', e[0] + Math.cos(b) * 5, e[1] + 2 + 1.5 * Math.sin(t * 0.17), e[2] + Math.sin(b) * 5);
     this.beat = ((this.beat || 0) + 1) % 3;
     for (const q of this.moving) this.place(q, dt);
+    // (what never said that it was over)
+    for (const [s, q] of this.on) if (this.ctx.currentTime > q.till + 1) this.over(s);
   }
 
   /** where a living sound is now */
@@ -226,20 +263,24 @@ export class Sound {
     else if (q.follow) p = q.follow;
     if (!p || !Number.isFinite(p.x)) return;
     const still = !q.path && !q.follow;
-    if (still && this.beat) return; // (only your head turns: now and then is enough)
+    if (still && this.beat && q.t > dt) return; // (only your head turns: now and then is enough)
     if ((q.ask -= dt) <= 0 || !q.way) {
       q.ask = 0.15;
       q.way = q.path ? { open: true, cut: 20000 } : round(this.cave, this.lp, this.walls.ways, p.x, p.y, p.z);
     }
     const w = q.way;
+    const was = q.v.h;
     const h = w.open || w.stone ? q.v.put(p.x, p.y, p.z, Math.min(w.cut, q.lp)) : q.v.put(w.x, w.y, w.z, Math.min(w.cut, q.lp));
-    if (still) return;
+    q.since = (q.since || 0) + dt;
+    if (still || h === was) return; // (not its turn yet)
     // what comes at you sounds higher, what leaves you lower
-    if (q.d !== undefined) {
-      const v = Math.max(-30, Math.min(30, (h.d - q.d) / dt));
-      q.sp = (q.sp || 0) + (v - (q.sp || 0)) * Math.min(1, dt * 9);
-      q.s.playbackRate.setTargetAtTime(q.rate * (1 - (q.sp / 343) * (1 + 1.6 * this.much)), this.ctx.currentTime, 0.04);
+    if (q.d !== undefined && q.since > 0) {
+      const v = Math.max(-30, Math.min(30, (h.d - q.d) / q.since));
+      q.sp = (q.sp || 0) + (v - (q.sp || 0)) * Math.min(1, q.since * 9);
+      const r = q.rate * (1 - (q.sp / 343) * (1 + 1.6 * this.much));
+      if (Math.abs(r - (q.r || q.rate)) > 0.004) q.s.playbackRate.setTargetAtTime((q.r = r), this.ctx.currentTime, 0.04);
     }
+    q.since = 0;
     q.d = h.d;
   }
 
@@ -278,7 +319,7 @@ export class Sound {
   /** a sound from the pack: at a place { x, y, z }, or one that stays with something that moves (follow), or goes along a path (k 0..1 in secs); without any of them, at yourself */
   play(slot, { at, follow, path, secs = 0, gain = 0, rate = 1, wet = 1, ref = 2.2, lp = 0, delay = 0 } = {}) {
     const list = this.buf[slot];
-    if (!list?.length || !this.ctx || this.live > (this.few ? 24 : 34)) return null;
+    if (!list?.length || !this.ctx || this.live >= this.most[0] + (gain > -6 ? 4 : 0)) return null; // (what is loud finds room)
     const c = this.ctx;
     const k = this.n++;
     const s = c.createBufferSource();
@@ -292,7 +333,9 @@ export class Sound {
     let q = null;
     const p = path ? path(0) : follow && Number.isFinite(follow.x) ? follow : at;
     if (p) {
-      const v = new Voice(this, { ref, wet, cheap: this.live > (this.few ? 10 : 24) });
+      // (the ear's own shape is for what comes at you or stays with something alive, and for what is long enough to be looked for)
+      const shaped = [...this.on.values()].filter((o) => o.v && !o.v.cheap).length;
+      const v = new Voice(this, { ref, wet, cheap: shaped >= this.most[1] || (this.few && !path && !follow && s.buffer.duration < 0.5) });
       g.connect(v.in);
       q = { s, v, at, follow, path, rate, t: -delay, secs: secs || s.buffer.duration / rate, lp: lp || 20000, ask: 0, way: null };
       this.beat = 0;
@@ -314,14 +357,19 @@ export class Sound {
       w.connect(this.wetL);
       w.connect(this.wetR);
     }
-    this.live++;
-    s.onended = () => {
-      this.live--;
-      if (!q) return;
-      this.moving.delete(q);
-      setTimeout(() => (q.v.in.disconnect(), g.disconnect()), 400);
-    };
-    s.start(c.currentTime + delay + dist / 343);
+    const begin = c.currentTime + Math.max(0, delay) + Math.min(1, dist / 343 || 0);
+    this.on.set(s, { s, g, q, v: q?.v, till: begin + (s.buffer.duration / rate) * 1.3 });
+    s.onended = () => this.over(s);
+    s.start(begin);
     return s;
+  }
+
+  over(s) {
+    const o = this.on.get(s);
+    if (!o) return;
+    this.on.delete(s);
+    this.moving.delete(o.q);
+    s.onended = null;
+    setTimeout(() => (o.v?.end(), o.g.disconnect(), s.disconnect()), 400);
   }
 }
