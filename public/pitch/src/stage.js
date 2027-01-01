@@ -1,19 +1,20 @@
 /** PITCH - stage.js: everything you see, put together: the rooms near you, the lamp, the air, the lens. */
 import * as THREE from 'three';
-import { Cave } from './cave.js';
+import { Cave, unpack } from './cave.js';
 import { Rooms } from './rooms.js';
 import { loadStone, rockMaterial, crystalMaterial, shared } from './rock.js';
 import { Lamp, Embers, Flares } from './lamp.js';
 import { Post } from './post.js';
-import { sky, Dust, Drips, waterfall, glowWorms, Things } from './dressing.js';
+import { sky, Dust, Drips, glowWorms, Things } from './dressing.js';
+import { Fall } from './fall.js';
 
 const AT = new THREE.Vector3();
 export const OLD = '../abyssal-tether-3d/';
 
 export const TIERS = {
   low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
-  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, grain: true, fine: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, grain: true, fine: true, glass: true },
+  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, mirror: 0.5, grain: true, fine: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true },
   // for a headset (src/vr/): one pass, two eyes
   vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 2.6, most: 300e3 },
   vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 7, most: 1.5e6, fine: true, full: true },
@@ -39,6 +40,15 @@ export class Stage {
     this.flares = new Flares(this.scene, this.embers);
     this.post = kit ? new kit.Direct(r, this.tier, this.scene, this.lamp.light) : new Post(r, this.tier, shared);
     this.dust = new Dust(this.scene, this.tier.dust);
+    if (!kit) {
+      this.post.unseen.push(this.dust.o);
+      // (is any of the pool to be seen from here? asked now and then)
+      this.post.sight = (w, p) => {
+        if ((this.looked = (this.looked || 0) + 1) % 9 !== 1 && this.seen !== undefined) return this.seen;
+        const at = [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.9, 0.3], [-0.9, -0.3], [0.3, -0.9], [-0.3, 0.9]];
+        return (this.seen = at.some(([x, z]) => !this.cave.blocked(p.x, p.y, p.z, w.c[0] + x * w.r, w.y + 0.25, w.c[1] + z * w.r)));
+      };
+    }
     this.scene.add((this.sky = sky()));
     this.things = new Things('assets/prop/', OLD);
     this.exposure = 1;
@@ -49,6 +59,8 @@ export class Stage {
 
   async load(step) {
     this.cave = await Cave.load('data/');
+    this.fall = new Fall(await unpack('data/fall.bin.gz'), this.cave, this.kit ? 'vr' : 'flat', this.kit ? !this.tier.full : this.tier.name === 'low', this.dust.u);
+    this.scene.add(this.fall.o);
     step?.(0.15);
     this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.45));
     if (this.kit) return this.kit.load(this, step);
@@ -73,7 +85,6 @@ export class Stage {
       group.add(d.o);
       this.drips.set(room.index, d);
     }
-    if (room.id === 'pitch') group.add(waterfall(4.2, -44.4, -71, -116.2));
     if (head.things.length) this.things.place(head.things, group, this.embers);
     for (const o of group.children) if (!o.geometry?.boundingSphere) o.userData.keep = true;
     return { dispose: () => (this.drips.delete(room.index), group.userData.off?.()) };
@@ -112,7 +123,8 @@ export class Stage {
       A.uMist.value = this.fog;
       A.uSunOn.value = i <= 1 ? 9 : 0;
       A.uSun.value.set(0.34, 0.9, 0.28).normalize();
-      A.uFall.value.set(4.2, -100, -44.4, i === 3 ? 6 : 0);
+      const F = this.fall.u.uFoot.value;
+      A.uFall.value.set(F.x, F.y + 5, F.z, i === 3 ? 2 : 0);
     }
     const w = this.cave.water.find((q) => Math.abs(q.room - i) <= 1);
     // (lower than the water is not yet in the water: the crawl runs on below the lake)
@@ -134,6 +146,7 @@ export class Stage {
     this.lamp.ambient(near ? AT.set(mason.x, mason.y, mason.z) : c.position, this.amb, near ? 0.22 : 1); // (the light on its face comes back from the rock behind it, weakly)
     this.embers.update(c.position, this.post.u.uGlowP.value, this.post.u.uGlowC.value);
     this.dust.u.uCam.value.copy(c.position);
+    this.fall.update(dt, c.position, this.you, Math.abs(this.here - 3) <= 1);
     this.sky.visible = this.here <= 1;
     this.post.render(this.scene, this.eyes || c, this.lamp.light, this.here);
   }

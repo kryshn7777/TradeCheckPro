@@ -3,16 +3,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { shared } from './rock.js';
 
-const NOISE2 = /* glsl */ `
+export const NOISE2 = /* glsl */ `
 float h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
 float f2(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++){ s += a * n2(p); p = p * 2.1 + 3.7; a *= .5; } return s; }`;
 
 /** the lamp's beam and its echo, for small things in the air */
-const LIT = /* glsl */ `
+export const LIT = /* glsl */ `
 uniform vec3 uLampPos, uLampDir, uLampCol, uBounceP, uBounceC;
 vec3 lit(vec3 p){ vec3 d = uLampPos - p; float q = dot(d, d); d /= sqrt(q); vec3 b = uBounceP - p; return uLampCol * smoothstep(.76, .95, dot(-d, uLampDir)) / (q + 3.2) + uBounceC / (dot(b, b) + 2.2); }`;
-const lampU = () => ({ uLampPos: shared.uLampPos, uLampDir: shared.uLampDir, uLampCol: shared.uLampCol, uBounceP: shared.uBounceP, uBounceC: shared.uBounceC, uTime: shared.uTime });
+export const lampU = () => ({ uLampPos: shared.uLampPos, uLampDir: shared.uLampDir, uLampCol: shared.uLampCol, uBounceP: shared.uBounceP, uBounceC: shared.uBounceC, uTime: shared.uTime });
 
 /** grey morning sky through branches, seen from the bottom of a hole */
 export function sky() {
@@ -113,7 +113,7 @@ export class Drips {
 }
 
 /** water that falls down the pitch: thin sheets that break into strands */
-export function waterfall(x, z, top, bottom, wide = 0.55) {
+export function waterfall(x, z, top, bottom, wide = 0.55, n = 3) {
   const g = new THREE.PlaneGeometry(1, 1, 1, 60);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
@@ -128,10 +128,10 @@ export function waterfall(x, z, top, bottom, wide = 0.55) {
       float t = mod(uTime, 600.) - fell, x = vP.x * (1. + .10 * sin(D * .8 + uSeed)) * ${wide.toFixed(2)} * (.55 + 1.15 * vS), e = 1. - vP.x * vP.x; e *= e;
       float strand = n2(vec2(x * 11. + uSeed, t * 3.1)) * .6 + n2(vec2(x * 29. + uSeed, t * 7.)) * .4, drop = n2(vec2(x * 60., t * 26. + uSeed)) * .55 + n2(vec2(x * 130., t * 61.)) * .45;
       float d = smoothstep(.42 + .12 * vS, .95, strand * .72 + drop * mix(.30, .55, vS)) * e * smoothstep(0., .01, vS);
-      vec3 l = lit(vW) * (.35 + .8 * drop * drop); gl_FragColor = vec4(l * .42, d * mix(.62, .40, vS)); }`,
+      vec3 l = lit(vW) * (.35 + .8 * drop * drop); gl_FragColor = vec4(l * .07, d * mix(.5, .34, vS) * smoothstep(${(bottom + 0.5).toFixed(1)}, ${(bottom + 3).toFixed(1)}, vP.y)); }`,
   });
   const o = new THREE.Group();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < n; i++) {
     const m = mat.clone();
     m.uniforms = { ...lampU(), uSeed: { value: i * 13.7 } };
     const q = new THREE.Mesh(g, m);

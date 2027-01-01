@@ -2,6 +2,7 @@
  * PITCH - post.js: what the air and the lens do. The picture is made in light (HDR), then: crevices darkened, the lamp's beam and the mist it lies in,
  * still water (with what stands over it in it), glare, film. Nothing here ever moves the camera.
  */
+import { GRADE } from './grade.js';
 import * as THREE from 'three';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }';
@@ -54,7 +55,7 @@ void main(){
     float f = (float(i) + j) / float(AIR_N), t = .15 + (far - .15) * f * f, dt = max(t - prev, 0.); prev = t;
     vec3 p = o + dir * t;
     float m = uMist * (.25 + 1.5 * smoothstep(.3, .8, n31(p * vec3(.42, .6, .42) + vec3(uTime * .06, -uTime * .035, uTime * .04))));
-    float fd = length((p - uFall.xyz).xz); if (uFall.w > 0. && p.y < uFall.y) m += uFall.w * exp(-fd * fd * .16);
+    float fd = length((p - uFall.xyz).xz); if (uFall.w > 0. && p.y < uFall.y) m += uFall.w * exp(-fd * fd * .16) * smoothstep(0., 3.5, uFall.y - p.y);
     vec3 s = uAmb;
     vec3 l = uLampPos - p; float q = dot(l, l); l /= sqrt(q);
     float cone = smoothstep(.72, .97, dot(-l, uLampDir)); cone *= cone;
@@ -82,14 +83,17 @@ void main(){
 }`;
 
 const WATER = /* glsl */ `
+#ifdef MIRROR
+uniform sampler2D tMirror; uniform mat4 uMirror; uniform float uMirrorOn;
+#endif
 uniform sampler2D tIn; uniform vec4 uPool; uniform vec3 uLampPos, uLampDir, uLampCol, uDeep, uAmb; uniform vec3 uRing[6]; uniform vec3 uGlowP[4]; uniform vec3 uGlowC[4];
 vec3 rip(vec2 p, float d){
   vec2 g = vec2(0);
   float e = .06, k = 1. / (1. + d * .09);
   float a = n31(vec3(p * 1.7, uTime * .28)), ax = n31(vec3((p + vec2(e, 0)) * 1.7, uTime * .28)), ay = n31(vec3((p + vec2(0, e)) * 1.7, uTime * .28));
-  g += (vec2(ax, ay) - a) / e * .012 * k;
+  g += (vec2(ax, ay) - a) / e * .0085 * k;
   a = n31(vec3(p * 6.1, uTime * .5)); ax = n31(vec3((p + vec2(e, 0)) * 6.1, uTime * .5)); ay = n31(vec3((p + vec2(0, e)) * 6.1, uTime * .5));
-  g += (vec2(ax, ay) - a) / e * .0024 * k;
+  g += (vec2(ax, ay) - a) / e * .0013 * k;
   for (int i = 0; i < 6; i++){ float t = uTime - uRing[i].z; if (t < 0. || t > 5.) continue; vec2 v = p - uRing[i].xy; float r = length(v) + 1e-3, w = r - t * .85;
     g += v / r * sin(w * 21.) * exp(-w * w * 9.) * .16 * exp(-t * .9) / (.5 + r); }
   return normalize(vec3(-g.x, 1., -g.y));
@@ -102,7 +106,7 @@ void main(){
   float t = (uPool.y - o.y) / dir.y; if (t <= 0. || t > zmax) return;
   vec3 p = o + dir * t; if (length(p.xz - uPool.xz) > uPool.w) return;
   vec3 n = rip(p.xz, t); if (under) n = -n;
-  float cos0 = clamp(dot(-dir, n), 0., 1.), F = .02 + .98 * pow(1. - cos0, 5.);
+  float cos0 = clamp(dot(-dir, n), 0., 1.), F = .025 + .975 * pow(1. - cos0, 4.);
   // down: the bed, bent and swallowed
   vec2 off = (mat3(uView) * vec3(n.x, 0., n.z)).xy * .16 / (1. + t * .12) * min(1., (zmax - t) * 1.5);
   vec2 uv = clamp(vUv + off, .002, .998); float z2 = length(viewAt(uv)); if (z2 < t){ uv = vUv; z2 = zmax; }
@@ -110,6 +114,12 @@ void main(){
   vec3 low = under ? c.rgb : bed * T + uDeep * (1. - T.g);
   // up: what stands over it
   vec3 r = reflect(dir, n); vec3 sky = uAmb * .5; vec3 vr = mat3(uView) * r, q = (uView * vec4(p, 1.)).xyz; float s = .12; bool hit = false; vec2 at = vec2(0);
+  #ifdef MIRROR
+  if (uMirrorOn > 0.){ // the cave as it looks from under the water: whatever stands there, in the picture or not
+    vec3 far = p + r * (.5 + 1.3 * smoothstep(0., .6, r.y)); vec4 m = uMirror * vec4(far, 1.); vec2 w = m.xy / m.w * .5 + .5, e = smoothstep(vec2(-.02), vec2(.03), w) * smoothstep(vec2(1.02), vec2(.97), w); w = clamp(w, .004, .996);
+    vec2 d = vec2(.0007) * (1. + t * .05); sky = mix(sky, (texture2D(tMirror, w).rgb * 2. + texture2D(tMirror, w + d).rgb + texture2D(tMirror, w - d).rgb) * .25, .25 + .75 * e.x * e.y);
+  } else {
+  #endif
   float jj = ign(gl_FragCoord.xy); s *= .7 + .6 * jj;
   for (int i = 0; i < WATER_N; i++){
     q += vr * s; s *= 1.19; vec4 h = uProj * vec4(q, 1.); if (h.w <= 0.) break; vec2 u = h.xy / h.w * .5 + .5;
@@ -119,6 +129,9 @@ void main(){
       break; }
   }
   if (hit){ vec2 e = smoothstep(vec2(0), vec2(.09), at) * smoothstep(vec2(1), vec2(.91), at); sky = mix(sky, texture2D(tIn, at).rgb, e.x * e.y); }
+  #ifdef MIRROR
+  }
+  #endif
   vec3 col = mix(low, sky, F);
   vec3 l = uLampPos - p; float ld = dot(l, l); l /= sqrt(ld); vec3 H = normalize(l - dir);
   col += uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * pow(max(dot(n, H), 0.), 900.) * 26. * F / (ld + .5);
@@ -142,7 +155,7 @@ void main(){
 }`;
 
 const LENS = /* glsl */ `
-uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uGrain, uAOk, uBreath; uniform vec2 uHalf;
+uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uGrain, uAOk, uBreath; uniform vec2 uHalf;${GRADE}
 vec3 film(vec3 x){ // a gentle shoulder, deep but not crushed blacks
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   x = a * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.);
@@ -167,12 +180,20 @@ void main(){
   #endif
   c += texture2D(tBloom, vUv).rgb * .06;
   c *= uExp * (1. - .5 * smoothstep(.12, .6, r2));
+  float top = max(c.r, max(c.g, c.b)); if (top > .7) c *= (.7 + .4 * log(1. + (top - .7) * 2.5)) / top; // (what stands in the full beam keeps its colour and its marks)
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
-  c = film(c * 1.05);
+  c = dirt(film(c * 1.05));
   c = pow(c, vec3(1. / 2.2));
   float l = dot(c, vec3(.33)); c += (ign(gl_FragCoord.xy + fract(uTime * 7.3) * 311.) - .5) * uGrain * (.5 + (1. - l) * .6);
   gl_FragColor = vec4(c * uFade, 1.);
 }`;
+
+const BALL = new THREE.Sphere();
+const FR = new THREE.Frustum();
+const MM = new THREE.Matrix4();
+const PL = new THREE.Plane();
+const [F3, P3] = [new THREE.Vector3(), new THREE.Vector3()];
+const [C4, Q4] = [new THREE.Vector4(), new THREE.Vector4()];
 
 export class Post {
   constructor(renderer, tier, shared) {
@@ -194,7 +215,9 @@ export class Post {
     this.ao = tier.ao && mk(AO, { uK: { value: 1 } }, { AO_N: tier.ao });
     this.blur = tier.ao && mk(BLUR, { tIn: T(), uDir: { value: new THREE.Vector2() } });
     this.air = tier.air && mk(AIR, { tShadow: T(), uShadowM: { value: new THREE.Matrix4() }, uMist: { value: 1 }, uLampOn: { value: 1 }, uSun: { value: v3() }, uSunOn: { value: 0 }, uFall: { value: new THREE.Vector4() } }, { AIR_N: tier.air, AIR_SHADOW: 1 });
-    this.water = mk(WATER, { tIn: T(), uPool: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Color(0.002, 0.006, 0.007) }, uRing: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -99)) } }, { WATER_N: tier.water });
+    this.water = mk(WATER, { tIn: T(), uPool: { value: new THREE.Vector4() }, uDeep: { value: new THREE.Color(0.002, 0.006, 0.007) }, uRing: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -99)) }, tMirror: T(), uMirror: { value: new THREE.Matrix4() }, uMirrorOn: { value: 0 } }, { WATER_N: tier.water, ...(tier.mirror ? { MIRROR: 1 } : {}) });
+    if (tier.mirror) this.below = new THREE.PerspectiveCamera();
+    this.unseen = []; // what the water does not show: your own hands, the dust before your eyes
     this.down = mk(DOWN, { tIn: T(), uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = mk(UP, { tIn: T(), tAdd: T(), uPx: { value: new THREE.Vector2() }, uW: { value: 1 } });
     this.lens = mk(LENS, { tIn: T(), tAO: T(), tAir: T(), tBloom: T(), uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 1 }, uGrain: { value: 0.035 }, uAOk: { value: 0.85 }, uHalf: { value: new THREE.Vector2() } }, { ...(tier.ao ? { HAS_AO: 1 } : {}), ...(tier.air ? { HAS_AIR: 1 } : {}) });
@@ -208,6 +231,7 @@ export class Post {
     const d = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     this.main = rt(w, h, { depthBuffer: true, depthTexture: d, samples: this.tier.msaa });
     this.wet = rt(w, h);
+    this.glass = this.below && rt(w * this.tier.mirror, h * this.tier.mirror, { depthBuffer: true });
     const hw = (w / 2) | 0;
     const hh = (h / 2) | 0;
     this.a0 = this.ao && rt(hw, hh);
@@ -223,7 +247,7 @@ export class Post {
       this.mip.push(rt(x, y));
       this.mipU.push(rt(x, y));
     }
-    this.all = [this.main, this.wet, this.a0, this.a1, this.fog, ...this.mip, ...this.mipU].filter(Boolean);
+    this.all = [this.main, this.wet, this.glass, this.a0, this.a1, this.fog, ...this.mip, ...this.mipU].filter(Boolean);
     this.w = w;
     this.h = h;
     this.half = [hw, hh];
@@ -235,6 +259,52 @@ export class Post {
     this.quad.material = mat;
     this.r.setRenderTarget(to);
     this.r.render(this.fs, this.cam);
+  }
+
+  /** the scene once more, seen from where your eye's mirror image is, under the water: only what stands over it, and only while the pool is in sight */
+  reflect(scene, cam) {
+    const { c, y, r } = this.pool;
+    const e = cam.matrixWorld.elements;
+    if (e[13] < y + 0.02) return false;
+    BALL.center.set(c[0], y, c[1]);
+    BALL.radius = r;
+    if (!FR.setFromProjectionMatrix(MM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsSphere(BALL)) return false;
+    if (this.sight && !this.sight(this.pool, cam.position)) return false;
+    const m = this.below;
+    // turned over at the surface. (a mirrored view turns left into right: so the picture is taken turned over too, and read the same way)
+    m.position.set(e[12], 2 * y - e[13], e[14]);
+    const f = F3.set(-e[8], e[9], -e[10]);
+    m.up.set(-e[4], e[5], -e[6]).multiplyScalar(-1);
+    m.lookAt(P3.copy(m.position).add(f));
+    m.updateMatrix();
+    m.matrixWorld.copy(m.matrix);
+    m.matrixWorldInverse.copy(m.matrixWorld).invert();
+    m.far = Math.min(cam.far, 45);
+    m.near = cam.near;
+    m.fov = cam.fov;
+    m.aspect = cam.aspect;
+    m.updateProjectionMatrix();
+    // its near side is the surface itself: what lies under the water does not stand in the way (Lengyel, oblique near plane)
+    PL.set(P3.set(0, 1, 0), -y + 0.01).applyMatrix4(m.matrixWorldInverse);
+    const p = m.projectionMatrix.elements;
+    Q4.set((Math.sign(PL.normal.x) + p[8]) / p[0], (Math.sign(PL.normal.y) + p[9]) / p[5], -1, (1 + p[10]) / p[14]);
+    C4.set(PL.normal.x, PL.normal.y, PL.normal.z, PL.constant);
+    C4.multiplyScalar(2 / C4.dot(Q4));
+    p[2] = C4.x;
+    p[6] = C4.y;
+    p[10] = C4.z + 1;
+    p[14] = C4.w;
+    m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
+    const W = this.water.uniforms;
+    W.uMirror.value.multiplyMatrices(m.projectionMatrix, m.matrixWorldInverse);
+    const shown = this.unseen.map((o) => o.visible);
+    for (const o of this.unseen) o.visible = false;
+    this.r.setRenderTarget(this.glass);
+    this.r.clear();
+    this.r.render(scene, m);
+    this.unseen.forEach((o, i) => (o.visible = shown[i]));
+    W.tMirror.value = this.glass.texture;
+    return true;
   }
 
   render(scene, cam, lamp) {
@@ -266,6 +336,7 @@ export class Post {
       const W = this.water.uniforms;
       W.uPool.value.set(this.pool.c[0], this.pool.y, this.pool.c[1], this.pool.r);
       W.tIn.value = img;
+      if (this.below) W.uMirrorOn.value = this.reflect(scene, cam) ? 1 : 0;
       this.pass(this.water, this.wet);
       img = this.wet.texture;
     }

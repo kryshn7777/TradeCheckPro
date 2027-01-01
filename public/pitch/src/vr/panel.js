@@ -130,12 +130,15 @@ export class Panel {
     };
     for (const [label, fn, main] of buttons) button(label, fn, main);
     y += buttons.length ? 104 : 0;
+    // (every control begins where the longest name ends)
+    g.font = `400 29px ${SERIF}`;
+    const from = Math.max(290, ...(settings || []).map((o) => 64 + g.measureText(o.name).width + 28));
     for (const o of settings || []) {
       x = 64;
       g.fillStyle = DIM;
       g.font = `400 29px ${SERIF}`;
       g.fillText(o.name, x, y + 37);
-      x = 290;
+      x = from;
       if (o.values) for (const [v, l] of o.values) button(l, () => (o.set(v), this.paint()), o.get() === v, 27, 20, 54);
       else {
         const k = (o.get() - o.min) / (o.max - o.min);

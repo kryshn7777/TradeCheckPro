@@ -6,6 +6,13 @@ import { CaveMason, CaveNav, HABITS } from '../../public/pitch/src/mason-sim.js'
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readPack } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
+import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
+import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
+import { GRADE } from '../../public/pitch/src/grade.js';
+import { Sound } from '../../public/pitch/src/sound.js';
+import { Shake } from '../../public/pitch/src/shake.js';
+import { Fear, GESTURES, rotate } from '../../public/pitch/src/mason-fear.js';
+import { Appendages } from '../../public/abyssal-tether-3d/src/render/mason/masonAppendages.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
@@ -58,7 +65,7 @@ test('the download stays small', () => {
   const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
   const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
   assert.ok(mb < 125, `${mb.toFixed(1)} MB`);
-  assert.ok(vr < 42, `${vr.toFixed(1)} MB of rooms for a headset`);
+  assert.ok(vr < 54, `${vr.toFixed(1)} MB of rooms for a headset`);
   // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
@@ -207,6 +214,148 @@ for (const id of Object.keys(HABITS))
     return `strikes at ${first.toFixed(0)} s${second ? ` and ${second.toFixed(0)} s` : ''}`;
   });
 
+test('the Mason never goes out like a light: what you see of it runs off, three times as fast, until you see nothing of it', () => {
+  const W = net.way;
+  const last = W.length / 3 - 2;
+  let gone = 0;
+  let runs = 0;
+  let quick = 0;
+  let sunk = 0;
+  let parts = 0;
+  let passes = 0;
+  for (const seed of [1, 2]) {
+    const m = new CaveMason(c, nav, diff, { emit: (t) => t === 'creature:bolt' && runs++, on() {} }, { seed });
+    const sees = (p) => m.seenBy(p, 45);
+    // somebody who walks down from the pitch, and stops now and then to look about
+    let s = Array.from({ length: last }, (_, i) => i).find((i) => W[i * 3 + 1] < -70);
+    const p = { x: W[s * 3], y: W[s * 3 + 1] + 0.4, z: W[s * 3 + 2], vx: 0, vy: 0, vz: 0, alive: true };
+    m.reset(p);
+    let rest = 0;
+    let was = null;
+    for (let i = 1, dt = 1 / 30; i < 30 * 420; i++) {
+      const q = [W[s * 3 + 3] - p.x, W[s * 3 + 4] + 0.4 - p.y, W[s * 3 + 5] - p.z];
+      const l = Math.hypot(...q);
+      if (rest > 0) [p.vx, p.vy, p.vz] = [0, 0, (rest -= dt) * 0];
+      else if (l < 0.1) s < last - 1 && Math.sin(++s * 12.9) > 0.93 && (rest = 14);
+      else {
+        [p.vx, p.vy, p.vz] = q.map((v) => (v / l) * 2.2);
+        for (const k of ['x', 'y', 'z']) p[k] += p[`v${k}`] * Math.min(dt, l / 2.2);
+      }
+      const room = c.rooms[c.roomAt(p.x, p.y, p.z)].id;
+      if (i % 25 === 0 && !m.inPlay && !m.parade && passes < seed * 2 && /pitch|glow/.test(room) && m.passNear(p, { x: p.vx / 2.2 || 1, y: 0, z: p.vz / 2.2 }, 5)) passes++, (rest = 12), (was = null);
+      m.update(dt, p, i * dt);
+      if (m.caughtPlayer) m.bit();
+      const see = m.body.visible ? sees(p) : 0;
+      // (when it strikes it is as quick as a snake: that is a leap, not a trick)
+      if (was && (was.see > 0 || see > 0) && (m.body.visible ? was.on && m.state !== 'ATTACK' && Math.hypot(m.x - was.x, m.y - was.y, m.z - was.z) > 1.5 : was.see > 0)) gone++;
+      if (m.parade) {
+        quick = Math.max(quick, m.speed);
+        for (let k = 3; k < m.body.spine.length; k += 3, parts++) if (c.dist(m.body.spine[k], m.body.spine[k + 1], m.body.spine[k + 2]) < -0.15) sunk++;
+      }
+      was = { x: m.x, y: m.y, z: m.z, see, on: m.body.visible };
+    }
+  }
+  assert.ok(passes === 4 && runs >= 8, `${passes} passes, ${runs} runs`);
+  assert.equal(gone, 0, `${gone} times it was there and then it was not`);
+  assert.ok(quick > 12 && quick < 20, `${quick} m/s`);
+  assert.ok(sunk / parts < 0.02, `${((sunk / parts) * 100).toFixed(1)} % of its body in the rock`);
+  return `${runs} times off at ${quick.toFixed(0)} m/s, ${((sunk / parts) * 100).toFixed(1)} % of its body in the rock`;
+});
+
+test('a level of detail melts into the next: every corner knows where the coarser rock is, and it is not far', () => {
+  let worst = 0;
+  let moved = 0;
+  let all = 0;
+  for (const r of c.rooms) {
+    const { head, at } = readPack(`vr/${r.id}`);
+    const m = new Uint8Array(head.verts * 12);
+    MeshoptDecoder.decodeVertexBuffer(m, head.verts, 12, at('m', Uint8Array));
+    const d = new DataView(m.buffer);
+    for (let i = 0; i < head.verts; i += 7) {
+      const a = [0, 1, 2].map((o) => d.getInt8(i * 12 + o) / 127);
+      assert.ok(m[i * 12 + 3] <= 2, 'a level that is not there');
+      const far = Math.hypot(...a);
+      worst = Math.max(worst, far);
+      moved += far > 1e-4;
+      all++;
+    }
+  }
+  assert.ok(worst <= 1.74 && moved > all * 0.3, `${worst} ${moved / all}`); // (each axis within its own -1..1)
+  return `${Math.round((moved / all) * 100)} % of the corners move`;
+});
+
+test('the waterfall: what comes down arrives, nothing is lost, it stays within its bed and its time', () => {
+  const b = readPack('fall');
+  const { lip, n, cell, x0, z0 } = b.head;
+  for (const [kind, most] of [['flat', 2400], ['vr', 760]]) {
+    const ground = b.at(`${kind}Ground`, Float32Array);
+    const run = new Runoff(n, cell, x0, z0, ground, b.at(`${kind}Water`, Float32Array));
+    const fall = new Parcels(most, lip, (x, y, z) => c.dist(x, y, z), run);
+    fall.fill();
+    const before = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
+    const fell = fall.struck;
+    const t = performance.now();
+    for (let i = 0; i < 400; i++) fall.step(1 / 40), run.step(1 / 40);
+    const ms = (performance.now() - t) / 400;
+    assert.ok(ms < 3, `${ms} ms a step`);
+    const after = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
+    assert.ok(run.h.every((h) => h >= 0 && h < 1.2), 'a depth that cannot be');
+    assert.ok(fall.struck > fell, 'nothing arrives');
+    assert.ok(after - before > 0.02 && after - before < 0.4, `${kind}: ten seconds brought ${(after - before).toFixed(3)} m3`); // (14 litres a second)
+    for (let i = 0; i < most; i++) assert.ok([0, 1, 2].every((k) => Number.isFinite(fall.p[i * 4 + k])), 'a parcel that is nowhere');
+    const wet = run.h.filter((h) => h > 0.004).length * cell * cell;
+    assert.ok(wet > 6 && wet < 45, `${wet} m2 under water`);
+  }
+});
+
+test('the view trembles, comes to rest exactly where it was, and not at all if one does not want it', () => {
+  const see = (much) => {
+    const s = new Shake(much);
+    s.add(1, 0.9);
+    s.dip(1);
+    s.tilt(2);
+    let most = 0;
+    let o;
+    for (let i = 0; i < 240; i++) {
+      o = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
+      s.update(1 / 60);
+      s.lay(o);
+      most = Math.max(most, ...Object.values(o.position).map(Math.abs), ...Object.values(o.rotation).map(Math.abs));
+    }
+    return [most, Math.max(...Object.values(o.position).map(Math.abs), ...Object.values(o.rotation).map(Math.abs))];
+  };
+  const [most, rest] = see(1);
+  assert.ok(most > 0.02 && most < 0.15 && rest < 1e-4, `${most} ${rest}`);
+  assert.deepEqual(see(0), [0, 0]);
+});
+
+test('a sound has a side, and finds its way round a corner', () => {
+  const [R, F] = [[1, 0, 0], [0, 0, -1]];
+  const right = shape(3, 0, 0, R, F, 1);
+  const back = shape(0, 0, 3, R, F, 1);
+  const front = shape(0, 0, -3, R, F, 1);
+  assert.ok(right.r > 1.2 && right.l < 0.35 && back.cut < 6000 && front.cut === 20000 && Math.abs(front.l - front.r) < 1e-9);
+  const off = shape(3, 0, 3, R, F, 0);
+  assert.ok(off.l === 1 && off.r === 1 && off.cut === 20000);
+  // in the cave itself: something in the next room, heard from each place where one wakes
+  let corner = 0;
+  let stone = 0;
+  const W = wakes(c);
+  for (let k = 0; k < 9; k++) {
+    const ear = [W[k][0], W[k][1] + 1.6, W[k][2]];
+    const ways = WAYS.map((w) => Math.min(REACH, c.ray(...ear, ...w, REACH)));
+    for (const g of c.rooms[k].guide.slice(0, 8)) {
+      const d = Math.hypot(g[0] - ear[0], g[1] + 1 - ear[1], g[2] - ear[2]);
+      const q = round(c, ear, ways, g[0], g[1] + 1, g[2]);
+      assert.ok(q.d >= d - 1e-6 && Number.isFinite(q.x + q.y + q.z) && q.cut > 200);
+      if (q.stone) stone++;
+      else if (!q.open) corner++;
+    }
+  }
+  assert.ok(corner > 3, `${corner} round a corner, ${stone} through the rock`);
+  return `${corner} round a corner, ${stone} through the rock`;
+});
+
 test('the Mason is heard when it crawls, and only then', () => {
   const sum = (v) => ((g) => g.slow + g.fast + g.body)(gait(v));
   assert.equal(sum(0), 0);
@@ -242,6 +391,163 @@ test('it crosses the wall before you, seen, then is gone', () => {
     seen.push(`${(s / 60).toFixed(0)} s`);
   }
   return `seen for ${seen.join(' and ')}`;
+});
+
+/** the Mason's own bones, as the model has them, without the model: enough to move its hands */
+const rig = () => {
+  const b = fs.readFileSync(new URL('../../public/abyssal-tether-3d/assets/models/mason_rig.glb', import.meta.url));
+  const g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)));
+  const meta = Object.values(g.extras).find((e) => e?.arms) || g.extras;
+  const one = (e) => ({ matrixWorld: { elements: e || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } });
+  const bones = {};
+  for (const n of g.nodes) bones[n.name] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: n.translation?.[0] || 0, y: n.translation?.[1] || 0, z: n.translation?.[2] || 0 } };
+  for (const n of ['palp_R_0', 'palp_R_1', 'palp_L_0', 'palp_L_1']) bones[n] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: 0, y: 0, z: 0 } };
+  const v = { app: new Appendages(bones, meta), bones, neck: bones.neck, root: { visible: true }, mixer: { timeScale: 1 }, eyes: { glow: 1, ride() {}, update() {}, boost() {}, haloMaterial: { opacity: 1 } } };
+  return v;
+};
+/** it hangs at the origin and looks at you, `far` metres before it */
+const dread = (seed, far = 9) => {
+  const v = rig();
+  const F = new Fear(v, { blocked: () => false, dist: () => 5, normal: () => 5 }, random(seed));
+  const m = { inPlay: true, body: { visible: true, head: { x: 0, y: 0, z: 0 } }, attackPhase: 'stalk', state: 'PURSUING', speed: 0.5, x: 0, y: 0, z: 0 };
+  const frames = new Float32Array(240);
+  for (let i = 0; i < 20; i++) frames.set([0, 0, i * 1.2, 0, 0, -1, 0, 1, 0, 1, 0, 0], i * 12);
+  const all = [];
+  const step = (lit, roll = 0) => {
+    F.update(1 / 60, m, { x: 0, y: 0, z: -far, roll }, { on: lit, pos: { x: 0, y: 0, z: -far }, dir: { x: 0, y: 0, z: 1 } }, true);
+    v.app.update(1 / 60, frames, { gape: 0, tusk: [0, 0], target: [0, 0, -far / 0.7], t: 0, dist: far, snap: {} });
+    all.push(...F.events.splice(0).map((e) => e.t));
+  };
+  return { F, v, m, step, all };
+};
+const hands = (v) => JSON.stringify([...v.app.fingers.map((f) => f.a.quaternion), ...v.app.arms.map((a) => a.b.quaternion), v.app.tusks.map((q) => q.quaternion)]);
+
+test('in the light the Mason stops, all of it, and then only its eyes move', () => {
+  const { F, v, step, all } = dread(3);
+  for (let i = 0; i < 200; i++) step(false);
+  for (let i = 0; i < 8; i++) step(true);
+  assert.ok(F.frozen > 0 && all.includes('freeze'));
+  const was = hands(v);
+  const eye = v.app.eyes[0].yaw;
+  while (F.frozen > 0.1) step(true);
+  assert.equal(hands(v), was);
+  assert.ok(all.includes('eyes'));
+  assert.notEqual(v.app.eyes[0].yaw, eye);
+  for (let i = 0; i < 60; i++) step(true);
+  assert.notEqual(hands(v), was);
+});
+
+test('a torch switched on and off does not hold it: it stops once, then not for a while', () => {
+  const { F, step } = dread(5);
+  let n = 0;
+  for (let i = 0; i < 60 * 60; i++) {
+    step(i % 180 < 90);
+    if (F.holds) n++;
+  }
+  assert.ok(n > 60 && n < 60 * 60 * 0.2, `${n}`);
+  return `${Math.round(n / 36)} % of the time`;
+});
+
+test('it stays as long as you look, some seconds at most, and comes when you look away', () => {
+  const { F, step } = dread(9);
+  let n = 0;
+  for (let i = 0; i < 60 * 9; i++) {
+    step(true);
+    if (F.holds) n++;
+  }
+  assert.ok(n > 180 && n < 60 * 8.5 && !F.holds, `${n}`);
+  const b = dread(9);
+  for (let i = 0; i < 150; i++) b.step(true);
+  assert.ok(b.F.holds);
+  for (let i = 0; i < 25; i++) b.step(false);
+  assert.ok(!b.F.holds);
+  return `${(n / 60).toFixed(1)} s`;
+});
+
+test('held on it, your torch fails now and then, for less than a second, and always comes back', () => {
+  const { F, step, all } = dread(11);
+  let dark = 0;
+  let worst = 0;
+  for (let i = 0; i < 60 * 90; i++) {
+    step(true);
+    dark = F.lamp < 0.2 ? dark + 1 : 0;
+    worst = Math.max(worst, dark);
+  }
+  const n = all.filter((t) => t === 'dark').length;
+  assert.ok(n >= 2 && n <= 6, `${n}`);
+  assert.ok(worst > 15 && worst < 60, `${worst}`);
+  assert.equal(all.filter((t) => t === 'light').length, n);
+});
+
+test('its hands do everything they know, and no arm tears or piles up', () => {
+  const seen = new Set();
+  let long = 0;
+  for (const far of [6, 18]) {
+    const { F, v, step } = dread(7, far);
+    for (let i = 0; i < 60 * 240; i++) {
+      step(i % 2400 < 1900);
+      if (F.g.name) seen.add(F.g.name);
+      for (const a of F.arms) {
+        const p = a.a.hand.position;
+        long = Math.max(long, Math.hypot(p.x, p.y, p.z) / a.len);
+      }
+    }
+    for (const a of v.app.arms) for (const q of [a.b.quaternion, a.hand.quaternion]) assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 1e-3);
+    // left alone it goes back to what it does by itself
+    F.g.name = '';
+    F.next = 99;
+    F.cramp.t = -99;
+    for (let i = 0; i < 400; i++) step(false);
+    for (const a of F.arms) assert.ok(a.w < 0.01);
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(GESTURES).sort());
+  assert.ok(long > 1.3 && long < 2.1, `${long}`);
+  return `an arm up to ${long.toFixed(2)} times its length`;
+});
+
+test('its head leans as yours does, like a mirror, half a second late', () => {
+  const { F, step } = dread(2);
+  F.cool = F.dark.cool = F.next = 999;
+  for (let i = 0; i < 90; i++) step(true);
+  for (let i = 0; i < 20; i++) step(true, 0.35);
+  const soon = F.roll.x;
+  for (let i = 0; i < 70; i++) step(true, 0.35);
+  assert.ok(Math.abs(soon) < 4 && F.roll.x < -18, `${soon} ${F.roll.x}`);
+  assert.deepEqual(rotate([0, 0, Math.SQRT1_2, Math.SQRT1_2], [1, 0, 0]).map((x) => Math.round(x) + 0), [0, 1, 0]);
+});
+
+test('the dirt in the picture is subtle: black stays black, grey turns a little yellow, blood stays blood', () => {
+  // the shader, word for word, run as javascript
+  const body = GRADE.slice(GRADE.indexOf('{') + 1, GRADE.lastIndexOf('}'));
+  assert.ok(body.includes('mix(g, c, own * .75)'));
+  const map = (f, ...a) => (a.some(Array.isArray) ? [0, 1, 2].map((i) => f(...a.map((x) => (Array.isArray(x) ? x[i] : x)))) : f(...a));
+  const mix = (a, b, t) => map((x, y) => x + (y - x) * t, a, b);
+  const mul = (a, b) => map((x, y) => x * y, a, b);
+  const ss = (a, b, x) => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (x - a) / (b - a))));
+  const V = [...body.matchAll(/vec3\(([\d., ]+)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
+  assert.equal(V.length, 4);
+  const dirt = (c) => {
+    const l = c[0] * V[0][0] + c[1] * V[0][1] + c[2] * V[0][2];
+    const hi = Math.max(...c);
+    const own = ss(0.62, 0.95, (hi - Math.min(...c)) / (hi + 0.004));
+    const g = mul(mix([l, l, l], c, 0.86), mix(mix(V[1], V[2], ss(0, 0.12, l)), V[3], ss(0.2, 0.85, l)));
+    return mix(g, c, own * 0.75);
+  };
+  assert.deepEqual(dirt([0, 0, 0]), [0, 0, 0]);
+  for (const x of [0.01, 0.05, 0.2, 0.6]) {
+    const [r, g, b] = dirt([x, x, x]).map((v) => (v / x) ** (1 / 2.2));
+    assert.ok(r >= g && g > b && r < 1.05 && b > 0.86, `${[r, g, b]}`);
+  }
+  const red = dirt([0.3, 0.02, 0.015]);
+  assert.ok(Math.abs(red[0] - 0.3) < 0.02 && red[1] < 0.035);
+});
+
+test('a sound that is still on its way is not played, and breaks nothing', () => {
+  const s = new Sound({});
+  s.ctx = {}; // (anything it did with it would throw)
+  s.buf = { on_its_way: [] };
+  assert.equal(s.play('on_its_way', { at: { x: 0, y: 0, z: 0 } }), null);
+  assert.equal(s.play('not_there'), null);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

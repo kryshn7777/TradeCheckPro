@@ -8,6 +8,7 @@ import { SurfaceNav } from '../../abyssal-tether-3d/src/sim/creatureNav.js';
 
 export const SIZE = 0.72; // it must fit through a passage 3 m wide
 export const HUG = 1.12; // the head rides this high over the rock (tools/pitch/bake.py, HUG)
+export const BOLT = 15.5; // m/s: when it has to be somewhere else it runs there, three times as fast as it hunts
 const N = { x: 0, y: 1, z: 0 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -66,9 +67,11 @@ export class CaveNav extends SurfaceNav {
     return nav;
   }
 
-  /** every place's distance along the rock from one of them, up to `max` m */
-  spread(from, max) {
+  /** the ways along the rock from one place to all others up to `max` m away: how far, by way of which, and the places from near to far */
+  tree(from, max) {
     const d = new Float32Array(this.count).fill(Infinity);
+    const prev = new Int32Array(this.count).fill(-1);
+    const order = [];
     d[from] = 0;
     const q = [from];
     while (q.length) {
@@ -78,16 +81,18 @@ export class CaveNav extends SurfaceNav {
       const c = q[b];
       q[b] = q[q.length - 1];
       q.pop();
+      order.push(c);
       for (let e = this.adjStart[c]; e < this.adjStart[c + 1]; e++) {
         const j = this.adjTo[e];
         const v = d[c] + this.adjCost[e];
         if (v < d[j] && v < max) {
           if (d[j] === Infinity) q.push(j);
           d[j] = v;
+          prev[j] = c;
         }
       }
     }
-    return d;
+    return { d, prev, order };
   }
 }
 
@@ -147,23 +152,44 @@ export class CaveMason extends Creature3D {
 
   // ---- being put somewhere: always on the rock, always out of your sight, a way off along the walls
 
+  _dark(p, j, far = 70) {
+    const nav = this._nav;
+    return Math.hypot(nav.px[j] - p.x, nav.py[j] - p.y, nav.pz[j] - p.z) > far || blocked(this.cave, p.x, p.y, p.z, nav.px[j], nav.py[j], nav.pz[j], 0.1);
+  }
+
+  /** how many places of its body you could see if you looked there */
+  seenBy(p, far = 70) {
+    const s = this.body.spine;
+    let n = 0;
+    for (let i = 0; i < s.length; i += 6) if (Math.hypot(s[i] - p.x, s[i + 1] - p.y, s[i + 2] - p.z) < far && !blocked(this.cave, p.x, p.y, p.z, s[i], s[i + 1], s[i + 2])) n++;
+    return n;
+  }
+
+  /** its head about `want` m along the rock from you and all the rest of it behind, where you cannot see it */
   _placeOn(player, want, up = 0.6) {
     const nav = this._nav;
     const from = nav.nearest(player.x, player.y, player.z, 14);
     if (from < 0) return false;
-    const d = nav.spread(from, want * 1.7);
+    const long = this.bodyLength + 1;
+    const { d, prev, order } = nav.tree(from, want * 1.7 + long);
+    const dark = new Float32Array(nav.count); // m of way up to here that you do not see
     let best = -1;
+    let tail = -1;
     let bc = Infinity;
-    for (let j = 0; j < nav.count; j++) {
-      if (d[j] === Infinity || d[j] < want * 0.55) continue;
-      let c = Math.abs(d[j] - want) + this._rand() * 5;
+    for (const t of order) {
+      const i = prev[t];
+      if (i < 0) continue;
+      dark[t] = this._dark(player, t) ? dark[i] + d[t] - d[i] : 0;
+      let j = t;
+      const whole = dark[t] >= long;
+      if (whole) while (d[t] - d[j] < long - 2) j = prev[j]; // (the head, if this is where its tail ends)
+      if (d[j] < want * 0.55) continue;
+      let c = Math.abs(d[j] - want) + this._rand() * 5 + (whole ? 0 : dark[t] > 0 ? 200 - dark[t] * 4 : 400);
       if (nav.py[j] < player.y - 2) c += 14 * up; // it comes from where you came from
       if (c >= bc) continue;
-      if (!blocked(this.cave, player.x, player.y, player.z, nav.px[j], nav.py[j], nav.pz[j], 0.3)) c += 30;
-      if (c < bc) {
-        bc = c;
-        best = j;
-      }
+      bc = c;
+      best = j;
+      tail = whole ? t : -1;
     }
     if (best < 0) return false;
     this.x = nav.px[best];
@@ -173,18 +199,32 @@ export class CaveMason extends Creature3D {
     this.ny = nav.ny[best];
     this.nz = nav.nz[best];
     this._navLen = 0;
+    this._tail = tail;
     return true;
   }
 
   _enterPlay(player, above, grace, below = false) {
     const p = player || this.level.spawn;
+    this.parade = null;
     super._enterPlay(player, above, grace, below);
     this._put(p, clamp(above * 0.8, 22, 42));
   }
 
+  /** it is stuck, or you are out of its reach there: it runs round to where it can get at you */
   _relocate(player) {
-    this._put(player, 26);
+    if (!this._runTo(player, 26) && !this.seenBy(player)) this._put(player, 26);
     this._hugT = 0;
+  }
+
+  /** the old game switches it off when it is done with you. Here it is a beast: it runs, until you see nothing of it any more */
+  _leavePlay() {
+    const was = this.inPlay;
+    super._leavePlay();
+    if (was && this._px !== undefined) this._runOff({ x: this._px, y: this._py, z: this._pz });
+  }
+
+  _placeFar(player) {
+    if (!this.parade) super._placeFar(player);
   }
 
   _put(p, want) {
@@ -201,7 +241,7 @@ export class CaveMason extends Creature3D {
     this.hx = dx / l;
     this.hy = dy / l;
     this.hz = dz / l;
-    this._layBody(this.hx, this.hy, this.hz);
+    this._layBody(this.hx, this.hy, this.hz, this._tail);
   }
 
   onRespawn(player) {
@@ -288,8 +328,22 @@ export class CaveMason extends Creature3D {
     return true;
   }
 
+  /** the way its body takes is a little shorter than its head's: where that would lead through an edge, it goes round it */
+  _layCrumb(x, y, z, nx, ny, nz) {
+    for (let k = 0; k < 5; k++) {
+      const d = this.cave.normal(x, y, z, N);
+      if (d >= 0.45) break;
+      const m = Math.min(0.5 - d, 0.5);
+      x += N.x * m;
+      y += N.y * m;
+      z += N.z * m;
+    }
+    super._layCrumb(x, y, z, nx, ny, nz);
+  }
+
   /** each block of the body lies on the rock under it */
   _conformBody(dt) {
+    dt *= Math.max(1, this.speed / 5); // (the faster it runs, the faster it has to give way to the rock)
     const B = this.body;
     const sp = B.spine;
     const up = B.up;
@@ -365,16 +419,17 @@ export class CaveMason extends Creature3D {
       const y = nav.py[j] - player.y;
       const z = nav.pz[j] - player.z;
       const l = Math.hypot(x, y, z);
-      if (l > 30) continue;
-      const out = l < 26 && !blocked(this.cave, player.x, player.y, player.z, nav.px[j], nav.py[j], nav.pz[j], 0.1);
+      if (l > 42) continue;
+      const out = !this._dark(player, j);
       const k = (x * gaze.x + y * gaze.y + z * gaze.z) / (l || 1);
-      seen[j] = l < 4.8 ? -2 : out ? (k > 0.62 ? 2 : 1) : -1;
+      seen[j] = l < 4.8 ? -2 : out ? (l > 28 ? 0 : k > 0.62 ? 2 : 1) : -1;
       if (seen[j] === -1 && l > 9) hidden.push(j);
     }
     if (hidden.length < 2) return false;
     const buf = new Int32Array(768);
     let best = null;
     let most = 4.5;
+    let tail = -1;
     for (let q = 0; q < 240 && most < 16; q++) {
       const a = hidden[Math.floor(this._rand() * hidden.length)];
       const b = hidden[Math.floor(this._rand() * hidden.length)];
@@ -383,38 +438,15 @@ export class CaveMason extends Creature3D {
       if (n < 5 || n > 44) continue;
       let c = 0;
       for (let i = 0; i < n; i++) c += seen[buf[i]] === 2 ? 2 : seen[buf[i]] === 1 ? 0.6 : seen[buf[i]] === -2 ? -4 : -0.2;
-      if (c > most) {
-        most = c;
-        best = Array.from(buf.subarray(0, n));
-      }
+      if (c <= most) continue;
+      const t = this._tailFor(player, a, buf[1]);
+      if (t < 0) continue; // (it would be there all at once)
+      most = c;
+      tail = t;
+      best = Array.from(buf.subarray(0, n));
     }
     if (!best) return false;
-    // the way as a smooth line over the rock
-    const P = [];
-    const at = (i) => best[clamp(i, 0, best.length - 1)];
-    const cr = (a, i, t) => {
-      const [p0, p1, p2, p3] = [a[at(i - 1)], a[at(i)], a[at(i + 1)], a[at(i + 2)]];
-      return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
-    };
-    for (let i = 0; i < best.length - 1; i++) for (let t = 0; t < 1; t += 0.125) P.push([cr(nav.px, i, t), cr(nav.py, i, t), cr(nav.pz, i, t)]);
-    // it rides at its own height over the rock, whatever lies between two places
-    for (const q of P)
-      for (let k = 0; k < 3; k++) {
-        const d = this.cave.normal(q[0], q[1], q[2], N);
-        const m = clamp(HUG - d, -0.5, 0.8);
-        q[0] += N.x * m;
-        q[1] += N.y * m;
-        q[2] += N.z * m;
-      }
-    for (let r = 0; r < 4; r++) for (let i = 1; i < P.length - 1; i++) for (let k = 0; k < 3; k++) P[i][k] = (P[i - 1][k] + 2 * P[i][k] + P[i + 1][k]) / 4;
-    // (the smoothing may have cut a corner)
-    for (const q of P)
-      for (let k = 0; k < 4; k++) {
-        const d = this.cave.normal(q[0], q[1], q[2], N);
-        if (d >= this._minClear) break;
-        for (const [e, n] of [[0, N.x], [1, N.y], [2, N.z]]) q[e] += n * (this._minClear - d);
-      }
-    this.parade = { line: P, i: 0, speed, t: 0, seen: 0 };
+    const P = this._line(best);
     [this.x, this.y, this.z] = P[0];
     this.cave.normal(this.x, this.y, this.z, N);
     this.nx = N.x;
@@ -427,10 +459,158 @@ export class CaveMason extends Creature3D {
     this.vx = this.hx * speed;
     this.vy = this.hy * speed;
     this.vz = this.hz * speed;
-    this._layBody(this.hx, this.hy, this.hz);
-    this.sighting = { x: this.x, y: this.y, z: this.z, dx: this.hx, dy: this.hy, dz: this.hz, span: 0, t: 0, duration: 1e9, dir: 1 }; // the views show it, the mind sleeps
-    this._setState('DISTANT');
+    this._layBody(this.hx, this.hy, this.hz, tail);
+    this._run(P, speed, 'pass');
     return true;
+  }
+
+  /** where its tail can lie when its head is at `a` and you are to see nothing of it: -1 if nowhere */
+  _tailFor(player, a, ahead) {
+    const nav = this._nav;
+    const long = this.bodyLength + 1;
+    const { d, prev, order } = nav.tree(a, long + 5);
+    const ok = new Uint8Array(nav.count);
+    ok[a] = 1;
+    for (const j of order) {
+      if (prev[j] < 0 || !ok[prev[j]] || j === ahead) continue;
+      ok[j] = this._dark(player, j) ? 1 : 0;
+      if (ok[j] && d[j] >= long) return j;
+    }
+    return -1;
+  }
+
+  /** a way from place to place as a smooth line over the rock (from where it is now, if `here`) */
+  _line(way, here = false) {
+    const nav = this._nav;
+    const W = way.map((j) => [nav.px[j], nav.py[j], nav.pz[j]]);
+    if (here) {
+      const me = [this.x, this.y, this.z];
+      const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      while (W.length > 2 && far(me, W[1]) < far(W[0], W[1]) + 0.8) W.shift(); // (not back to the place it has just passed)
+      W.unshift(me);
+    }
+    const P = [];
+    const at = (i) => W[clamp(i, 0, W.length - 1)];
+    const cr = (k, i, t) => {
+      const [p0, p1, p2, p3] = [at(i - 1)[k], at(i)[k], at(i + 1)[k], at(i + 2)[k]];
+      return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+    };
+    for (let i = 0; i < W.length - 1; i++) for (let t = 0; t < 1; t += 0.125) P.push([cr(0, i, t), cr(1, i, t), cr(2, i, t)]);
+    const from = here ? 1 : 0;
+    // it rides at its own height over the rock, whatever lies between two places
+    for (const q of P.slice(from))
+      for (let k = 0; k < 3; k++) {
+        const d = this.cave.normal(q[0], q[1], q[2], N);
+        const m = clamp(HUG - d, -0.5, 0.8);
+        q[0] += N.x * m;
+        q[1] += N.y * m;
+        q[2] += N.z * m;
+      }
+    for (let r = 0; r < 4; r++) for (let i = 1; i < P.length - 1; i++) for (let k = 0; k < 3; k++) P[i][k] = (P[i - 1][k] + 2 * P[i][k] + P[i + 1][k]) / 4;
+    // (the smoothing may have cut a corner)
+    for (const q of P.slice(from))
+      for (let k = 0; k < 4; k++) {
+        const d = this.cave.normal(q[0], q[1], q[2], N);
+        if (d >= this._minClear) break;
+        for (const [e, n] of [[0, N.x], [1, N.y], [2, N.z]]) q[e] += n * (this._minClear - d);
+      }
+    return P;
+  }
+
+  // ---- running
+
+  /** along a line; then: 'pass' and 'off' end where you do not see it, 'hunt' goes on hunting */
+  _run(line, speed, then) {
+    this.parade = { line, i: 0, speed, from: then === 'pass' ? speed : Math.hypot(this.vx, this.vy, this.vz), t: 0, dark: 0, then };
+    this.sighting = { x: this.x, y: this.y, z: this.z, dx: this.hx, dy: this.hy, dz: this.hz, span: 0, t: 0, duration: 1e9, dir: 1 }; // the views show it, the mind sleeps
+    this.attack.phase = null;
+    this.caveWay = null;
+    this._setState('DISTANT');
+  }
+
+  /** the ways from where it is, without those that lead past your nose; cost(j, d, dark) says how good a place is, Infinity: not at all */
+  _ways(p, max, cost) {
+    const nav = this._nav;
+    const from = nav.nearest(this.x, this.y, this.z, 9);
+    if (from < 0) return null;
+    const { d, prev, order } = nav.tree(from, max);
+    const dark = new Float32Array(nav.count);
+    const to = (j) => Math.hypot(nav.px[j] - p.x, nav.py[j] - p.y, nav.pz[j] - p.z);
+    let best = -1;
+    let bc = Infinity;
+    for (const j of order) {
+      const i = prev[j];
+      if (i < 0) continue;
+      const l = to(j);
+      if (dark[i] < 0 || (l < 3.4 && l < to(i))) {
+        dark[j] = -1;
+        continue;
+      }
+      dark[j] = this._dark(p, j) ? dark[i] + d[j] - d[i] : 0;
+      const c = cost(j, d[j], dark[j], l);
+      if (c < bc) {
+        bc = c;
+        best = j;
+      }
+    }
+    if (best < 0) return null;
+    const way = [];
+    for (let j = best; j >= 0; j = prev[j]) way.unshift(j);
+    return way.length > 1 ? way : null;
+  }
+
+  /** up and away, to the nearest stretch of rock as long as itself of which you see nothing. If there is none: as far as it gets */
+  _runOff(p) {
+    const nav = this._nav;
+    const up = (j) => nav.py[j] - this.y;
+    const way = this._ways(p, 95, (j, d, dark, l) => (dark < this.bodyLength + 1 || l < 12 ? Infinity : d - 0.7 * up(j) + this._rand() * 3)) || this._ways(p, 95, (j, d, dark, l) => (l < 20 ? Infinity : -l - 0.5 * up(j) - dark));
+    if (!way) return false;
+    this._run(this._line(way, true), BOLT, 'off');
+    this._emit('creature:bolt', { x: this.x, y: this.y, z: this.z });
+    return true;
+  }
+
+  /** round to a place about `want` m along the rock from you, out of sight, and from there it hunts on */
+  _runTo(p, want) {
+    const nav = this._nav;
+    const at = nav.nearest(p.x, p.y, p.z, 14);
+    if (at < 0) return false;
+    const { d: far } = nav.tree(at, want * 2);
+    const way = this._ways(p, 95, (j, d, dark) => (far[j] === Infinity || far[j] < want * 0.5 || d < 6 ? Infinity : Math.abs(far[j] - want) + 0.2 * d + (dark > 0 ? 0 : 12) + (nav.py[j] < p.y - 2 ? 8 : 0) + this._rand() * 5));
+    if (!way) return false;
+    this._run(this._line(way, true), BOLT, 'hunt');
+    this._emit('creature:bolt', { x: this.x, y: this.y, z: this.z });
+    return true;
+  }
+
+  /** the line is at its end */
+  _arrived(dt, player) {
+    const Q = this.parade;
+    if (Q.then === 'hunt') {
+      this.parade = this.sighting = null;
+      this._stuck = 0;
+      this._wdT = 0;
+      this._wdD = this.distance;
+      this._navLen = 0;
+      this._setState('APPROACHING');
+      this._writeBodyFlags();
+      return;
+    }
+    // (asked a few times a second; while you see a hand's breadth of it, it is there)
+    Q.ask = (Q.ask || 0) - dt;
+    if (Q.ask > 0) return;
+    Q.ask = 0.12;
+    if (this.seenBy(player)) {
+      Q.dark = 0;
+      if (!(Q.wait > this._t) && !this._runOff(player)) Q.wait = this._t + 1;
+      return;
+    }
+    if (++Q.dark < 3) return;
+    if (Q.then === 'pass') this.sightingDone = true;
+    this.parade = this.sighting = null;
+    this._setState('DORMANT');
+    this._placeFar(player);
+    this._writeBodyFlags();
   }
 
   /**
@@ -438,6 +618,7 @@ export class CaveMason extends Creature3D {
    * When it gets nowhere for a second it makes up its mind and crosses along the way it had planned.
    */
   caveCross(dt, player, x, y, z) {
+    if (this.parade) return;
     const s = this.state;
     if (!this.inPlay || this.distance < 3.5 || !(s === 'PURSUING' || s === 'APPROACHING' || s === 'BURST' || s === 'RECOVERING')) {
       this.caveStill = 0;
@@ -488,6 +669,8 @@ export class CaveMason extends Creature3D {
 
   update(dt, player, time) {
     if (!this.parade) {
+      // it has bitten, or it is hurt: it starts back, and then it is off
+      if (this._withdraw && this._withdrawT > 1.5) this._withdrawT = 1e3;
       const { x, y, z } = this;
       super.update(dt, player, time);
       if (dt > 0) this.caveCross(Math.min(dt, 0.1), player, x, y, z);
@@ -505,7 +688,7 @@ export class CaveMason extends Creature3D {
     this._pz = player.z;
     this._pvx = this._pvy = this._pvz = 0;
     // in spurts, like an insect
-    const v = Q.speed * (0.8 + 0.45 * Math.sin(Q.t * 1.7) * Math.sin(Q.t * 0.6 + 1));
+    const v = Q.speed === BOLT ? Q.from + (BOLT - Q.from) * smooth(0, 0.55, Q.t) : Q.speed * (0.8 + 0.45 * Math.sin(Q.t * 1.7) * Math.sin(Q.t * 0.6 + 1));
     let go = v * dt;
     this._ox = this.x;
     this._oy = this.y;
@@ -527,7 +710,6 @@ export class CaveMason extends Creature3D {
       this.z += (dz / l) * go;
       go = 0;
     }
-    if (Q.i >= Q.line.length) Q.gone = (Q.gone || 0) + dt;
     const k = 1 - Math.exp(-dt * 6);
     this.vx += ((this.x - this._ox) / dt - this.vx) * k;
     this.vy += ((this.y - this._oy) / dt - this.vy) * k;
@@ -554,13 +736,6 @@ export class CaveMason extends Creature3D {
     this._updateCrown(dt);
     this._updateAudio(player);
     this._writeBodyFlags();
-    if (Q.gone > 0.1) {
-      this.parade = null;
-      this.sighting = null;
-      this.sightingDone = true;
-      this._setState('DORMANT');
-      this._placeFar(player);
-      this._writeBodyFlags();
-    }
+    if (Q.i >= Q.line.length) this._arrived(dt, player);
   }
 }

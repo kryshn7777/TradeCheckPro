@@ -342,7 +342,7 @@ export class Headset {
         if (h === this.torch && p.rope && this.onRope(h.p, p)) {
           h.rope = true;
           h.pulse(0.5, 40);
-          S.play('strap', { gain: -16, rate: 1.5 });
+          S.play('strap', { at: h.p, gain: -12, rate: 1.5 });
         } else if (d < 0.17 && p.wind > 0.5) {
           h.at = h.p.clone();
           this.lead = h;
@@ -436,6 +436,7 @@ export class Headset {
     else if (e.t === 'slip') both(0.7, 130);
     else if (e.t === 'land') both(Math.min(0.9, e.v / 12), 60);
     else if (e.t === 'hurt') both(1, 200);
+    else if (e.t === 'shake') both(Math.min(1, 0.08 + e.k * e.k), 50);
   }
 
   veil(on, white) {
@@ -517,7 +518,7 @@ export class Headset {
     const [fov, rich, near, far, dust] = EASE[k];
     const t = this.s.tier;
     this.xr.setFoveation?.(t.full ? fov * 0.5 : fov);
-    this.s.rooms.look.base.uRich.value = rich;
+    this.s.rooms.rich = rich;
     this.s.rooms.near = t.near * near;
     this.s.tier = { ...t, far0: t.far0 || t.far, far: (t.far0 || t.far) * far };
     this.s.dust.o.visible = dust;

@@ -60,6 +60,8 @@ export async function loadStone(renderer, base, vendor, onStep) {
   return { u, finer };
 }
 
+export const BLOODS = 16;
+
 /** shared by everything in the cave: the lamp, its light coming back off the rock, time */
 export const shared = {
   uTime: { value: 0 },
@@ -69,7 +71,25 @@ export const shared = {
   uBounceP: { value: new THREE.Vector3() },
   uBounceC: { value: new THREE.Color() },
   uShy: { value: new THREE.Vector4() }, // the glow-worms go dark where the Mason passes
+  // blood on the rock (blood.js): where and how wide; how far it has run down, how wet it still is, how much is left; all of it lies in this ball
+  uBlood: { value: Array.from({ length: BLOODS }, () => new THREE.Vector4()) },
+  uBloodB: { value: Array.from({ length: BLOODS }, () => new THREE.Vector3()) },
+  uBloodAt: { value: new THREE.Vector4() },
+  uBloods: { value: 0 },
 };
+
+/** how much blood there is on a grain of rock (x) and how wet it is (y). `low`: 1 in the gaps between the stones, where it gathers */
+export const GORE = /* glsl */ `
+uniform vec4 uBlood[${BLOODS}]; uniform vec3 uBloodB[${BLOODS}]; uniform vec4 uBloodAt; uniform int uBloods;
+vec2 gore(vec3 p, vec3 n, float low){
+  if (uBloods < 1 || distance(p, uBloodAt.xyz) > uBloodAt.w) return vec2(0);
+  float up = max(n.y, 0.), k = 0., wet = 0., rag = n31(p * 9.) * .55 + n31(p * 31.) * .45 - .5, vein = n31(vec3(p.x * 23., p.y * 1.7, p.z * 23.)) - .5;
+  for (int i = 0; i < uBloods; i++){
+    vec4 b = uBlood[i]; vec3 c = uBloodB[i], d = p - b.xyz; float fell = clamp(-d.y / max(c.x, .01), 0., 1.); d.y += fell * c.x;
+    float w = b.w * mix(1., .38, fell), e = 1. - length(d) / max(w * 1.25, .01) + rag * .55 + vein * (1. - up) * .9 + (low - .5) * .7 * step(.06, w);
+    e = smoothstep(.16, .34, e) * smoothstep(1.7, 1.2, length(d) / max(w, .01)) * c.z; if (e > k){ k = e; wet = c.y; } }
+  return vec2(k, wet);
+}`;
 
 export let NOISE = /* glsl */ `
 float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -158,6 +178,8 @@ varying vec4 vLight, vMix; varying vec3 vW, vN; varying vec3 vK;
 ${NOISE}
 ${AMBIENT}
 ${CALCITE}
+${GORE}
+vec2 gGore;
 vec3 gN; ivec2 gAx; float gWet; float gCav; float gSun; float gSoft;
 // two sides of three: the ones the face looks to most. Every side has a place of its own in the pictures, and up is up in all of them
 struct Two { vec2 a, b, ax, ay, bx, by; float wa, wb; };
@@ -242,34 +264,41 @@ if (ex > .02 && drip < .5){
 #endif
 c.rgb *= tint;
 if (cal > .02){
-  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
-  { // it is stone after all: the marks of the scanned one, faintly, and grit washed into it
-    vec4 e = col(tMC, 3., 1. / 9.), g = col(tDC, 0., .5); vec2 r2; float l = dot(e.rgb, vec3(.33)), near = 1. - smoothstep(6., 18., far) * .6;
-    k *= mix(1., clamp(l * 2.6, .35, 1.35), .55) * mix(1., clamp(dot(g.rgb, vec3(.33)) * 2.7, .4, 1.4), .45 * near); k = mix(k, k * vec3(1.05, .82, .60), smoothstep(.5, .15, l) * .6);
-    b += nrm(tMN, 3., 1. / 9., r2) * .35 + nrm(tDN, 0., .5, r2) * .30 * near; r = mix(r, r2.x, .35); v *= mix(1., r2.y, .5);
-  }
+  // it is rock like the rest: the scanned stone of this room carries it, its marks closer together than on the cliff, pitted and dull. What the water did is bands, stains and dirt
+  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .5 + .3) * uDrip;
+  vec2 r2, r3; float near = 1. - smoothstep(9., 24., far) * .7;
+  vec4 e = col(tMC, LA, SA * 2.1), g = col(tDC, LD, SD * 1.6); vec3 mE = textureLod(tMC, vec3(.5, .5, LA), 9.).rgb + .01, mG = textureLod(tDC, vec3(.5, .5, LD), 9.).rgb + .01;
+  k = mix(k * .6, mE * KA * tint * (.5 + dot(k, vec3(.33)) * .9), .5) * clamp(e.rgb / mE, .2, 1.9) * mix(vec3(1.), clamp(g.rgb / mG, .3, 1.9), .85 * near);
+  b = b * .5 + nrm(tMN, LA, SA * 2.1, r2) * 1.2 + nrm(tDN, LD, SD * 1.6, r3) * 1.3 * near; v *= r2.y * mix(1., r3.y, near);
+  #ifdef GRAIN
+  if (far < 6.){ vec2 r4; float q = 1. - smoothstep(1.5, 6., far); vec4 w = col(tDC, 1., 2.1); b += nrm(tDN, 1., 2.1, r4) * 1.1 * q; k *= mix(vec3(1.), clamp(w.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r4.y * .5), q * .8); }
+  #endif
+  k *= 1. - .5 * smoothstep(.42, .1, g.a) * near; relief = mix(relief, g.a, cal); r = clamp((r2.x + r3.x) * .5 + .14, .76, 1.);
   c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); gSoft = cal;
 }
 c.rgb *= .84 + .30 * n31(vW * .31);
 // water: a film where bake.py says so, thicker in the low places; it runs
 float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
-gWet = clamp(vMix.w * 1.3 * uWetK - .1 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.);
+gWet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - gSoft * smoothstep(.72, .56, run)); // (down the flowstone in threads)
 float under = smoothstep(.05, -.12, vW.y - uWater);
 gWet = max(gWet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9));
 gWet = smoothstep(.2, .7, gWet);
 gCav = ra.y;
 // what stands up out of the stone keeps the lamp off what lies behind it
 gSun = 1.;
-if (far < 12. && cal < .5){
-  vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SD, LD), g2.ax * SD, g2.ay * SD).a, o = 0.;
+if (far < 12.){
+  float SH = cal > .5 ? SD * 1.6 : SD;
+  vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SH, LD), g2.ax * SH, g2.ay * SH).a, o = 0.;
   float q = length(lt) + 1e-3; lt /= q;
-  for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SD, LD), g2.ax * SD, g2.ay * SD).a - h0) * .075 - e * ln / q); }
+  for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SH, LD), g2.ax * SH, g2.ay * SH).a - h0) * .075 - e * ln / q); }
   gSun = 1. - clamp(o * 55., 0., .6) * (1. - fl) * (1. - smoothstep(6., 12., far));
 }
 c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * gWet * (1. - .6 * gSoft))) * (1. - .28 * gWet * (1. - .6 * gSoft));
+gGore = gore(vW, gN, 1. - relief);
+c.rgb = mix(c.rgb, mix(vec3(.016, .0024, .0018), vec3(.030, .0008, .0006), gGore.y) * (1.35 - .6 * gGore.x), smoothstep(0., .7, gGore.x) * .98); bump *= 1. - .62 * gGore.x; gCav = mix(gCav, 1., gGore.x * .6);
 diffuseColor.rgb = c.rgb;`,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(ra.x, .42), .15 + ra.x * .25, gWet), .13, 1.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(mix(max(ra.x, .6), mix(.24 + ra.x * .3, .42 + ra.x * .3, gSoft), gWet), .2, 1.), mix(.5, .1, gGore.y), gGore.x);')
       .replace('#include <normal_fragment_begin>', 'vec3 geo = normalize(mat3(viewMatrix) * gN); vec3 normal = geo; vec3 nonPerturbedNormal = geo;')
       .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .3 * gWet); b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
       .replace(
@@ -285,14 +314,14 @@ diffuseColor.rgb = c.rgb;`,
     float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.);
     radiance += (baked + b) * (.35 + 1.2 * fr) * (1. - roughnessFactor);
   #endif
-  // thin stone lets light through, thick flowstone takes it in and gives some of it back round the corner
-  float thin = max(vK.y, gSoft * .3);
+  // where stone is no thicker than a finger, a little light comes through
+  float thin = vK.y;
   if (thin > .2){
     vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q);
     float cone = smoothstep(.72, .93, dot(-l, uLampDir));
     vec3 V = normalize(cameraPosition - vW);
     float back = pow(saturate(dot(V, -normalize(l + gN * .35))), 2.2) * .9 + saturate(-dot(gN, l) * .6 + .4) * .32;
-    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
+    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .62, .36) * (.1 + c.rgb) * .22;
   }
 }`,
       )
@@ -320,7 +349,8 @@ export function crystalMaterial(tier) {
   float e = .0012, fine = 1. - smoothstep(2., 9., far);
   #define RIB(x) (n31(vec3((x) * 38., along * .35, id)) * .55 + n31(vec3((x) * 150., along * .9, id + 3.)) * .30 * fine)
   float flank = 1. - smoothstep(.05, .14, abs(dot(gN, ax))); rib = mix(.4, RIB(across), flank); float slope = flank * (RIB(across + e) - RIB(across)) / e;
-  vec3 wn = normalize(gN - ac * slope * .0055 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
+  vec3 etch = (vec3(n31(vW * 41.), n31(vW * 41. + 9.), n31(vW * 41. + 17.)) - .5) * .34 * fine;
+  vec3 wn = normalize(gN + etch - gN * dot(etch, gN) - ac * slope * .0062 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
   vec3 normal = normalize(mat3(viewMatrix) * wn), nonPerturbedNormal = normalize(mat3(viewMatrix) * gN);
   // what one sees lies inside it, not on the face: milk, old breaks, moved by where one stands
   vec3 into = refract(normalize(vW - cameraPosition), wn, .66);
@@ -330,17 +360,18 @@ export function crystalMaterial(tier) {
     float y = a * (.7 + .5 * fract(id * .37)) + (b + c) * .55 + id; float cr = (1. - smoothstep(.0, .035, abs(fract(y) - .5))) * step(.55, h31(vec3(floor(y), id, 2.)));
     veil += th * (m * .55 + cr * .35); th *= .72; }
   veil = clamp(veil * .75, 0., 1.);
-  dirt = smoothstep(.52, .8, n31(vW * 1.1 + 5.) * .62 + n31(vW * 9.) * .28 + max(gN.y, 0.) * .18) ;
+  float worn = n31(vW * 17.) * .55 + n31(vW * 53.) * .45; // its skin is old: etched, chalky, clay in the ribs
+  dirt = smoothstep(.42, .78, n31(vW * 1.1 + 5.) * .55 + n31(vW * 9.) * .25 + (1. - rib) * .16 + max(gN.y, 0.) * .2);
   clear = (1. - veil * .85) * (1. - dirt * .8) * .78;
-  diffuseColor.rgb = mix(mix(vec3(.62, .60, .57), vec3(.90, .89, .87), veil), vec3(.34, .25, .17), dirt * .75);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .07 + .20 * rib * rib + .45 * dirt;')
+  diffuseColor.rgb = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.20 + .22 * rib * rib + .55 * dirt + .34 * worn * worn, .2, 1.);')
       .replace(
         '#include <lights_fragment_begin>',
         /* glsl */ `#include <lights_fragment_begin>
 {
   vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, wn) * mix(vLight.a, 1., .2);
   irradiance = b * PI;
-  float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.); radiance += b * (.4 + 1.6 * fr);
+  float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.); radiance += b * (.25 + 1.1 * fr) * (1. - roughnessFactor);
   vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q), V = normalize(cameraPosition - vW);
   float cone = smoothstep(.70, .94, dot(-l, uLampDir));
   // light runs along inside and comes out at the edges and through the milk

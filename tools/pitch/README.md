@@ -9,6 +9,20 @@ every menu here has one that leads back.
   pictures over it in the same place, and a second scan, taken from an arm's length, over that. The small pictures load first, the 2k ones after the start.
 - **One shape for everything**: `cave.py` describes the rooms, `field.py` turns them into a distance field, `bake.py` makes from that field the rock you
   see, the light and occlusion on it, what you bump into, and the places the Mason can crawl to.
+- **The Mason bleeds** (`src/blood.js`): blood hangs in strands from its jaw, drips, pours while it roars and flies when it strikes. Where it lands the rock itself turns red
+  (`GORE` in `src/rock.js`), and what a hollow cannot hold runs on downhill.
+- **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
+  hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
+  another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows two small mandibles out of its chin and puts
+  a few fingertips of the model back on the right finger. Lost voices (`assets/sfx/lost_*.ogg`) call from the dark.
+- **Old dirt over everything** (`src/grade.js`): one colour grade for the screen and the headset, a little less colour, a little yellow and brown.
+- **The cave comes loose** (`src/debris.js`): stones break off the roof, bounce, roll and break; grit and dust follow. Roars, blows and time set it off. `src/shake.js` is what goes
+  through you then: on a screen the view trembles (a setting); in a headset the view never moves by itself, there the hands feel it and the torch fails.
+- **The waterfall is a fluid** (`src/water-sim.js`, drawn by `src/fall.js`): up to 2,400 parcels of water that drag each other along on their way down, and shallow water on the real rock
+  below. About 0.7 ms a step. `fall.mjs` cuts the floor it runs on out of the baked rooms.
+- **The pools are mirrors** on a screen (`reflect` in `src/post.js`, pictures "Good" and "Best"): the cave is drawn once more, turned over at the water, and only while a pool is in sight.
+- **Sound all round you** (`src/ears.js`, wants headphones): every sound has its place and stays with what makes it; rays feel for the rock round you and each wall sends back its own
+  echo, from its side, as late as it is far; what sounds behind rock comes out of the opening it would really come through; wind and, now and then, something else goes round your head.
 
 ## In a headset
 
@@ -19,7 +33,8 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
   of detail for every cell of 4.5 m, one draw per room.
 - **Rock one can look at from a hand's breadth**: `relief.mjs` cuts the rock into pieces of seven centimetres, rounds the folds and moves every corner by the height
   the scans have there (`heights.py`); `stones.js` puts 1,900 loose stones into a room. Over that the shader follows the line of sight down between the stones of the
-  picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail change grain by grain (`vr/lots.js`), not at once.
+  picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail melt (`vr/lots.js`, `melt.mjs`): as you
+  step back every corner goes to where the coarser rock runs, and once it is there the two change places grain by grain (blue noise, `vr/blue.js`). `?vr&lod` paints them in colours.
 - **When a headset cannot keep up** it gives up the least missed first (`EASE` in `vr/headset.js`): the rim of the view, the looked-into ground, the reach of full
   detail, sharp slopes. The pause sheet shows the frame rate, and "Picture" there can be held at the best or the fastest.
 - **Your hands**: the launcher and the torch point for themselves. Squeeze a grip at the rock and that hand holds on while you pull yourself along; squeeze the
@@ -30,10 +45,13 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | --- | --- |
 | Check everything (seconds, no browser) | `node tools/pitch/test.mjs` |
 | Play it in a headset that is not there (half a minute, a browser without a screen) | `node tools/pitch/headset.mjs` |
+| Measure what each ear gets (half a minute, the same) | `node tools/pitch/ears.mjs` |
 | Watch the robot go down | `node tools/pitch/bot.mjs v` |
 | Get the scans | `python3 tools/pitch/fetch.py WORK`, then `rocks.py WORK` and `textures.mjs WORK` |
 | Bake again after changing `cave.py` | `python3 tools/pitch/bake.py WORK [rooms]`, then `bake.py WORK field nav` |
 | The headset's rooms again, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
+| The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |
 | The Mason's crawl again (`src/crawl.js` plays it) | `python3 tools/pitch/crawl.py` |
+| The lost voices again (wants ZONOS3-Mini) | `AT3D_ZONOS_DIR=... python3 tools/pitch/voice.py TAKES [lines]` |
 
 In the page's address: `?q=low|medium|high` picks the picture quality, `?vr` and `?vr=0` the headset version or not, `?q=vr|vrpc` its quality (a headset of its own, one on a PC), `?mason=off` takes the Mason out, `?fixed` keeps the resolution from adapting.
