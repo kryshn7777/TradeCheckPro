@@ -353,10 +353,10 @@ void main(){
     float m = smoothstep(.50, .86, n31(vec3(b * 7., a * .55, c * 7. + id)) * .6 + n31(vec3(b * 24., a * 1.6, c * 24. + id)) * .4), y = a * (.7 + .5 * fract(id * .37)) + (b + c) * .55 + id;
     veil += th * (m * .6 + (1. - smoothstep(.0, .035, abs(fract(y) - .5))) * step(.55, h31(vec3(floor(y), id, 2.))) * .4); th *= .7; }
   veil = clamp(veil * .8, 0., 1.);
-  float dirt = smoothstep(.52, .8, n31(vW * 1.1 + 5.) * .62 + n31(vW * 9.) * .28 + max(gN.y, 0.) * .18), rough = .10 + .20 * rib * rib + .45 * dirt;
-  vec3 c = mix(mix(vec3(.62, .60, .57), vec3(.90, .89, .87), veil), vec3(.34, .25, .17), dirt * .75) * mix(.55, 1., veil), l; float ln, nv = max(dot(n, V), .03), fr = pow(1. - nv, 4.);
+  float worn = n31(vW * 17.) * .55 + n31(vW * 53.) * .45, dirt = smoothstep(.42, .78, n31(vW * 1.1 + 5.) * .55 + n31(vW * 9.) * .25 + (1. - rib) * .16 + max(gN.y, 0.) * .2), rough = clamp(.22 + .22 * rib * rib + .55 * dirt + .34 * worn * worn, .22, 1.);
+  vec3 c = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn) * mix(.6, 1., veil), l; float ln, nv = max(dot(n, V), .03), fr = pow(1. - nv, 4.);
   vec3 T = torch(gN, l, ln); ln = max(dot(n, l), 0.);
-  vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, n) * mix(vLight.a, 1., .2), sum = b * c + b * (.4 + 1.6 * fr) * (.06 + .6 * fr), h = normalize(l + V);
+  vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, n) * mix(vLight.a, 1., .2), sum = b * c + b * (.25 + 1.1 * fr) * (1. - rough) * (.06 + .6 * fr), h = normalize(l + V);
   sum += T * ln * (c * .3183 + (.05 + .95 * pow(1. - max(dot(h, V), 0.), 5.)) * ggx(max(dot(n, h), 0.), ln, nv, rough));
   // light runs along inside and comes out at the edges and through the milk
   vec3 d = uLampPos - vW; float q = dot(d, d), cone = smoothstep(.70, .94, dot(-l, uLampDir)), glow = .05 + .45 * pow(clamp(dot(into, l) * .5 + .5, 0., 1.), 3.) + .75 * pow(1. - clamp(dot(V, gN), 0., 1.), 2.5); glow *= (.45 + 1.4 * veil) * (1. - .8 * dirt);

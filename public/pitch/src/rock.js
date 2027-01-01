@@ -349,7 +349,8 @@ export function crystalMaterial(tier) {
   float e = .0012, fine = 1. - smoothstep(2., 9., far);
   #define RIB(x) (n31(vec3((x) * 38., along * .35, id)) * .55 + n31(vec3((x) * 150., along * .9, id + 3.)) * .30 * fine)
   float flank = 1. - smoothstep(.05, .14, abs(dot(gN, ax))); rib = mix(.4, RIB(across), flank); float slope = flank * (RIB(across + e) - RIB(across)) / e;
-  vec3 wn = normalize(gN - ac * slope * .0055 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
+  vec3 etch = (vec3(n31(vW * 41.), n31(vW * 41. + 9.), n31(vW * 41. + 17.)) - .5) * .34 * fine;
+  vec3 wn = normalize(gN + etch - gN * dot(etch, gN) - ac * slope * .0062 + (vec3(n31(vW * 2.3), n31(vW * 2.3 + 9.), n31(vW * 2.3 + 17.)) - .5) * .05);
   vec3 normal = normalize(mat3(viewMatrix) * wn), nonPerturbedNormal = normalize(mat3(viewMatrix) * gN);
   // what one sees lies inside it, not on the face: milk, old breaks, moved by where one stands
   vec3 into = refract(normalize(vW - cameraPosition), wn, .66);
@@ -359,17 +360,18 @@ export function crystalMaterial(tier) {
     float y = a * (.7 + .5 * fract(id * .37)) + (b + c) * .55 + id; float cr = (1. - smoothstep(.0, .035, abs(fract(y) - .5))) * step(.55, h31(vec3(floor(y), id, 2.)));
     veil += th * (m * .55 + cr * .35); th *= .72; }
   veil = clamp(veil * .75, 0., 1.);
-  dirt = smoothstep(.52, .8, n31(vW * 1.1 + 5.) * .62 + n31(vW * 9.) * .28 + max(gN.y, 0.) * .18) ;
+  float worn = n31(vW * 17.) * .55 + n31(vW * 53.) * .45; // its skin is old: etched, chalky, clay in the ribs
+  dirt = smoothstep(.42, .78, n31(vW * 1.1 + 5.) * .55 + n31(vW * 9.) * .25 + (1. - rib) * .16 + max(gN.y, 0.) * .2);
   clear = (1. - veil * .85) * (1. - dirt * .8) * .78;
-  diffuseColor.rgb = mix(mix(vec3(.62, .60, .57), vec3(.90, .89, .87), veil), vec3(.34, .25, .17), dirt * .75);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .07 + .20 * rib * rib + .45 * dirt;')
+  diffuseColor.rgb = mix(mix(vec3(.44, .41, .36), vec3(.70, .67, .61), veil), vec3(.25, .18, .12), dirt * .85) * (.62 + .62 * worn);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(.20 + .22 * rib * rib + .55 * dirt + .34 * worn * worn, .2, 1.);')
       .replace(
         '#include <lights_fragment_begin>',
         /* glsl */ `#include <lights_fragment_begin>
 {
   vec3 b = vLight.rgb * vLight.rgb * 4. + bounce(vW, wn) * mix(vLight.a, 1., .2);
   irradiance = b * PI;
-  float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.); radiance += b * (.4 + 1.6 * fr);
+  float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.); radiance += b * (.25 + 1.1 * fr) * (1. - roughnessFactor);
   vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q), V = normalize(cameraPosition - vW);
   float cone = smoothstep(.70, .94, dot(-l, uLampDir));
   // light runs along inside and comes out at the edges and through the milk

@@ -173,6 +173,7 @@ export async function loadMason(scene, renderer, old, tier = 'high') {
     if (m.name === 'MasonCrown') m.color.setRGB(0.088, 0.09, 0.074);
     else if (m.name === 'MasonBody') m.color.setRGB(0.082, 0.068, 0.054);
   }
+  v.uniforms.uNear.value.set(0.14, 0.38); // (it thins out only where it would fill your whole eye: when it bites you it is there)
   blend(v);
   return v;
 }
