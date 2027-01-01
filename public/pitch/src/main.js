@@ -342,6 +342,13 @@ class Game {
       S.play('whoosh_big', { path: (k) => ({ x: at.x + dx * k * 2 - (dz / n) * s, y: at.y + dy * k * 2, z: at.z + dz * k * 2 + (dx / n) * s }), secs: 0.55, gain: 0, rate: 0.9, ref: 3 });
       if (o.hit) this.struck(at);
     } else if (t === 'creature:land') S.play('body_fall', { at, gain: 0, rate: 0.7, ref: 5 });
+    else if (t === 'creature:bolt') {
+      // it is off, faster than anything that size should be: a hiss that goes with it, claws that rain grit
+      S.play('hiss', { follow, gain: 1, rate: 0.8, ref: 5, wet: 1.4 });
+      S.play('bone_crack', { follow, gain: -3, rate: 0.9, ref: 4 });
+      for (let i = 0; i < 5; i++) this.todo.push([this.time + 0.12 + i * 0.2, () => (S.play('pebbles', { at: { x: follow.x, y: follow.y, z: follow.z }, gain: -9, ref: 4 }), this.debris.trickle(follow.x, follow.y, follow.z, 22, 0.8))]);
+      this.quake(how * 0.35, 0.5);
+    }
   }
 
   nearness(at) {

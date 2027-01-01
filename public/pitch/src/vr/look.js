@@ -10,7 +10,7 @@ import { shared, noiseFrom, GORE, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, r
 /** the lens's own curve (post.js, film), for every material that is drawn straight to the eye */
 const FILM = /* glsl */ `vec3 CustomToneMapping( vec3 color ) {
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
-  float l = max(color.r, max(color.g, color.b)) * toneMappingExposure; if (l > 1.) color *= (1. + .6 * log(l)) / l; // (what stands in the full beam keeps its colour and its marks)
+  float l = max(color.r, max(color.g, color.b)) * toneMappingExposure; if (l > .7) color *= (.7 + .36 * log(1. + (l - .7) * 2.78)) / l; // (what stands in the full beam keeps its colour and its marks)
   vec3 x = a * (color * toneMappingExposure * 1.05); x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.); }`;
 
 /** noise from a picture: the lattice of random numbers n31 makes with arithmetic, sixty-four cells a side */
@@ -291,22 +291,23 @@ void main(){
     bump += lift(g.xy * 2. - 1., gAx.x) * 1.05 * k; c.rgb *= mix(vec3(1.), clamp(m.rgb / (textureLod(tDC, vec3(.5, .5, uClo.x), 9.).rgb + .01), .35, 1.7) * (.55 + .5 * g.w), .75 * k);
   }
   c.rgb *= tint * (loose > 0. ? .62 + .8 * loose : 1.);
-  if (cal > .03){ // flowstone: a skin at a time, over the marks of stone
-    float slow = n31(vW * vec3(.9, .28, .9) + 3.), rust = smoothstep(.45, .8, n31(vec3(vW.xz * 2.6, vW.y * .5) + 9.) * .75 + slow * .35), h = .7;
+  if (cal > .03){ // flowstone: the scanned stone of this room, its marks closer together than on the cliff, pitted and dull; the water has only drawn bands, stains and dirt on it
+    float slow = n31(vW * vec3(.9, .28, .9) + 3.), rust = smoothstep(.45, .8, n31(vec3(vW.xz * 2.6, vW.y * .5) + 9.) * .75 + slow * .35), h = .7, near = 1. - smoothstep(6., 16., far) * .8, s1 = uLayS.x * 2.1, s2 = uCloS.x * 1.6;
     vec3 b = vec3(0), k = mix(vec3(.60, .52, .42), vec3(.80, .76, .69), slow); k = mix(k, vec3(.47, .27, .13), rust * .62);
     #ifdef FLOW
-    if (far < 14.){ const float e = .012; h = drops(vW); vec3 t1 = normalize(cross(gN, vec3(.02, 1., .03))), t2 = cross(gN, t1); b = -(t1 * (drops(vW + t1 * e) - h) + t2 * (drops(vW + t2 * e) - h)) / e * .027 * (1. - smoothstep(7., 14., far)); }
+    if (far < 14.){ const float e = .012; h = drops(vW); vec3 t1 = normalize(cross(gN, vec3(.02, 1., .03))), t2 = cross(gN, t1); b = -(t1 * (drops(vW + t1 * e) - h) + t2 * (drops(vW + t2 * e) - h)) / e * .014 * (1. - smoothstep(7., 14., far)); }
     #endif
-    k *= (.72 + .36 * h) * .56 * mix(1., .55 + .8 * n31(vW * vec3(2.3, 5., 2.3) + 17.), .8); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
-    vec4 e4 = COL(tMC, 3., .1111, 1024.); float l = dot(e4.rgb, vec3(.33)); k *= mix(1., clamp(l * 2.6, .35, 1.35), .62); k = mix(k, k * vec3(1.05, .82, .60), smoothstep(.5, .15, l) * .6);
-    vec2 r2; b += NRM(tMN, 3., .1111, 1024., r2) * .45;
-    c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(mix(.42, r2.x, .35), clamp(.62 + h * .34, 0., 1.)), cal); soft = cal;
+    k *= (.72 + .36 * h) * mix(1., .55 + .8 * n31(vW * vec3(2.3, 5., 2.3) + 17.), .8) * .62; k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .5 + .3) * uDrip;
+    vec2 r2, r3; vec4 e4 = COL(tMC, uLay.x, s1, 1024.), g4 = COL(tDC, uClo.x, s2, 1024.); vec3 mE = textureLod(tMC, vec3(.5, .5, uLay.x), 9.).rgb + .01, mG = textureLod(tDC, vec3(.5, .5, uClo.x), 9.).rgb + .01;
+    k = mix(k * .6, mE * uKs.y * tint * (.5 + dot(k, vec3(.33)) * .9), .5) * clamp(e4.rgb / mE, .2, 1.9) * mix(vec3(1.), clamp(g4.rgb / mG, .3, 1.9), .85 * near) * (1. - .5 * smoothstep(.42, .1, g4.a) * near);
+    b += NRM(tMN, uLay.x, s1, 1024., r2) * 1.3 + NRM(tDN, uClo.x, s2, 1024., r3) * 1.45 * near; relief = mix(relief, g4.a, cal);
+    c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(clamp((r2.x + r3.x) * .5 + .14, .76, 1.), clamp(.62 + h * .34, 0., 1.) * r2.y * mix(1., r3.y, near)), cal); soft = cal;
   }
   c.rgb *= .84 + .30 * n31(vW * .31);
   float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
-  float wet = clamp(vMix.w * 1.3 * uWetK - .1 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.), under = smoothstep(.05, -.12, vW.y - uWater);
+  float wet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - soft * smoothstep(.72, .56, run)), under = smoothstep(.05, -.12, vW.y - uWater);
   wet = max(wet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9)); wet = smoothstep(.2, .7, wet);
-  float cav = ra.y, rough = clamp(mix(max(ra.x, .42), .15 + ra.x * .25, wet), .16, 1.), kw = wet * (1. - .6 * soft);
+  float cav = ra.y, rough = clamp(mix(max(ra.x, .6), mix(.24 + ra.x * .3, .42 + ra.x * .3, soft), wet), .2, 1.), kw = wet * (1. - .6 * soft);
   c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * kw)) * (1. - .28 * kw);
   vec2 red = gore(vW, gN, 1. - relief);
   if (red.x > 0.){ c.rgb = mix(c.rgb, mix(vec3(.016, .0024, .0018), vec3(.030, .0008, .0006), red.y) * (1.35 - .6 * red.x), smoothstep(0., .7, red.x) * .98); bump *= 1. - .62 * red.x; cav = mix(cav, 1., red.x * .6); rough = mix(rough, mix(.5, .14, red.y), red.x); }
@@ -321,11 +322,11 @@ void main(){
     vec3 h = normalize(l + V); float F = .04 + .96 * pow(1. - max(dot(h, V), 0.), 5.), keep = mix(1., cav, .7) * mix(1., vLight.a, .35);
     sum += T * ln * (c.rgb * .3183 * keep + F * ggx(max(dot(n, h), 0.), ln, nv, rough) * mix(1., cav, .8));
   }
-  float thin = max(vK.y, soft * .3);
+  float thin = vK.y;
   if (thin > .2){
     vec3 d = uLampPos - vW; float q = dot(d, d), cone = smoothstep(.72, .93, dot(-l, uLampDir));
     float back = pow(clamp(dot(V, -normalize(l + gN * .35)), 0., 1.), 2.2) * .9 + clamp(-dot(gN, l) * .6 + .4, 0., 1.) * .32;
-    sum += uLampCol * uLampOn * cone * back * thin * thin / (q + 2.6) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
+    sum += uLampCol * uLampOn * cone * back * thin * thin / (q + 2.6) * vec3(1., .62, .36) * (.1 + c.rgb) * .22;
   }
   for (int g = 0; g < uGlows; g++){ vec3 d = uGlowP[g] - vW; float q = dot(d, d); d *= inversesqrt(q); vec3 h = normalize(d + V); float k = max(dot(n, d), 0.) / (q + 3.2);
     sum += uGlowC[g] * k * (c.rgb * .3183 * ao + .05 * ggx(max(dot(n, h), 0.), max(dot(n, d), 0.), nv, max(rough, .3))); }

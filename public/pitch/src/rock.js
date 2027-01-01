@@ -264,28 +264,33 @@ if (ex > .02 && drip < .5){
 #endif
 c.rgb *= tint;
 if (cal > .02){
-  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip;
-  { // it is stone after all: the marks of the scanned one, faintly, and grit washed into it
-    vec4 e = col(tMC, 3., 1. / 9.), g = col(tDC, 0., .5); vec2 r2; float l = dot(e.rgb, vec3(.33)), near = 1. - smoothstep(6., 18., far) * .6;
-    k *= mix(1., clamp(l * 2.6, .35, 1.35), .55) * mix(1., clamp(dot(g.rgb, vec3(.33)) * 2.7, .4, 1.4), .45 * near); k = mix(k, k * vec3(1.05, .82, .60), smoothstep(.5, .15, l) * .6);
-    b += nrm(tMN, 3., 1. / 9., r2) * .35 + nrm(tDN, 0., .5, r2) * .30 * near; r = mix(r, r2.x, .35); v *= mix(1., r2.y, .5);
-  }
+  // it is rock like the rest: the scanned stone of this room carries it, its marks closer together than on the cliff, pitted and dull. What the water did is bands, stains and dirt
+  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .5 + .3) * uDrip;
+  vec2 r2, r3; float near = 1. - smoothstep(9., 24., far) * .7;
+  vec4 e = col(tMC, LA, SA * 2.1), g = col(tDC, LD, SD * 1.6); vec3 mE = textureLod(tMC, vec3(.5, .5, LA), 9.).rgb + .01, mG = textureLod(tDC, vec3(.5, .5, LD), 9.).rgb + .01;
+  k = mix(k * .6, mE * KA * tint * (.5 + dot(k, vec3(.33)) * .9), .5) * clamp(e.rgb / mE, .2, 1.9) * mix(vec3(1.), clamp(g.rgb / mG, .3, 1.9), .85 * near);
+  b = b * .5 + nrm(tMN, LA, SA * 2.1, r2) * 1.2 + nrm(tDN, LD, SD * 1.6, r3) * 1.3 * near; v *= r2.y * mix(1., r3.y, near);
+  #ifdef GRAIN
+  if (far < 6.){ vec2 r4; float q = 1. - smoothstep(1.5, 6., far); vec4 w = col(tDC, 1., 2.1); b += nrm(tDN, 1., 2.1, r4) * 1.1 * q; k *= mix(vec3(1.), clamp(w.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .4, 1.8) * (.55 + r4.y * .5), q * .8); }
+  #endif
+  k *= 1. - .5 * smoothstep(.42, .1, g.a) * near; relief = mix(relief, g.a, cal); r = clamp((r2.x + r3.x) * .5 + .14, .76, 1.);
   c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); gSoft = cal;
 }
 c.rgb *= .84 + .30 * n31(vW * .31);
 // water: a film where bake.py says so, thicker in the low places; it runs
 float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
-gWet = clamp(vMix.w * 1.3 * uWetK - .1 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.);
+gWet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - gSoft * smoothstep(.72, .56, run)); // (down the flowstone in threads)
 float under = smoothstep(.05, -.12, vW.y - uWater);
 gWet = max(gWet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9));
 gWet = smoothstep(.2, .7, gWet);
 gCav = ra.y;
 // what stands up out of the stone keeps the lamp off what lies behind it
 gSun = 1.;
-if (far < 12. && cal < .5){
-  vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SD, LD), g2.ax * SD, g2.ay * SD).a, o = 0.;
+if (far < 12.){
+  float SH = cal > .5 ? SD * 1.6 : SD;
+  vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SH, LD), g2.ax * SH, g2.ay * SH).a, o = 0.;
   float q = length(lt) + 1e-3; lt /= q;
-  for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SD, LD), g2.ax * SD, g2.ay * SD).a - h0) * .075 - e * ln / q); }
+  for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SH, LD), g2.ax * SH, g2.ay * SH).a - h0) * .075 - e * ln / q); }
   gSun = 1. - clamp(o * 55., 0., .6) * (1. - fl) * (1. - smoothstep(6., 12., far));
 }
 c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * gWet * (1. - .6 * gSoft))) * (1. - .28 * gWet * (1. - .6 * gSoft));
@@ -293,7 +298,7 @@ gGore = gore(vW, gN, 1. - relief);
 c.rgb = mix(c.rgb, mix(vec3(.016, .0024, .0018), vec3(.030, .0008, .0006), gGore.y) * (1.35 - .6 * gGore.x), smoothstep(0., .7, gGore.x) * .98); bump *= 1. - .62 * gGore.x; gCav = mix(gCav, 1., gGore.x * .6);
 diffuseColor.rgb = c.rgb;`,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(mix(max(ra.x, .42), .15 + ra.x * .25, gWet), .13, 1.), mix(.5, .1, gGore.y), gGore.x);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(mix(max(ra.x, .6), mix(.24 + ra.x * .3, .42 + ra.x * .3, gSoft), gWet), .2, 1.), mix(.5, .1, gGore.y), gGore.x);')
       .replace('#include <normal_fragment_begin>', 'vec3 geo = normalize(mat3(viewMatrix) * gN); vec3 normal = geo; vec3 nonPerturbedNormal = geo;')
       .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .3 * gWet); b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
       .replace(
@@ -309,14 +314,14 @@ diffuseColor.rgb = c.rgb;`,
     float fr = pow(1. - saturate(dot(normal, geometryViewDir)), 4.);
     radiance += (baked + b) * (.35 + 1.2 * fr) * (1. - roughnessFactor);
   #endif
-  // thin stone lets light through, thick flowstone takes it in and gives some of it back round the corner
-  float thin = max(vK.y, gSoft * .3);
+  // where stone is no thicker than a finger, a little light comes through
+  float thin = vK.y;
   if (thin > .2){
     vec3 d = uLampPos - vW; float q = dot(d, d); vec3 l = d / sqrt(q);
     float cone = smoothstep(.72, .93, dot(-l, uLampDir));
     vec3 V = normalize(cameraPosition - vW);
     float back = pow(saturate(dot(V, -normalize(l + gN * .35))), 2.2) * .9 + saturate(-dot(gN, l) * .6 + .4) * .32;
-    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .50, .22) * (.5 + c.rgb) * .55;
+    reflectedLight.directDiffuse += uLampCol * cone * back * thin * thin / (q + 2.6) * vec3(1., .62, .36) * (.1 + c.rgb) * .22;
   }
 }`,
       )

@@ -210,6 +210,54 @@ for (const id of Object.keys(HABITS))
     return `strikes at ${first.toFixed(0)} s${second ? ` and ${second.toFixed(0)} s` : ''}`;
   });
 
+test('the Mason never goes out like a light: what you see of it runs off, three times as fast, until you see nothing of it', () => {
+  const W = net.way;
+  const last = W.length / 3 - 2;
+  let gone = 0;
+  let runs = 0;
+  let quick = 0;
+  let sunk = 0;
+  let parts = 0;
+  let passes = 0;
+  for (const seed of [1, 2]) {
+    const m = new CaveMason(c, nav, diff, { emit: (t) => t === 'creature:bolt' && runs++, on() {} }, { seed });
+    const sees = (p) => m.seenBy(p, 45);
+    // somebody who walks down from the pitch, and stops now and then to look about
+    let s = Array.from({ length: last }, (_, i) => i).find((i) => W[i * 3 + 1] < -70);
+    const p = { x: W[s * 3], y: W[s * 3 + 1] + 0.4, z: W[s * 3 + 2], vx: 0, vy: 0, vz: 0, alive: true };
+    m.reset(p);
+    let rest = 0;
+    let was = null;
+    for (let i = 1, dt = 1 / 30; i < 30 * 420; i++) {
+      const q = [W[s * 3 + 3] - p.x, W[s * 3 + 4] + 0.4 - p.y, W[s * 3 + 5] - p.z];
+      const l = Math.hypot(...q);
+      if (rest > 0) [p.vx, p.vy, p.vz] = [0, 0, (rest -= dt) * 0];
+      else if (l < 0.1) s < last - 1 && Math.sin(++s * 12.9) > 0.93 && (rest = 14);
+      else {
+        [p.vx, p.vy, p.vz] = q.map((v) => (v / l) * 2.2);
+        for (const k of ['x', 'y', 'z']) p[k] += p[`v${k}`] * Math.min(dt, l / 2.2);
+      }
+      const room = c.rooms[c.roomAt(p.x, p.y, p.z)].id;
+      if (i % 25 === 0 && !m.inPlay && !m.parade && passes < seed * 2 && /pitch|glow/.test(room) && m.passNear(p, { x: p.vx / 2.2 || 1, y: 0, z: p.vz / 2.2 }, 5)) passes++, (rest = 12), (was = null);
+      m.update(dt, p, i * dt);
+      if (m.caughtPlayer) m.bit();
+      const see = m.body.visible ? sees(p) : 0;
+      // (when it strikes it is as quick as a snake: that is a leap, not a trick)
+      if (was && (was.see > 0 || see > 0) && (m.body.visible ? was.on && m.state !== 'ATTACK' && Math.hypot(m.x - was.x, m.y - was.y, m.z - was.z) > 1.5 : was.see > 0)) gone++;
+      if (m.parade) {
+        quick = Math.max(quick, m.speed);
+        for (let k = 3; k < m.body.spine.length; k += 3, parts++) if (c.dist(m.body.spine[k], m.body.spine[k + 1], m.body.spine[k + 2]) < -0.15) sunk++;
+      }
+      was = { x: m.x, y: m.y, z: m.z, see, on: m.body.visible };
+    }
+  }
+  assert.ok(passes === 4 && runs >= 8, `${passes} passes, ${runs} runs`);
+  assert.equal(gone, 0, `${gone} times it was there and then it was not`);
+  assert.ok(quick > 12 && quick < 20, `${quick} m/s`);
+  assert.ok(sunk / parts < 0.02, `${((sunk / parts) * 100).toFixed(1)} % of its body in the rock`);
+  return `${runs} times off at ${quick.toFixed(0)} m/s, ${((sunk / parts) * 100).toFixed(1)} % of its body in the rock`;
+});
+
 test('a level of detail melts into the next: every corner knows where the coarser rock is, and it is not far', () => {
   let worst = 0;
   let moved = 0;

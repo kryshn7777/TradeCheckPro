@@ -135,7 +135,11 @@ export class Lamp {
     }
     t /= n;
     this.hit.multiplyScalar(1 / n).add(this.pos);
-    this.reach = t * 0.62 + first * 0.38; // (the eye minds the brightest thing most)
+    for (const [a, b] of [[0.1, 0.08], [-0.1, 0.08], [0.1, -0.08], [-0.1, -0.08]]) {
+      V.set(a, b, -1).applyQuaternion(quat).normalize();
+      first = Math.min(first, cave.ray(this.pos.x, this.pos.y, this.pos.z, V.x, V.y, V.z, 40, 0.02));
+    }
+    this.reach = t * 0.48 + first * 0.52; // (the eye minds the brightest thing most)
     const flux = (L.intensity * 0.42 * e) / Math.PI; // what leaves the lit patch, whatever its size
     this.bounce.copy(L.color).multiply(this.tone).multiplyScalar(flux * 0.42);
     shared.uBounceP.value.lerp(this.hit, 1 - Math.exp(-dt * 12));
