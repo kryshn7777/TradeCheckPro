@@ -1,8 +1,9 @@
 /**
- * PITCH - rock.js: what stone looks like. Seven scanned surfaces, laid on along the two sides a face turns to most (no stretching, no seams to hide), at three sizes:
- * the bed, the surface, the grain. Which of them lies where, how wet it is, how closed in it is and how much light finds its way there was worked out by bake.py.
+ * PITCH - rock.js: what stone looks like. Scanned cliffs, laid on along the two sides a face turns to most; where the rock turns away from both, and for the grain and the
+ * dripstone, noise that goes right through it (grit.js): nothing is drawn out, nothing comes round again. Which of them lies where, how wet it is, how closed in it is and how much light finds its way there was worked out by bake.py.
  */
 import * as THREE from 'three';
+import { cubes, means, GRIT } from './grit.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 export const CLIFFS = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'marble_cliff_04']; // whole cliffs, at the size they are: bake.py cut their relief into the rock in the same place
@@ -57,7 +58,7 @@ export async function loadStone(renderer, base, vendor, onStep) {
     u.tMN.value = n;
     for (const t of old) t.dispose();
   };
-  return { u, finer };
+  return { u, finer, cubes: cubes(), means: means(renderer, u) };
 }
 
 export const BLOODS = 16;
@@ -118,20 +119,6 @@ THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_f
 );
 THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace('1.0 / max( pow( lightDistance, decayExponent ), 0.01 )', '1.0 / ( pow( lightDistance, decayExponent ) + 3.2 )');
 
-/** flowstone: water left it there, a skin at a time */
-const CALCITE = /* glsl */ `
-float drops(vec3 p){ float r = n31(vec3(p.xz * 7., p.y * 1.1)); return n31(vec3(p.xz * 2.2, p.y * 30. + r * 5.)) * .55 + r * .9 + n31(p * vec3(26., 9., 26.)) * .22; }
-vec3 calcite(vec3 p, out vec3 b, out float rough, out float cav){
-  const float e = .011; float h = drops(p);
-  b = -(vec3(drops(p + vec3(e, 0, 0)), drops(p + vec3(0, e, 0)), drops(p + vec3(0, 0, e))) - h) / e * .021;
-  float slow = n31(p * vec3(.9, .28, .9) + 3.), band = n31(vec3(p.xz * 1.6, p.y * 5.5)), rust = smoothstep(.45, .8, n31(vec3(p.xz * 2.6, p.y * .5) + 9.) * .75 + slow * .35);
-  vec3 c = mix(vec3(.60, .52, .42), vec3(.80, .76, .69), smoothstep(.25, .75, slow * .6 + band * .4));
-  c = mix(c, vec3(.47, .27, .13), rust * .62);
-  c = mix(c, vec3(.24, .19, .15), smoothstep(.62, .85, n31(p * vec3(2.1, .5, 2.1) + 31.)) * .5);
-  c *= .80 + .26 * h; rough = .30 + .24 * n31(p * 5.) ; cav = clamp(.62 + h * .34, 0., 1.);
-  return c * .68;
-}`;
-
 /** what makes one room's stone its own (and the headset's, too) */
 export function roomLook(room, rooms) {
   const L = room.look;
@@ -160,7 +147,8 @@ export function rockMaterial(stone, room, tier, rooms) {
   const { before } = k;
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   m.name = `rock:${room.id}`;
-  const u = { ...shared, ...stone.u, ...k.u };
+  const C = stone.means;
+  const u = { ...shared, ...stone.u, ...stone.cubes, ...k.u, uMeD: { value: C[1][L.d].all }, uMeF: { value: C[1][L.floor].all }, uRaA: { value: C[0][L.a].ramp }, uRaB: { value: C[0][L.b].ramp }, uRaC: { value: C[0][before].ramp }, uRaD: { value: C[0][L.b].ramp } };
   const f = (v) => v.toFixed(4);
   m.defines = {
     LA: `${L.a}.`, LB: `${L.b}.`, LP: `${before}.`, LN: `${L.b}.`, SA: f(1 / CLIFF_SPAN[L.a]), SB: f(1 / CLIFF_SPAN[L.b]), SP: f(1 / CLIFF_SPAN[before]), SN: f(1 / CLIFF_SPAN[L.b]),
@@ -170,8 +158,8 @@ export function rockMaterial(stone, room, tier, rooms) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aThin;\nattribute vec4 aLight, aMix, aKind;\nvarying vec4 vLight, vMix;\nvarying vec3 vW, vN; varying vec3 vK;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vMix = aMix; vW = position; vN = normal.xyz; vK = vec3(aKind.x * 255. / 64., aThin, (aKind.y * 255. - 128.) / 127.);');
+      .replace('#include <common>', `#include <common>\nattribute float aThin;\nattribute vec4 aLight, aMix, aKind;\nvarying vec4 vLight, vMix;\nvarying vec3 vW, vN; varying vec3 vK; varying vec4 vSlow;\n${NOISE}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight; vMix = aMix; vW = position; vN = normal.xyz; vK = vec3(aKind.x * 255. / 64., aThin, (aKind.y * 255. - 128.) / 127.);\nvSlow = vec4(n31(position * .31), n31(position * .6 + 7.), n31(position * vec3(.9, .28, .9) + 3.), n31(position * 1.7));');
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
@@ -183,10 +171,12 @@ uniform float uTime, uWater, uWetK; uniform vec3 uDrip;
 varying vec4 vLight, vMix; varying vec3 vW, vN; varying vec3 vK;
 ${NOISE}
 ${AMBIENT}
-${CALCITE}
+varying vec4 vSlow; uniform vec3 uMeD, uMeF; float gLod;
 ${GORE}
 vec2 gGore;
-vec3 gN; ivec2 gAx; float gWet; float gCav; float gSun; float gSoft;
+vec3 gN;
+${GRIT}
+ivec2 gAx; float gWet; float gCav; float gSun; float gSoft;
 // two sides of three: the ones the face looks to most. Every side has a place of its own in the pictures, and up is up in all of them
 struct Two { vec2 a, b, ax, ay, bx, by; float wa, wb; };
 Two g2;
@@ -203,6 +193,11 @@ void two(vec3 p, vec3 n){
   float w0 = pow(clamp((a[i] - .5773) / (1. - .5773), 0., 1.), 1.1), w1 = pow(clamp((a[j] - .5773) / (1. - .5773), 0., 1.), 1.1);
   float t = w0 + w1 + 1e-4; g2.wa = clamp(w0 / t, 0., 1.); g2.wb = 1. - g2.wa;
 }
+// the ground, where it is level: from two places in the picture, each turned its own way, the higher stone over the lower. So it does not come round again
+struct Spot { vec2 p, x, y; float c, s; }; Spot sA, sB; float sW, sQ, gLie = 0.;
+Spot spot(float i, vec3 dx, vec3 dy){ Spot o; float a = i * 2.4; o.c = cos(a); o.s = sin(a); mat2 m = mat2(o.c, o.s, -o.s, o.c); o.p = m * vW.xz + vec2(i * 3.17, i * 1.73); o.x = m * dx.xz * 1.2; o.y = m * dy.xz * 1.2; return o; }
+void spots(vec3 dx, vec3 dy){ float i = vSlow.x * 5. + vSlow.z * 2., f = fract(i); i = floor(i); sA = spot(i, dx, dy); sW = smoothstep(.34, .66, f); sB = spot(i + 1., dx, dy); }
+vec3 back(vec2 t, Spot o){ t = t * 2. - 1.; t.y = -t.y; t = vec2(o.c * t.x + o.s * t.y, -o.s * t.x + o.c * t.y); return vec3(t.x, 0., t.y); }
 vec4 col(sampler2DArray t, float l, float s){
   vec4 c = vec4(0);
   if (g2.wa > .02) c += g2.wa * textureGrad(t, vec3(g2.a * s, l), g2.ax * s, g2.ay * s);
@@ -216,13 +211,26 @@ vec3 nrm(sampler2DArray m, float l, float s, out vec2 ra){
   if (g2.wa > .02){ vec4 t = textureGrad(m, vec3(g2.a * s, l), g2.ax * s, g2.ay * s); n += lift(t.xy * 2. - 1., gAx.x) * g2.wa; ra += t.zw * g2.wa; }
   if (g2.wb > .02){ vec4 t = textureGrad(m, vec3(g2.b * s, l), g2.bx * s, g2.by * s); n += lift(t.xy * 2. - 1., gAx.y) * g2.wb; ra += t.zw * g2.wb; }
   return n;
+}
+vec4 lay(float l, float s){
+  vec4 f = gLie < .98 ? col(tDC, l, s) : vec4(0);
+  if (gLie > .02){ vec4 a = textureGrad(tDC, vec3(sA.p * s, l), sA.x * s, sA.y * s); sQ = 0.; if (sW > .01){ vec4 b = textureGrad(tDC, vec3(sB.p * s, l), sB.x * s, sB.y * s); sQ = smoothstep(-.13, .13, sW - .5 + (b.a - a.a) * sW); a = mix(a, b, sQ); } f = mix(f, a, gLie); }
+  return f;
+}
+vec3 layN(float l, float s, out vec2 ra){
+  ra = vec2(0); vec3 n = gLie < .98 ? nrm(tDN, l, s, ra) : vec3(0);
+  if (gLie > .02){ vec4 m = vec4(0); vec3 o = vec3(0); if (sQ < .97){ vec4 a = textureGrad(tDN, vec3(sA.p * s, l), sA.x * s, sA.y * s); m += a * (1. - sQ); o += back(a.xy, sA) * (1. - sQ); }
+    if (sQ > .03){ vec4 b = textureGrad(tDN, vec3(sB.p * s, l), sB.x * s, sB.y * s); m += b * sQ; o += back(b.xy, sB) * sQ; } n = mix(n, o, gLie); ra = mix(ra, m.zw, gLie); }
+  return n;
 }`,
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
 gN = normalize(vN);
-two(vW, normalize(gN + .8 * normalize(cross(dFdx(vW), dFdy(vW))) * (gl_FrontFacing ? 1. : -1.)));
+vec3 dx = dFdx(vW), dy = dFdy(vW), fN = normalize(cross(dx, dy)) * (gl_FrontFacing ? 1. : -1.), gp = SLANT * vW;
+gLod = log2(max(length(dx), length(dy)) * .8 + 1e-6);
+two(vW, normalize(gN + .35 * fN));
 float far = length(vViewPosition), drip = step(1.5, vK.x), fl = vMix.y, ex = vMix.z, seam = abs(vK.z);
 vec2 ra = vec2(.8, 1.), r1; vec3 bump = vec3(0); vec4 c = vec4(0); gSoft = 0.; float relief = .5;
 vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
@@ -251,38 +259,38 @@ if (cal < .98){
   float mine = 1. - seam * .8;
   c.rgb *= mix(vec3(1.), clamp(d.rgb / (mean + .01), .25, 2.2), KD * near * mine);
   bump += nrm(tDN, LD, SD, r1) * near * 1.05; ra = vec2(mix(ra.x, r1.x, .5), ra.y * mix(1., r1.y, near));
+  // and where the rock has turned away from every picture it is no picture at all
+  vec3 tN = normalize(gN + .6 * fN); float an = abs(tN[gAx.x]) * g2.wa + abs(tN[gAx.y]) * g2.wb, off = smoothstep(.80, .58, an + (relief - .5) * .25) * (1. - smoothstep(9., 16., far));
+  if (off > .02){ vec3 b; vec2 r3; float h; vec3 k = rock(gp, far, vMix.x, vK.z, b, r3, h); c.rgb = mix(c.rgb, k * 1.15, off); bump = mix(bump, b, off); ra = mix(ra, r3, off); relief = mix(relief, h, off); }
   #ifdef GRAIN
-  if (far < 6.){ vec2 r3; float k = 1. - smoothstep(1.5, 6., far); vec4 g = col(tDC, 1., 1.9); bump += nrm(tDN, 1., 1.9, r3) * .6 * k; c.rgb *= mix(vec3(1.), clamp(g.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .45, 1.5) * (.55 + r3.y * .5), k * .45); }
+  if (far < 7.){ float k = 1. - smoothstep(2., 7., far), k2 = 1. - smoothstep(1., 3.5, far); vec4 g = grit(gp, 2.3), q = grit(gp + .37, 9.1), z = k2 > .01 ? grit(gp.zxy + .7, 29.) : vec4(.5, 0., 0., 0.);
+    k *= 1. - off; k2 *= 1. - off; c.rgb *= mix(1., (.72 + .56 * UP(g.r)) * (.70 + .60 * UP(q.r)), k * .6) * mix(1., .74 + .52 * UP(z.r), k2); bump -= (g.gba * .25 + q.gba * .42) * k + z.gba * .40 * k2; ra.y *= mix(1., smoothstep(-.1, .5, q.r), k * .5); }
   #endif
 }
 #ifdef FLOW
 if (drip < .5) cal = smoothstep(.34, .60, ex + (n31(vW * vec3(9., 1.4, 9.)) * .6 + n31(vW * vec3(31., 6., 31.)) * .4 - .5) * .42 - (relief - .5) * .3) * (1. - smoothstep(.45, .8, fl));
 #endif
+if ((fl > .02 || ex > .02) && drip < .5){ gLie = smoothstep(.62, .80, gN.y); if (gLie > .02) spots(dx, dy); }
 if (fl > .02 && drip < .5){ // what lies on it
-  vec4 f = col(tDC, LF, SF); float t = smoothstep(.30, .70, fl + (f.a - relief) * .55);
-  if (t > .02){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), t); bump = mix(bump, nrm(tDN, LF, SF, r1) * 1.25, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); cal *= 1. - t; }
+  vec4 f = lay(LF, SF); float t = smoothstep(.30, .70, fl + (f.a - relief) * .55);
+  if (t > .02){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), t); bump = mix(bump, layN(LF, SF, r1) * 1.25, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); cal *= 1. - t; }
 }
 #ifndef FLOW
 if (ex > .02 && drip < .5){
-  vec4 f = col(tDC, LE, SE); float up = smoothstep(.1, .6, gN.y), t = smoothstep(.36, .66, ex * mix(LE == 5. ? .75 : .25, 1., up) + (f.a - relief) * .5);
-  if (t > .02){ c = mix(c, f, t); bump = mix(bump, nrm(tDN, LE, SE, r1) * 1.2, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); }
+  vec4 f = lay(LE, SE); float up = LE == 5. ? mix(.75, 1., smoothstep(.1, .6, gN.y)) : smoothstep(.60, .86, gN.y), t = smoothstep(.36, .66, ex * up + (f.a - relief) * .5); // (moss grows on a wall, loose stones do not lie on one)
+  if (t > .02){ c = mix(c, f, t); bump = mix(bump, layN(LE, SE, r1) * 1.2, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); }
 }
 #endif
 c.rgb *= tint;
-if (cal > .02){
-  // it is rock like the rest: the scanned stone of this room carries it, its marks closer together than on the cliff, pitted and dull. What the water did is bands, stains and dirt
-  vec3 b; float r, v; vec3 k = calcite(vW, b, r, v); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .5 + .3) * uDrip;
-  vec2 r2, r3; float near = 1. - smoothstep(9., 24., far) * .7;
-  vec4 e = col(tMC, LA, SA * 2.1), g = col(tDC, LD, SD * 1.6); vec3 mE = textureLod(tMC, vec3(.5, .5, LA), 9.).rgb + .01, mG = textureLod(tDC, vec3(.5, .5, LD), 9.).rgb + .01;
-  k = mix(k * .6, mE * KA * tint * (.5 + dot(k, vec3(.33)) * .9), .5) * clamp(e.rgb / mE, .2, 1.9) * mix(vec3(1.), clamp(g.rgb / mG, .3, 1.9), .85 * near);
-  b = b * .5 + nrm(tMN, LA, SA * 2.1, r2) * 1.2 + nrm(tDN, LD, SD * 1.6, r3) * 1.3 * near; v *= r2.y * mix(1., r3.y, near);
-  #ifdef GRAIN
-  if (far < 6.){ vec2 r4; float q = 1. - smoothstep(1.5, 6., far); vec4 w = col(tDC, 1., 2.1); b += nrm(tDN, 1., 2.1, r4) * .7 * q; k *= mix(vec3(1.), clamp(w.rgb / (textureLod(tDC, vec3(.5, .5, 1.), 9.).rgb + .01), .45, 1.5) * (.55 + r4.y * .5), q * .5); }
-  #endif
-  k *= 1. - .5 * smoothstep(.42, .1, g.a) * near; relief = mix(relief, g.a, cal); r = clamp((r2.x + r3.x) * .5 + .14, .76, 1.);
-  c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); gSoft = cal;
+if (cal > .02){ // what water has left there
+  vec3 b; float r, v, h; vec3 k = calcite(gp, far, b, r, v, h); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip * .62;
+  c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); relief = mix(relief, h, cal); gSoft = cal;
 }
-c.rgb *= .84 + .30 * n31(vW * .31);
+{ // what no picture has: how the stone changes over the metres, where iron has run out of it
+  vec4 g = grit(gp, .31); float v = g.r, grey = dot(c.rgb, vec3(.33)), iron = smoothstep(.58, .80, v * .55 + vSlow.z * .6) * (1. - .6 * fl) * (1. - cal);
+  c.rgb = mix(vec3(grey), c.rgb, .72 + .5 * vSlow.y) * mix(vec3(.80, .84, .88), vec3(1.18, 1.11, 1.01), smoothstep(.28, .72, v)); c.rgb = mix(c.rgb, grey * vec3(1.55, .88, .46), iron * .4); bump -= g.gba * .10 * (1. - .5 * fl);
+}
+c.rgb *= .84 + .30 * vSlow.x;
 // water: a film where bake.py says so, thicker in the low places; it runs
 float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
 gWet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - gSoft * smoothstep(.72, .56, run)); // (down the flowstone in threads)
@@ -292,8 +300,8 @@ gWet = smoothstep(.2, .7, gWet);
 gCav = ra.y;
 // what stands up out of the stone keeps the lamp off what lies behind it
 gSun = 1.;
-if (far < 12.){
-  float SH = cal > .5 ? SD * 1.6 : SD;
+if (far < 12. && cal < .5){
+  float SH = SD;
   vec3 l = normalize(uLampPos - vW); vec2 lt = side(l, gAx.x); float ln = max(dot(l, gN), .02), h0 = textureGrad(tDC, vec3(g2.a * SH, LD), g2.ax * SH, g2.ay * SH).a, o = 0.;
   float q = length(lt) + 1e-3; lt /= q;
   for (int i = 1; i <= 3; i++){ float e = float(i) * .014; o = max(o, (textureGrad(tDC, vec3((g2.a + lt * e) * SH, LD), g2.ax * SH, g2.ay * SH).a - h0) * .075 - e * ln / q); }

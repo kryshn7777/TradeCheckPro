@@ -161,32 +161,43 @@ void main(){
 }`;
 
 const LENS = /* glsl */ `
-uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uAOk, uBreath; uniform vec2 uHalf;${GRADE}
+uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uAOk, uBreath; uniform vec2 uHalf; uniform vec4 uCam; uniform mat3 uTurn; // uCam: 1 for a body camera; how much its lens bends; how wide the picture is for its height; how long the shutter is open
+${GRADE}
 vec3 film(vec3 x){ // a gentle shoulder, deep but not crushed blacks
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   x = a * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.);
 }
 void main(){
-  vec2 d = vUv - .5; float r2 = dot(d, d);
-  vec3 c; vec2 ca = d * r2 * .006;
-  c.r = texture2D(tIn, vUv - ca).r; c.g = texture2D(tIn, vUv).g; c.b = texture2D(tIn, vUv + ca).b;
+  // the lens of a body camera: it sees wide, and what lies at the edge is bent round the middle. Only the corners stay where they are
+  vec2 d = vUv - .5; float r2 = dot(d, d), edge = (d.x * d.x * uCam.z * uCam.z + d.y * d.y) * 4. / (1. + uCam.z * uCam.z); // (0 in the middle, 1 in the corners)
+  vec2 uv = .5 + d * (1. + uCam.y * edge) / (1. + uCam.y);
+  vec3 c; vec2 ca = d * mix(r2 * .006, edge * .0062, uCam.x);
+  c.r = texture2D(tIn, uv - ca).r; c.g = texture2D(tIn, uv).g; c.b = texture2D(tIn, uv + ca).b;
   { // a good lens is sharp: a little more of what the neighbours do not have, never past them
-    vec2 e = 1. / uRes; vec3 n = texture2D(tIn, vUv + vec2(0, e.y)).rgb, s = texture2D(tIn, vUv - vec2(0, e.y)).rgb, w = texture2D(tIn, vUv - vec2(e.x, 0)).rgb, o = texture2D(tIn, vUv + vec2(e.x, 0)).rgb;
-    vec3 lo = min(c, min(min(n, s), min(w, o))), hi = max(c, max(max(n, s), max(w, o))); c = clamp(c + (c * 4. - n - s - w - o) * .05, lo, hi);
+    vec2 e = 1. / uRes; vec3 n = texture2D(tIn, uv + vec2(0, e.y)).rgb, s = texture2D(tIn, uv - vec2(0, e.y)).rgb, w = texture2D(tIn, uv - vec2(e.x, 0)).rgb, o = texture2D(tIn, uv + vec2(e.x, 0)).rgb;
+    vec3 lo = min(c, min(min(n, s), min(w, o))), hi = max(c, max(max(n, s), max(w, o))); c = clamp(c + (c * 4. - n - s - w - o) * mix(.05, .10, uCam.x), lo, hi);
+  }
+  if (uCam.w > 0. && zAt(uv) > .8){ // the shutter is open for a while, and the camera turns meanwhile (your hands turn with it)
+    vec2 f = vec2(1. / uProj[0][0], 1. / uProj[1][1]); vec3 b = uTurn * vec3((uv * 2. - 1.) * f, -1.); vec2 way = (uv - (b.xy / -b.z / f * .5 + .5)) * uCam.w; float l = length(way * uRes);
+    if (l > 1.5){ way *= min(1., .035 / length(way)); vec3 m = c; for (int i = 1; i < 6; i++) m += min(texture2D(tIn, uv - way * (float(i) / 5. - .1)).rgb, vec3(40.)); c = mix(c, m / 6., smoothstep(1.5, 4., l)); }
   }
   float ao = 1.;
   #ifdef HAS_AO
-    ao = texture2D(tAO, vUv).r; c *= mix(1., ao, uAOk);
+    ao = texture2D(tAO, uv).r; c *= mix(1., ao, uAOk);
   #endif
   #ifdef HAS_AIR
     // the air was made at half the size: take the neighbours that lie as deep as this
-    float z = zAt(vUv); vec4 A = vec4(0); float W = 0.;
-    for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++){ vec2 u = (floor(vUv * uHalf - .5) + vec2(x, y) + .5) / uHalf; vec2 f = 1. - abs(vUv * uHalf - .5 - floor(vUv * uHalf - .5) - vec2(x, y)); float w = f.x * f.y / (.04 + abs(zAt(u) - z) / z) + 1e-4; A += texture2D(tAir, u) * w; W += w; }
+    float z = zAt(uv); vec4 A = vec4(0); float W = 0.;
+    for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++){ vec2 u = (floor(uv * uHalf - .5) + vec2(x, y) + .5) / uHalf; vec2 f = 1. - abs(uv * uHalf - .5 - floor(uv * uHalf - .5) - vec2(x, y)); float w = f.x * f.y / (.04 + abs(zAt(u) - z) / z) + 1e-4; A += texture2D(tAir, u) * w; W += w; }
     A /= W; c = c * A.a + A.rgb;
   #endif
-  c += texture2D(tBloom, vUv).rgb * .06;
+  c += texture2D(tBloom, uv).rgb * mix(.06, .072, uCam.x);
   c *= uExp * (1. - .5 * smoothstep(.12, .6, r2));
   float top = max(c.r, max(c.g, c.b)); if (top > .7) c *= (.7 + .4 * log(1. + (top - .7) * 2.5)) / top; // (what stands in the full beam keeps its colour and its marks)
+  if (uCam.x > 0.){ // a small chip: strong light runs out to white, colours are a little weak, and the barrel of the lens is round
+    top = max(c.r, max(c.g, c.b)); float g = dot(c, vec3(.3, .55, .15)); c = mix(c, vec3(g), .12 + .22 * smoothstep(.6, 1.6, top)) * .80;
+    c *= 1. - .93 * smoothstep(.74, 1.03, edge + .015 * (ign(gl_FragCoord.xy) - .5));
+  }
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
   c = grade(film(c * 1.05));
   c = pow(c, vec3(1. / 2.2));
@@ -198,6 +209,7 @@ const BALL = new THREE.Sphere();
 const FR = new THREE.Frustum();
 const MM = new THREE.Matrix4();
 const PL = new THREE.Plane();
+const M3 = new THREE.Matrix3();
 const [F3, P3] = [new THREE.Vector3(), new THREE.Vector3()];
 const [C4, Q4] = [new THREE.Vector4(), new THREE.Vector4()];
 
@@ -226,8 +238,9 @@ export class Post {
     this.unseen = []; // what the water does not show: your own hands, the dust before your eyes
     this.down = mk(DOWN, { tIn: T(), uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = mk(UP, { tIn: T(), tAdd: T(), uPx: { value: new THREE.Vector2() }, uW: { value: 1 } });
-    this.lens = mk(LENS, { tIn: T(), tAO: T(), tAir: T(), tBloom: T(), uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 1 }, uAOk: { value: 0.85 }, uHalf: { value: new THREE.Vector2() } }, { ...(tier.ao ? { HAS_AO: 1 } : {}), ...(tier.air ? { HAS_AIR: 1 } : {}) });
+    this.lens = mk(LENS, { tIn: T(), tAO: T(), tAir: T(), tBloom: T(), uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 1 }, uAOk: { value: 0.85 }, uHalf: { value: new THREE.Vector2() }, uCam: { value: new THREE.Vector4(0, 0, 1, 0) }, uTurn: { value: new THREE.Matrix3() } }, { ...(tier.ao ? { HAS_AO: 1 } : {}), ...(tier.air ? { HAS_AIR: 1 } : {}) });
     this.pool = null;
+    this.before = new THREE.Matrix4(); // where the camera looked in the last picture
   }
 
   size(w, h) {
@@ -377,6 +390,12 @@ export class Post {
       this.pass(this.up, this.mipU[i]);
       src = this.mipU[i].texture;
     }
+    const L = this.lens.uniforms;
+    L.uCam.value.z = cam.aspect;
+    // how the camera has turned since the last picture (all of a picture's time at once would smear it: half of it, as film does)
+    M3.setFromMatrix4(cam.matrixWorld);
+    L.uTurn.value.setFromMatrix4(this.before).multiply(M3);
+    this.before.copy(cam.matrixWorldInverse);
     this.lens.uniforms.tBloom.value = src;
     this.lens.uniforms.tIn.value = img;
     this.pass(this.lens, null);

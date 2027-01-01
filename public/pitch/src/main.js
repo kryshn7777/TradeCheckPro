@@ -18,6 +18,7 @@ import { Hands } from './hands.js';
 import { Blood } from './blood.js';
 import { Debris } from './debris.js';
 import { Shake } from './shake.js';
+import { BodyCam, WIDE, BEND } from './bodycam.js';
 import { Battery, gives, SWAP } from './battery.js';
 import { End, Crowd } from './end.js';
 import { Spares } from './spares.js';
@@ -70,6 +71,7 @@ class Game {
     this.bus = { on() {}, emit: (t, o) => this.heard(t, o) };
     this.time = 0;
     this.shake = new Shake(store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1));
+    this.cam = vr ? null : new BodyCam(!!store.get('cam', 1)); // (in a headset the view belongs to your neck)
     this.todo = [];
     this.cell = new Battery();
     this.finale = new End(this);
@@ -93,6 +95,7 @@ class Game {
     this.glow = new Glow();
     this.blood = new Blood(s.scene, this.cave, (x, y, z, r) => this.dripped(x, y, z, r), () => this.dripped());
     s.embers.list.push(this.glow.e);
+    if (this.cam) this.film(this.cam.on);
     const few = vr ? tier === 'vr' : tier === 'low';
     this.debris = new Debris(s.scene, this.cave, few ? { stones: 48, grit: 360, puffs: 44 } : { stones: 120, grit: 900, puffs: 130 }, s.dust.u, (o, v, w) => this.knocked(o, v, w));
     this.wake = wakes(this.cave);
@@ -299,9 +302,20 @@ class Game {
       { name: 'Picture', values: [['low', 'Fast'], ['medium', 'Good'], ['high', 'Best']], get: () => tier, set: (v) => (store.set('q', v), v !== tier && location.assign(`${location.pathname}?q=${v}`)) },
       sound,
       round,
+      { name: 'Body camera', values: [[1, 'On'], [0, 'Off']], get: () => +this.cam.on, set: (v) => (store.set('cam', v), this.film(!!v)) },
       { name: 'Camera shake', min: 0, max: 1, get: () => this.shake.much, set: (v) => store.set('shake', (this.shake.much = v)) },
       { name: 'Look speed', min: 0.3, max: 2.5, get: () => this.input.sens, set: (v) => store.set('sens', (this.input.sens = v)) },
     ];
+  }
+
+  /** filmed by a camera on your chest, or seen with your own eyes (bodycam.js) */
+  film(on) {
+    const s = this.stage;
+    this.cam.on = s.cam = on;
+    s.aim = this.cam.aim;
+    s.post.lens.uniforms.uCam.value.set(+on, on ? BEND : 0, 1, on && tier !== 'low' ? 0.5 : 0);
+    this.fov = on ? WIDE.on : WIDE.off;
+    ui.film(on);
   }
 
   play() {
@@ -748,6 +762,7 @@ class Game {
       if (this.head?.on) this.head.feel(e);
       const deep = e.t === 'step' || e.t === 'land' ? this.stage.fall.depth(p.x, p.y, p.z) : 0;
       if (deep) this.stage.fall.tread(p.x, p.y, p.z);
+      if (e.t === 'step') this.cam?.step(Math.hypot(p.vx, p.vz));
       if (e.t === 'step') (this.stepN = Math.min(6, (this.stepN || 0) + 1)), (this.stepT = 0);
       if (e.t === 'step') S.play(e.wet || deep > 0.012 || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { at: S.by((this.foot = -(this.foot || 1)) * 0.42, -1.3, 0.15), gain: -9 + e.v * 1.1, wet: 1.3 });
       else if (e.t === 'land') {
@@ -986,12 +1001,13 @@ class Game {
     const c = this.stage.camera;
     c.position.set(p.x, p.eyeY, p.z);
     c.rotation.set(p.pitch, p.yaw, 0);
-    const f = 74 + Math.min(9, Math.max(0, Math.hypot(p.vx, p.vy, p.vz) - 8) * 0.8);
+    const f = (this.cam?.on ? WIDE.on : WIDE.off) + Math.min(9, Math.max(0, Math.hypot(p.vx, p.vy, p.vz) - 8) * 0.8);
     this.fov += (f - this.fov) * 0.06;
     if (Math.abs(c.fov - this.fov) > 0.05) {
       c.fov = this.fov;
       c.updateProjectionMatrix();
     }
+    this.cam?.lay(c, p, this.state === 'pause' ? 0 : dt, this.shake.much);
     this.shake.lay(c);
   }
 
@@ -1071,13 +1087,14 @@ class Game {
         s.lamp.hand = null;
         kit.frusta([[s.camera.projectionMatrix, s.camera.matrixWorld]], s.rooms.frusta);
         s.post.pixels.value = 2 / (s.camera.projectionMatrix.elements[5] * s.renderer.domElement.height);
-      } else this.hands.update(dt, s.camera, p, this.state === 'play', shines);
+      } else this.hands.update(dt, s.aim || s.camera, p, this.state === 'play', shines, s.camera);
     }
     this.rope.update(dt, p, s.camera, s.amb, this.hands.o.visible ? this.hands.muzzle : null);
     if (on) this.head.frame(dt);
     if (vr) s.post.torchGlow.value.set(s.lamp.pos.x, s.lamp.pos.y, s.lamp.pos.z, s.lamp.now > 0.1 && on ? 2.4 * Math.max(0.04, V.subVectors(s.camera.position, s.lamp.pos).normalize().dot(s.lamp.dir)) : 0);
     s.frame(dt, m);
     if (this.state === 'play' && !F.at) ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
+    if (this.cam?.on && this.state === 'play') ui.filmed(this.run.t, this.cam.mark(s.camera));
   }
 
   /** keep it fluent: fewer pixels before fewer frames */

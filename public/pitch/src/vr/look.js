@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { GRADE } from '../grade.js';
 import { shared, noiseFrom, GORE, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, roomLook } from '../rock.js';
-import { lattice, grain, chips } from './grain.js';
+import { lattice, cube, cubes, means, GRIT } from '../grit.js';
 
 /** the lens's own curve (post.js, film), for every material that is drawn straight to the eye */
 const FILM = /* glsl */ `${GRADE}
@@ -31,21 +31,8 @@ let ready = false;
 export function prepare() {
   if (ready) return;
   ready = true;
-  const cube = (data, format, mips) => {
-    const t = new THREE.Data3DTexture(data, 64, 64, 64);
-    t.format = format;
-    t.type = THREE.UnsignedByteType;
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = mips ? THREE.LinearMipmapNearestFilter : THREE.LinearFilter;
-    t.generateMipmaps = mips;
-    t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
-    t.unpackAlignment = 1;
-    t.needsUpdate = true;
-    return { value: t };
-  };
   shared.tNoise = cube(lattice(), THREE.RedFormat, false);
-  shared.tGrit = cube(grain(), THREE.RGBAFormat, true);
-  shared.tChip = cube(chips(), THREE.RGBAFormat, true);
+  Object.assign(shared, cubes());
   noiseFrom(NOISE3);
   const C = THREE.ShaderChunk;
   C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', FILM);
@@ -192,8 +179,6 @@ uniform vec3 uKs; // how much of each
 uniform vec3 uMeC, uMeD, uMeF; // the colour of the cliff, of the stone close by, of the floor, each as a whole
 ${LIGHT}
 ${GORE}
-uniform mediump sampler3D tGrit, tChip; // the grain of stone and how it breaks, in all three directions: height, and which way it rises
-uniform vec3 uRaA[3], uRaB[3], uRaC[3], uRaD[3]; // the colours of this room's two kinds of rock and of its neighbours', from the scans: in the cracks, mostly, on the edges
 uniform float uRich; // 2: height one can look into; 1: grain up close; 0: the plain way, for a headset that cannot keep up
 uniform vec2 uEase; // how much there is of the first and of the grain: they come and go slowly
 uniform vec3 uHigh; // how far the tops stand over the gaps, in metres: close, floor, extra
@@ -228,11 +213,7 @@ mediump vec3 nor(mediump sampler2DArray t, Way a, Way b, float q, float l, float
   if (q > .03){ mediump vec4 c = PIC(t, b, l, s, 1024.); ra += c.zw * q; n += (b.T * (c.x * 2. - 1.) + b.B * (c.y * 2. - 1.)) * q; }
   return n;
 }
-const mat3 SLANT = mat3(.36, .48, -.8, -.8, .6, 0., .48, .64, .6); // (the grain lies across every wall at a slant: no cut through it looks like the one beside it)
-/** the grain at p (already slanted), s times a metre: height, and where it rises to */
-mediump vec4 grit(highp vec3 p, float s){ mediump vec4 g = textureLod(tGrit, p * s, max(gLod + log2(s * 64.) + .35, 0.)); return vec4(g.r, (g.gba * 2. - 1.) * SLANT); }
-/** the same, drawn out along the cave's own directions: what water does */
-mediump vec4 flute(highp vec3 p, vec3 s){ float m = max(s.x, s.y); mediump vec4 g = textureLod(tGrit, p * s, max(gLod + log2(m * 64.) + .35, 0.)); return vec4(g.r, (g.gba * 2. - 1.) * s / m); }
+${GRIT}
 // height that is not there. On a PC the line of sight is followed down between the stones until it meets one. A headset only asks what stands between a place and the torch
 float gPit = 0., gSelf = 1., pL, pS, pH = 0., pLod; Way P;
 #ifdef LITE
@@ -256,29 +237,6 @@ void hide(vec3 l){
   gSelf = 1. - smoothstep(.03, .26, o) * .88 * min(1., pH * 40.);
 }
 #endif
-mediump vec4 chip(highp vec3 p, float s){ mediump vec4 g = textureLod(tChip, p * s, max(gLod + log2(s * 64.) + .2, 0.)); return vec4(g.r, (g.gba * 2. - 1.) * SLANT); }
-#define UP(x) smoothstep(.16, .84, x) // (the grain is mostly neither high nor low: more of both)
-vec3 ramp(vec3 r[3], float t){ return t < .5 ? mix(r[0], r[1], t * 2.) : mix(r[1], r[2], t * 2. - 1.); }
-/** the rock itself. Nothing is laid on it: how it is broken, its cracks and its grain go right through it, and what one sees is where the cave cuts them */
-vec3 rock(highp vec3 gp, float far, float two, float seam, out vec3 b, out mediump vec2 ra, out float h){
-  float near = 1. - smoothstep(3., 9., far), at = 1. - smoothstep(1.5, 5., far);
-  vec4 w = grit(gp, .31); highp vec3 q = gp + (w.r - .5) * .16;
-  // blocks as large as a chest, as the beds lie; lumps as a fist, as a walnut; then the grain
-  highp vec3 o = vec3(vW.x * .8 + vW.z * .6, vW.y, vW.z * .8 - vW.x * .6) + (w.r - .5) * .35; vec3 so = vec3(.36, .62, .36);
-  mediump vec4 a = textureLod(tChip, o * so, max(gLod + log2(.62 * 64.) + .2, 0.)); a.gba = a.gba * 2. - 1.; a.gba = vec3(a.g * .8 - a.a * .6, a.b, a.g * .6 + a.a * .8);
-  vec4 c = chip(q + 3.1, 1.31), n = chip(gp.yzx + (w.gba) * .05, 4.1), g = grit(gp, 2.3), f = near > .01 ? grit(gp + .37, 9.1) : vec4(.5, 0., 0., 0.), e = at > .01 ? grit(gp.zxy + .7, 29.) : vec4(.5, 0., 0., 0.);
-  f.r = UP(f.r); e.r = UP(e.r); g.r = UP(g.r);
-  // where it has cracked: not everywhere, and never the whole way round
-  vec2 gap = (1. - smoothstep(vec2(.02, .01), vec2(.085, .075), vec2(a.r, c.r) + (f.r - .5) * .035)) * smoothstep(vec2(.44, .60), vec2(.60, .74), vec2(vSlow.w, w.r * .6 + vSlow.y * .4)) * vec2(.9, .7); float crack = max(gap.x, gap.y);
-  h = .5 + (a.r - .3) * .22 + (c.r - .3) * .18 + (n.r - .3) * .10 + (g.r - .5) * .42 + (f.r - .5) * .20 * near + (w.r - .5) * .3 - crack * .30;
-  b = -(a.gba * .60 + c.gba * .58 + n.gba * .48 + g.gba * .50 + f.gba * .70 * near + e.gba * .45 * at + w.gba * .12);
-  float t = clamp(.50 + (h - .5) * 1.5 + (w.r - .5) * .7 + (f.r - .5) * .42 * near + (e.r - .5) * .25 * at, .10, 1.), k = smoothstep(.42, .58, two + (c.r - .3) * .3 + (f.r - .5) * .3);
-  vec3 col = mix(ramp(uRaA, t), ramp(uRaB, t), k);
-  if (abs(seam) > .04) col = mix(col, seam > 0. ? ramp(uRaD, t) : ramp(uRaC, t), smoothstep(.35, .65, abs(seam) + (c.r - .3) * .3));
-  col *= (.50 + .66 * smoothstep(.20, .62, h)) * (.66 + .68 * f.r) * (.72 + .56 * e.r) * (1. - .78 * crack);
-  float dust = smoothstep(.30, .85, gN.y + (g.r - .5) * .6 - (h - .5) * .8) * (1. - .6 * crack); col = mix(col, uMeF * (.45 + .6 * f.r), dust * .7); // (what has come down lies on everything that looks up)
-  ra = vec2(.76 + .16 * (f.r - .5) + .1 * dust, .22 + .78 * smoothstep(.20, .55, h)); return col;
-}
 /** a stone that lies there by itself. Each is a rock of its own: its colour, its bands, its vein or its grains all come out of the noise, none out of a picture */
 vec3 pebble(float id, highp vec3 p, float far, out vec3 b, out mediump vec2 ra, out float h){
   vec3 r = fract(id * vec3(.6180340, .7548777, .5698403) + .13), ax = normalize(fract(id * vec3(.137, .731, .419) + .2) - .5 + vec3(.01, .02, .03));
@@ -290,27 +248,6 @@ vec3 pebble(float id, highp vec3 p, float far, out vec3 b, out mediump vec2 ra, 
   c *= mix(vec3(1.), vec3(.62, .56, .48), .8 * smoothstep(.35, -.35, gN.y + (g.r - .5))); // (earth still on its underside)
   c *= .68 + .62 * g.r; c = mix(c, c * vec3(1.02, .76, .55), .45 * smoothstep(.66, .86, g.r + r.y * .2)); // (rust, here and there)
   b = -g.gba * .30 - f.gba * .26; h = g.r * .6 + f.r * .4; ra = vec2(.72 + .24 * f.r, .55 + .45 * smoothstep(.1, .55, h)); return c;
-}
-/** dripstone and flowstone: not broken rock but what water has left there, a skin at a time. Flutes down it, fine ripples round it, a rough crystal grain; rust and black where the water
-    brought them, dirt in the grooves. All of it noise in the rock itself: there is no picture of it, so there is none to see */
-vec3 calcite(highp vec3 gp, float far, out vec3 b, out float rough, out float cav, out float h){
-  float steep = 1. - smoothstep(.5, .95, abs(gN.y)), near = 1. - smoothstep(3., 9., far), at = 1. - smoothstep(1.2, 4., far);
-  vec4 w = grit(gp, .47); highp vec3 p = vW + (w.gba + .2) * vec3(.03, .05, .03);
-  // folds a hand wide, flutes a finger wide, both running down; beds of growth round it, a few centimetres high; the crystals
-  vec4 m = flute(p, vec3(.83, .05, .83)), f = flute(p + .31, vec3(3.1, .21, 3.1)), r = flute(p + m.r * .05, vec3(.37, 2.9, .37)), g = grit(gp, 5.3);
-  vec4 c = at > .01 ? chip(gp.yzx, 11.) : vec4(.5, 0., 0., 0.), q = near > .01 ? grit(gp + .5, 17.) : vec4(.5, 0., 0., 0.);
-  m.r = UP(m.r); f.r = UP(f.r); r.r = UP(r.r); g.r = UP(g.r); q.r = UP(q.r); w.r = UP(w.r);
-  // and the finest: one skin of stone over the other, a pencil line apart, wandering
-  float ph = (p.y + .02 * m.r) * 430. + 9. * f.r + 7. * r.r + 5. * g.r, thin = (1. - smoothstep(1.2, 3.4, far)) * steep * smoothstep(.35, .6, w.r + (r.r - .5) * .8), line = sin(ph);
-  h = .5 + (m.r - .5) * .34 * steep + (f.r - .5) * .36 * steep + (r.r - .5) * .26 * steep + (g.r - .5) * .30 + line * .05 * thin;
-  b = -(m.gba * 1.3 * steep + f.gba * 1.0 * (.25 + .75 * steep) + r.gba * .9 * steep + g.gba * .55 + q.gba * .5 * near + c.gba * .24 * at); b.y -= cos(ph) * .28 * thin;
-  float old = smoothstep(.34, .66, m.r * .6 + w.r * .4 + (r.r - .5) * .3), run_ = n31(vec3(p.xz * 5.3, p.y * .31) + 19.);
-  vec3 k = mix(vec3(.43, .30, .175), vec3(.66, .575, .44), old); // honey where it is young and damp, cream where it is old
-  k = mix(k, vec3(.37, .165, .062), .85 * smoothstep(.52, .70, f.r * .45 + vSlow.z * .35 + run_ * .25 + (g.r - .5) * .2)); // rust
-  k = mix(k, vec3(.085, .072, .062), .85 * smoothstep(.57, .70, run_ * .5 + f.r * .3 + w.r * .2 + (g.r - .5) * .25)); // black, in streaks
-  float dust = smoothstep(.25, .9, gN.y + (g.r - .5) * .9 - (h - .5)) * .75 + .5 * smoothstep(.55, .25, h); k = mix(k, vec3(.20, .15, .10) * (.6 + .8 * q.r), min(dust, .85)); // and dirt: on what looks up, and in the grooves
-  k *= (.40 + .80 * smoothstep(.20, .60, h)) * (.72 + .56 * g.r) * (.70 + .60 * q.r) * (1. + .10 * line * thin) * (.88 + .24 * c.r);
-  rough = clamp(.78 + .3 * (g.r - .5) + .1 * vSlow.w - .30 * at * smoothstep(.55, .75, c.r), .38, 1.); cav = .30 + .70 * smoothstep(.20, .55, h); return k;
 }
 vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   float ln; gX = dx; gY = dy; highp vec3 gp = SLANT * vW;
@@ -454,39 +391,6 @@ void main(){
   #include <colorspace_fragment>
   SHOWN
 }`;
-
-/** the colours of every scanned stone: asked of the pictures once, not for every point on the glass. Of each: as a whole; and in its cracks, mostly, and on its edges */
-function means(renderer, u) {
-  const n = 32;
-  const t = new THREE.WebGLRenderTarget(n, n * 8, { depthBuffer: false });
-  const m = new THREE.ShaderMaterial({
-    uniforms: { t: { value: null } },
-    vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray t; void main(){ gl_FragColor = vec4(sqrt(textureLod(t, vec3(gl_FragCoord.xy / ${n}., floor(gl_FragCoord.y / ${n}.)), 3.).rgb), 1.); }`,
-    toneMapped: false,
-  });
-  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
-  q.frustumCulled = false;
-  const c = new THREE.Camera();
-  const px = new Uint8Array(n * n * 32);
-  const was = renderer.getRenderTarget();
-  const out = [u.tMC.value, u.tDC.value].map((v) => {
-    m.uniforms.t.value = v;
-    renderer.setRenderTarget(t);
-    renderer.render(q, c);
-    renderer.readRenderTargetPixels(t, 0, 0, n, n * 8, px);
-    return Array.from({ length: 8 }, (_, l) => {
-      const all = Array.from({ length: n * n }, (_, i) => [0, 1, 2].map((k) => (px[(l * n * n + i) * 4 + k] / 255) ** 2)).sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
-      const mean = (a, b) => ((part) => new THREE.Vector3(...[0, 1, 2].map((k) => part.reduce((s, x) => s + x[k], 0) / part.length)))(all.slice(a * n * n, b * n * n));
-      return { all: mean(0, 1), ramp: [mean(0.03, 0.12), mean(0.38, 0.62), mean(0.86, 0.97)].map((x) => x.multiplyScalar(0.95 * ((x.x + x.y + x.z) / 3 + 0.01) ** 0.3)) }; // (not as white as paper)
-    });
-  });
-  renderer.setRenderTarget(was);
-  q.geometry.dispose();
-  m.dispose();
-  t.dispose();
-  return out;
-}
 
 /** everything the rooms are made of, for lots.js. `fine`: a PC draws it; n: steps through the mist */
 export function looks(stone, cave, tier, renderer) {

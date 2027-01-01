@@ -163,14 +163,14 @@ export class Hands {
     this.mouth.getWorldPosition(this.muzzle);
   }
 
-  /** p: the player; on: whether there is someone to see them */
-  update(dt, cam, p, on, lamp) {
+  /** cam: where you look; eye: the camera that sees them; p: the player; on: whether there is someone to see them */
+  update(dt, cam, p, on, lamp, eye = cam) {
     this.show += ((on ? 1 : 0) - this.show) * (1 - Math.exp(-dt * 6));
     this.o.visible = !!this.ready && this.show > 0.02;
     if (!this.o.visible) return;
     this.o.position.copy(cam.position);
     this.o.quaternion.copy(cam.quaternion);
-    EYE.value.copy(cam.matrixWorld);
+    EYE.value.copy(eye.matrixWorld);
     // they come after the eye, and give a little with every step
     E.setFromQuaternion(cam.quaternion);
     const dy = Math.atan2(Math.sin(E.y - (this.py ?? E.y)), Math.cos(E.y - (this.py ?? E.y)));

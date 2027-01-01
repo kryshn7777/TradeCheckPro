@@ -8,6 +8,11 @@ html, body { margin: 0; height: 100%; background: #050505; overflow: hidden; ove
 .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgb(236 228 214 / .45); transition: width .12s, height .12s, margin .12s, background .12s; }
 .dot.reach { width: 14px; height: 14px; margin: -7px; background: transparent; box-shadow: 0 0 0 1.5px rgb(236 228 214 / .75), 0 0 3px 1.5px rgb(0 0 0 / .35); }
 .dot.roped { opacity: .35; }
+.rec { position: absolute; left: max(22px, env(safe-area-inset-left)); top: max(18px, env(safe-area-inset-top)); display: none; align-items: center; gap: 8px; color: rgb(236 234 228 / .74); font: 13px/1 ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; letter-spacing: .04em; text-shadow: 0 0 3px #000; }
+.rec.on { display: flex; } .rec b { font-weight: 400; font-variant-numeric: tabular-nums; } .rec span { margin-left: 8px; opacity: .8; }
+.rec i { width: 9px; height: 9px; border-radius: 50%; background: #d5382a; animation: rec 1.6s steps(1) infinite; }
+@keyframes rec { 55% { opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .rec i { animation: none; } }
 .arc { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; opacity: 0; transition: opacity .3s; }
 .arc.on { opacity: .85; }
 .arc circle { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 113; transform: rotate(-90deg); transform-origin: center; }

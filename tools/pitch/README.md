@@ -12,6 +12,12 @@ every menu here has one that leads back.
   battery can lie. One of every three is taken, by chance, so no two runs are alike and none is unfair: 11 batteries, never more than 80 m apart.
 - **Real stone**: the walls are whole scanned cliffs at their true size. `bake.py` cuts their relief into the cave's shape, `src/rock.js` lays the same
   pictures over it in the same place, and a second scan, taken from an arm's length, over that. The small pictures load first, the 2k ones after the start.
+- **No picture is stretched, none comes round again** (`src/grit.js`, for the screen and the headset): two small cubes of noise, made when the game starts, hold the grain of stone and the
+  way it breaks in all three directions. Where the rock turns away from a scan, and for all dripstone, it is made of them instead, in the scans' own colours; they also give the
+  grain close by. On the ground a scan is laid from two places, each turned its own way, the higher stone over the lower.
+- **Filmed by a camera on your chest** (`src/bodycam.js`, a setting; on a screen only): hands and torch go where you look, the camera follows a moment later, feels every step, leans and
+  breathes ("Camera shake" says how much; none of it for those who ask their system for less motion). Its lens (`LENS` in `src/post.js`) sees 85 degrees and bends them, so the middle stays as large as it was; the
+  corners are dark and round, strong light runs out to white, the eye adapts slowly, fast turns blur. No grain. The dot marks where you aim, which is not always the middle.
 - **One shape for everything**: `cave.py` describes the rooms, `field.py` turns them into a distance field, `bake.py` makes from that field the rock you
   see, the light and occlusion on it, what you bump into, and the places the Mason can crawl to.
 - **The Mason bleeds** (`src/blood.js`): blood hangs in strands from its jaw, drips, pours while it roars and flies when it strikes. Where it lands the rock itself turns red
@@ -47,11 +53,12 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 - **One picture, no layers**: a phone chip cannot afford the screen version's eight passes twice, so `vr/look.js` gives every material its own light, shadow,
   mist and film curve, and both eyes are drawn straight to the glasses. `light.mjs` makes rooms of their own for it (`data/vr/`): three levels
   of detail for every cell of 3 m, one draw per room.
-- **Rock one can look at from a hand's breadth**: `relief.mjs` cuts the rock into pieces of seven centimetres, rounds the folds and moves every corner by the height
-  the scans have there (`heights.py`); `stones.js` puts 1,900 loose stones into a room. Over that the shader follows the line of sight down between the stones of the
+- **Rock one can look at from a hand's breadth**: `relief.mjs` cuts the rock into small pieces, rounds the folds and moves every corner by the height
+  the scans have there (`heights.py`). No picture is laid on walls and boulders: how they are broken, their cracks and their grain are noise that goes right through them (`rock()` in `src/grit.js`).
+  Scans lie only where the ground is level. `stones.js` strews loose stones, each one of 28 shapes that were scanned (`shapes.py`) and each with its own colour. Over the ground the shader follows the line of sight down between the stones of the
   picture, for each eye by itself, and back up to the torch (parallax occlusion mapping). Levels of detail have no seam and no grain (`vr/lots.js`, `fold.mjs`): the
   coarser rock is the finer one with corners folded into their neighbours, so every corner knows where it goes, and slides there as you step back. When all of a cell's have arrived,
-  the next level takes over, and it is the same surface, triangle for triangle. The Mason's two models do the like (`src/mason-slide.js`). `?vr&lod` paints them in colours.
+  the next level takes over, and it is the same surface, triangle for triangle. Full detail reaches 5.2 m from your head (14 m on a PC), twice as far as it used to. The Mason's two models do the like (`src/mason-slide.js`). `?vr&lod` paints them in colours.
 - **What it costs**: nearly nine tenths of the graphics chip's work is painting the stone, pixel by pixel; triangles are about a tenth, there are 50 to 90 draw calls, no layers over
   the picture, and everything there is more than one of is instanced. So `vr/look.js` works out the light first and paints no detail where it is as good as dark, a headset of its own
   (`LITE`) reads half as many pictures for each point, rooms are unpacked on a second thread (`vr/load.js`), and everything is drawn once before the game begins, so nothing is built during play.
@@ -75,6 +82,7 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | The eyes and bodies in the last hall | `node tools/pitch/crowd.mjs` |
 | A room that is new, without touching the others | `bake.py WORK room`, then `bake.py WORK field+` |
 | Bake again after changing `cave.py` | `python3 tools/pitch/bake.py WORK [rooms]`, then `bake.py WORK field nav`, then `python3 tools/pitch/mend.py` (no rock may hang in the air, or be open where one sees it) |
+| The shapes of the loose stones | `python3 tools/pitch/shapes.py WORK` |
 | The headset's rooms again, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
 | The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |
 | The Mason's crawl again (`src/crawl.js` plays it) | `python3 tools/pitch/crawl.py` |
