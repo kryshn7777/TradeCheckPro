@@ -8,7 +8,7 @@ import { loadCave, loadNav, readPack } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
 import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
 import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
-import { GRADE } from '../../public/pitch/src/grade.js';
+import { GRADE, TONE } from '../../public/pitch/src/grade.js';
 import { Sound } from '../../public/pitch/src/sound.js';
 import { Shake } from '../../public/pitch/src/shake.js';
 import { Fear, GESTURES, rotate } from '../../public/pitch/src/mason-fear.js';
@@ -516,30 +516,46 @@ test('its head leans as yours does, like a mirror, half a second late', () => {
   assert.deepEqual(rotate([0, 0, Math.SQRT1_2, Math.SQRT1_2], [1, 0, 0]).map((x) => Math.round(x) + 0), [0, 1, 0]);
 });
 
-test('the dirt in the picture is subtle: black stays black, grey turns a little yellow, blood stays blood', () => {
-  // the shader, word for word, run as javascript
-  const body = GRADE.slice(GRADE.indexOf('{') + 1, GRADE.lastIndexOf('}'));
-  assert.ok(body.includes('mix(g, c, own * .75)'));
-  const map = (f, ...a) => (a.some(Array.isArray) ? [0, 1, 2].map((i) => f(...a.map((x) => (Array.isArray(x) ? x[i] : x)))) : f(...a));
-  const mix = (a, b, t) => map((x, y) => x + (y - x) * t, a, b);
-  const mul = (a, b) => map((x, y) => x * y, a, b);
+test('the colours are those of a camera: black is black, the dark is cool and pale, light is white, blood stays blood, and nothing bright gets darker than what is darker', () => {
+  const { dark, middle, light, own: O, curve } = TONE;
+  const mix = (a, b, t) => a + (b - a) * t;
   const ss = (a, b, x) => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (x - a) / (b - a))));
-  const V = [...body.matchAll(/vec3\(([\d., ]+)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
-  assert.equal(V.length, 4);
-  const dirt = (c) => {
-    const l = c[0] * V[0][0] + c[1] * V[0][1] + c[2] * V[0][2];
+  // (the shader's own sums, in javascript)
+  const grade = (c) => {
+    const l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
     const hi = Math.max(...c);
     const own = ss(0.62, 0.95, (hi - Math.min(...c)) / (hi + 0.004));
-    const g = mul(mix([l, l, l], c, 0.86), mix(mix(V[1], V[2], ss(0, 0.12, l)), V[3], ss(0.2, 0.85, l)));
-    return mix(g, c, own * 0.75);
+    const a = ss(middle.from, middle.to, l);
+    const b = ss(light.from, light.to, l);
+    const k = curve.slice(1).reduce((q, [v, x, y]) => q + v * ss(x, y, mix(l, hi, own)), curve[0]);
+    return c.map((v, i) => {
+      const g = mix(l, v, mix(mix(dark.colour, middle.colour, a), light.colour, b)) * mix(mix(dark.tint[i], middle.tint[i], a), light.tint[i], b);
+      return k * mix(g, v * (1 - O.dense * own * (1 - ss(0.5, 0.95, hi))), own * O.keep);
+    });
   };
-  assert.deepEqual(dirt([0, 0, 0]), [0, 0, 0]);
-  for (const x of [0.01, 0.05, 0.2, 0.6]) {
-    const [r, g, b] = dirt([x, x, x]).map((v) => (v / x) ** (1 / 2.2));
-    assert.ok(r >= g && g > b && r < 1.05 && b > 0.86, `${[r, g, b]}`);
+  assert.ok(GRADE.includes('vec3 grade(vec3 c)') && !/NaN|undefined/.test(GRADE));
+  assert.deepEqual(grade([0, 0, 0]), [0, 0, 0]);
+  const seen = (x) => grade([x, x, x]).map((v) => (v / x) ** (1 / 2.2));
+  const [dr, , db] = seen(0.004);
+  assert.ok(db > dr && db < dr * 1.12, `the dark: ${seen(0.004)}`);
+  const [mr, , mb] = seen(0.17);
+  assert.ok(mr > mb && mb > mr * 0.92, `the middle: ${seen(0.17)}`);
+  const [lr, lg, lb] = seen(0.8);
+  assert.ok(Math.max(lr, lg, lb) / Math.min(lr, lg, lb) < 1.025, `the light: ${seen(0.8)}`);
+  // brown stone loses more of its colour in the dark than in the light
+  const colour = (c) => 1 - Math.min(...c) / Math.max(...c);
+  const brown = (x) => grade([x, x * 0.72, x * 0.5]);
+  assert.ok(colour(brown(0.01)) < colour(brown(0.25)) * 0.75);
+  let was = 0;
+  for (let x = 0.0005; x < 1; x += 0.0005) {
+    const y = grade([x, x, x])[1];
+    assert.ok(y > was, `at ${x}`);
+    was = y;
   }
-  const red = dirt([0.3, 0.02, 0.015]);
-  assert.ok(Math.abs(red[0] - 0.3) < 0.02 && red[1] < 0.035);
+  const red = grade([0.3, 0.02, 0.015]);
+  assert.ok(red[0] > 0.25 && red[0] < 0.3 && red[1] < 0.035, `${red}`);
+  const eye = grade([1, 0.05, 0.02]);
+  assert.ok(eye[0] > 0.85, `${eye}`);
 });
 
 test('a sound that is still on its way is not played, and breaks nothing', () => {
