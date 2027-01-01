@@ -8,7 +8,10 @@ import { loadCave, loadNav, readPack } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
 import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
 import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
+import { GRADE } from '../../public/pitch/src/grade.js';
 import { Shake } from '../../public/pitch/src/shake.js';
+import { Fear, GESTURES, rotate } from '../../public/pitch/src/mason-fear.js';
+import { Appendages } from '../../public/abyssal-tether-3d/src/render/mason/masonAppendages.js';
 import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addons/libs/meshopt_decoder.module.js';
 
 const c = loadCave();
@@ -387,6 +390,155 @@ test('it crosses the wall before you, seen, then is gone', () => {
     seen.push(`${(s / 60).toFixed(0)} s`);
   }
   return `seen for ${seen.join(' and ')}`;
+});
+
+/** the Mason's own bones, as the model has them, without the model: enough to move its hands */
+const rig = () => {
+  const b = fs.readFileSync(new URL('../../public/abyssal-tether-3d/assets/models/mason_rig.glb', import.meta.url));
+  const g = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)));
+  const meta = Object.values(g.extras).find((e) => e?.arms) || g.extras;
+  const one = (e) => ({ matrixWorld: { elements: e || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } });
+  const bones = {};
+  for (const n of g.nodes) bones[n.name] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: n.translation?.[0] || 0, y: n.translation?.[1] || 0, z: n.translation?.[2] || 0 } };
+  for (const n of ['palp_R_0', 'palp_R_1', 'palp_L_0', 'palp_L_1']) bones[n] = { ...one(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, position: { x: 0, y: 0, z: 0 } };
+  const v = { app: new Appendages(bones, meta), bones, neck: bones.neck, root: { visible: true }, mixer: { timeScale: 1 }, eyes: { glow: 1, ride() {}, update() {}, boost() {}, haloMaterial: { opacity: 1 } } };
+  return v;
+};
+/** it hangs at the origin and looks at you, `far` metres before it */
+const dread = (seed, far = 9) => {
+  const v = rig();
+  const F = new Fear(v, { blocked: () => false, dist: () => 5, normal: () => 5 }, random(seed));
+  const m = { inPlay: true, body: { visible: true, head: { x: 0, y: 0, z: 0 } }, attackPhase: 'stalk', state: 'PURSUING', speed: 0.5, x: 0, y: 0, z: 0 };
+  const frames = new Float32Array(240);
+  for (let i = 0; i < 20; i++) frames.set([0, 0, i * 1.2, 0, 0, -1, 0, 1, 0, 1, 0, 0], i * 12);
+  const all = [];
+  const step = (lit, roll = 0) => {
+    F.update(1 / 60, m, { x: 0, y: 0, z: -far, roll }, { on: lit, pos: { x: 0, y: 0, z: -far }, dir: { x: 0, y: 0, z: 1 } }, true);
+    v.app.update(1 / 60, frames, { gape: 0, tusk: [0, 0], target: [0, 0, -far / 0.7], t: 0, dist: far, snap: {} });
+    all.push(...F.events.splice(0).map((e) => e.t));
+  };
+  return { F, v, m, step, all };
+};
+const hands = (v) => JSON.stringify([...v.app.fingers.map((f) => f.a.quaternion), ...v.app.arms.map((a) => a.b.quaternion), v.app.tusks.map((q) => q.quaternion)]);
+
+test('in the light the Mason stops, all of it, and then only its eyes move', () => {
+  const { F, v, step, all } = dread(3);
+  for (let i = 0; i < 200; i++) step(false);
+  for (let i = 0; i < 8; i++) step(true);
+  assert.ok(F.frozen > 0 && all.includes('freeze'));
+  const was = hands(v);
+  const eye = v.app.eyes[0].yaw;
+  while (F.frozen > 0.1) step(true);
+  assert.equal(hands(v), was);
+  assert.ok(all.includes('eyes'));
+  assert.notEqual(v.app.eyes[0].yaw, eye);
+  for (let i = 0; i < 60; i++) step(true);
+  assert.notEqual(hands(v), was);
+});
+
+test('a torch switched on and off does not hold it: it stops once, then not for a while', () => {
+  const { F, step } = dread(5);
+  let n = 0;
+  for (let i = 0; i < 60 * 60; i++) {
+    step(i % 180 < 90);
+    if (F.holds) n++;
+  }
+  assert.ok(n > 60 && n < 60 * 60 * 0.2, `${n}`);
+  return `${Math.round(n / 36)} % of the time`;
+});
+
+test('it stays as long as you look, some seconds at most, and comes when you look away', () => {
+  const { F, step } = dread(9);
+  let n = 0;
+  for (let i = 0; i < 60 * 9; i++) {
+    step(true);
+    if (F.holds) n++;
+  }
+  assert.ok(n > 180 && n < 60 * 8.5 && !F.holds, `${n}`);
+  const b = dread(9);
+  for (let i = 0; i < 150; i++) b.step(true);
+  assert.ok(b.F.holds);
+  for (let i = 0; i < 25; i++) b.step(false);
+  assert.ok(!b.F.holds);
+  return `${(n / 60).toFixed(1)} s`;
+});
+
+test('held on it, your torch fails now and then, for less than a second, and always comes back', () => {
+  const { F, step, all } = dread(11);
+  let dark = 0;
+  let worst = 0;
+  for (let i = 0; i < 60 * 90; i++) {
+    step(true);
+    dark = F.lamp < 0.2 ? dark + 1 : 0;
+    worst = Math.max(worst, dark);
+  }
+  const n = all.filter((t) => t === 'dark').length;
+  assert.ok(n >= 2 && n <= 6, `${n}`);
+  assert.ok(worst > 15 && worst < 60, `${worst}`);
+  assert.equal(all.filter((t) => t === 'light').length, n);
+});
+
+test('its hands do everything they know, and no arm tears or piles up', () => {
+  const seen = new Set();
+  let long = 0;
+  for (const far of [6, 18]) {
+    const { F, v, step } = dread(7, far);
+    for (let i = 0; i < 60 * 240; i++) {
+      step(i % 2400 < 1900);
+      if (F.g.name) seen.add(F.g.name);
+      for (const a of F.arms) {
+        const p = a.a.hand.position;
+        long = Math.max(long, Math.hypot(p.x, p.y, p.z) / a.len);
+      }
+    }
+    for (const a of v.app.arms) for (const q of [a.b.quaternion, a.hand.quaternion]) assert.ok(Math.abs(Math.hypot(q.x, q.y, q.z, q.w) - 1) < 1e-3);
+    // left alone it goes back to what it does by itself
+    F.g.name = '';
+    F.next = 99;
+    F.cramp.t = -99;
+    for (let i = 0; i < 400; i++) step(false);
+    for (const a of F.arms) assert.ok(a.w < 0.01);
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(GESTURES).sort());
+  assert.ok(long > 1.3 && long < 2.1, `${long}`);
+  return `an arm up to ${long.toFixed(2)} times its length`;
+});
+
+test('its head leans as yours does, like a mirror, half a second late', () => {
+  const { F, step } = dread(2);
+  F.cool = F.dark.cool = F.next = 999;
+  for (let i = 0; i < 90; i++) step(true);
+  for (let i = 0; i < 20; i++) step(true, 0.35);
+  const soon = F.roll.x;
+  for (let i = 0; i < 70; i++) step(true, 0.35);
+  assert.ok(Math.abs(soon) < 4 && F.roll.x < -18, `${soon} ${F.roll.x}`);
+  assert.deepEqual(rotate([0, 0, Math.SQRT1_2, Math.SQRT1_2], [1, 0, 0]).map((x) => Math.round(x) + 0), [0, 1, 0]);
+});
+
+test('the dirt in the picture is subtle: black stays black, grey turns a little yellow, blood stays blood', () => {
+  // the shader, word for word, run as javascript
+  const body = GRADE.slice(GRADE.indexOf('{') + 1, GRADE.lastIndexOf('}'));
+  assert.ok(body.includes('mix(g, c, own * .75)'));
+  const map = (f, ...a) => (a.some(Array.isArray) ? [0, 1, 2].map((i) => f(...a.map((x) => (Array.isArray(x) ? x[i] : x)))) : f(...a));
+  const mix = (a, b, t) => map((x, y) => x + (y - x) * t, a, b);
+  const mul = (a, b) => map((x, y) => x * y, a, b);
+  const ss = (a, b, x) => ((t) => t * t * (3 - 2 * t))(Math.min(1, Math.max(0, (x - a) / (b - a))));
+  const V = [...body.matchAll(/vec3\(([\d., ]+)\)/g)].map((m) => m[1].split(',').map(Number)).filter((v) => v.length === 3);
+  assert.equal(V.length, 4);
+  const dirt = (c) => {
+    const l = c[0] * V[0][0] + c[1] * V[0][1] + c[2] * V[0][2];
+    const hi = Math.max(...c);
+    const own = ss(0.62, 0.95, (hi - Math.min(...c)) / (hi + 0.004));
+    const g = mul(mix([l, l, l], c, 0.86), mix(mix(V[1], V[2], ss(0, 0.12, l)), V[3], ss(0.2, 0.85, l)));
+    return mix(g, c, own * 0.75);
+  };
+  assert.deepEqual(dirt([0, 0, 0]), [0, 0, 0]);
+  for (const x of [0.01, 0.05, 0.2, 0.6]) {
+    const [r, g, b] = dirt([x, x, x]).map((v) => (v / x) ** (1 / 2.2));
+    assert.ok(r >= g && g > b && r < 1.05 && b > 0.86, `${[r, g, b]}`);
+  }
+  const red = dirt([0.3, 0.02, 0.015]);
+  assert.ok(Math.abs(red[0] - 0.3) < 0.02 && red[1] < 0.035);
 });
 
 console.log(failed ? `${failed} failed` : 'all passed');

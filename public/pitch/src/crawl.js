@@ -44,8 +44,8 @@ export class Crawl {
     }
   }
 
-  /** m: the Mason (x, y, z, speed, body.spine, distance), here: it is about (hunting, or passing by) */
-  update(dt, m, here) {
+  /** m: the Mason (x, y, z, speed, body.spine, distance), here: it is about (hunting, or passing by), still: it stays where it is */
+  update(dt, m, here, still = false) {
     const S = this.sound;
     if (!S.ctx || !S.lp) return;
     if (!this.started) {
@@ -68,7 +68,7 @@ export class Crawl {
       A.tail = [sp[j], sp[j + 1], sp[j + 2]];
     } else (A.claws = A.tail = [m.x, m.y, m.z]), (best = Math.hypot(m.x - S.lp[0], m.y - S.lp[1], m.z - S.lp[2]));
     const on = here && best < 60;
-    const v = Number.isFinite(m.speed) ? m.speed : 0;
+    const v = Number.isFinite(m.speed) && !still ? m.speed : 0;
     const G = gait(on ? v : 0);
     for (const k in this.loop) {
       const { s, g } = this.loop[k];

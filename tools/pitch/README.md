@@ -11,6 +11,11 @@ every menu here has one that leads back.
   see, the light and occlusion on it, what you bump into, and the places the Mason can crawl to.
 - **The Mason bleeds** (`src/blood.js`): blood hangs in strands from its jaw, drips, pours while it roars and flies when it strikes. Where it lands the rock itself turns red
   (`GORE` in `src/rock.js`), and what a hollow cannot hold runs on downhill.
+- **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
+  hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
+  another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows two small mandibles out of its chin and puts
+  a few fingertips of the model back on the right finger. Lost voices (`assets/sfx/lost_*.ogg`) call from the dark.
+- **Old dirt over everything** (`src/grade.js`): one colour grade for the screen and the headset, a little less colour, a little yellow and brown.
 - **The cave comes loose** (`src/debris.js`): stones break off the roof, bounce, roll and break; grit and dust follow. Roars, blows and time set it off. `src/shake.js` is what goes
   through you then: on a screen the view trembles (a setting); in a headset the view never moves by itself, there the hands feel it and the torch fails.
 - **The waterfall is a fluid** (`src/water-sim.js`, drawn by `src/fall.js`): up to 2,400 parcels of water that drag each other along on their way down, and shallow water on the real rock
@@ -47,5 +52,6 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | The headset's rooms again, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
 | The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |
 | The Mason's crawl again (`src/crawl.js` plays it) | `python3 tools/pitch/crawl.py` |
+| The lost voices again (wants ZONOS3-Mini) | `AT3D_ZONOS_DIR=... python3 tools/pitch/voice.py TAKES [lines]` |
 
 In the page's address: `?q=low|medium|high` picks the picture quality, `?vr` and `?vr=0` the headset version or not, `?q=vr|vrpc` its quality (a headset of its own, one on a PC), `?mason=off` takes the Mason out, `?fixed` keeps the resolution from adapting.

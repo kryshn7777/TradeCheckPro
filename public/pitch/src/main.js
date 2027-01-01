@@ -11,6 +11,7 @@ import { RopeView } from './rope.js';
 import { unpack } from './cave.js';
 import { CaveMason, CaveNav } from './mason-sim.js';
 import { Glow, loadMason } from './mason-view.js';
+import { Fear } from './mason-fear.js';
 import { Hands } from './hands.js';
 import { Blood } from './blood.js';
 import { Debris } from './debris.js';
@@ -94,7 +95,7 @@ class Game {
     await s.rooms.keep(0);
     ui.loading(0.9);
     this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
-      .then((v) => (this.view = v))
+      .then((v) => ((this.view = v), (this.fear = new Fear(v, this.cave))))
       .catch((e) => console.warn('[pitch] mason', e));
     this.hands = new Hands(s.scene);
     s.post.unseen?.push(this.hands.o);
@@ -196,6 +197,7 @@ class Game {
       this.flares = 5;
     } else this.flares = Math.max(3, this.flares);
     this.immune = 0;
+    this.fear?.reset();
     this.stage.camera.position.set(this.player.x, this.player.eyeY, this.player.z);
     this.stage.lamp.set = false;
     if (this.head?.on) this.head.face(this.player.yaw);
@@ -545,6 +547,7 @@ class Game {
       if (this.head?.on) this.head.feel(e);
       const deep = e.t === 'step' || e.t === 'land' ? this.stage.fall.depth(p.x, p.y, p.z) : 0;
       if (deep) this.stage.fall.tread(p.x, p.y, p.z);
+      if (e.t === 'step') (this.stepN = Math.min(6, (this.stepN || 0) + 1)), (this.stepT = 0);
       if (e.t === 'step') S.play(e.wet || deep > 0.012 || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { at: S.by((this.foot = -(this.foot || 1)) * 0.42, -1.3, 0.15), gain: -9 + e.v * 1.1, wet: 1.3 });
       else if (e.t === 'land') {
         S.play(e.v > 7 ? 'body_fall' : 'step_grit', { gain: Math.min(2, -16 + e.v * 1.4) });
@@ -641,12 +644,107 @@ class Game {
     S.set('foot', Math.min(0.55, 2.6 / (3 + fd * fd * 0.07)), 500 + 900 / (1 + fd * 0.1));
     this.about(dt, S);
     const m = this.mason;
+    S.quiet = 1 - 0.94 * (this.fear?.hush || 0);
     S.set('low', m.inPlay ? Math.min(0.9, 7 / (2 + m.distance)) : 0);
-    (this.crawl ||= new Crawl(S)).update(dt, m, m.inPlay || !!m.parade);
+    (this.crawl ||= new Crawl(S)).update(dt, m, (m.inPlay || !!m.parade) && !(this.fear?.frozen > 0), this.fear?.holds);
+  }
+
+  /** what it does to you, apart from biting: mason-fear.js thinks it up, here it is heard and felt */
+  afraid(dt, m, p) {
+    const F = this.fear;
+    if (!F) return;
+    const c = this.stage.camera;
+    const e = c.matrixWorld.elements;
+    // (on a screen you have no neck: you lean the way you go)
+    const roll = this.head?.on ? Math.asin(Math.max(-1, Math.min(1, e[1]))) : -(p.vx * e[0] + p.vz * e[2]) * 0.05;
+    F.update(dt, m, { x: c.position.x, y: c.position.y, z: c.position.z, roll }, this.stage.lamp, this.state === 'play');
+    const S = this.sound;
+    for (const { t, k } of F.events.splice(0)) {
+      const follow = F.face;
+      const v = m.deep < 0.45 ? 0 : m.deep < 0.75 ? 1 : 2;
+      const crack = (gain, rate, delay = 0, at) => S.play('bone_crack', { ...(at ? { at } : { follow }), gain, rate, delay, ref: 3.5 });
+      if (t === 'freeze') this.todo.push([this.time + 0.3, () => S.heart(0.9 * k)], [this.time + 1.0, () => S.heart(0.9 * k)]);
+      else if (t === 'eyes') S.play('squish', { follow, gain: -9, rate: 1.9, ref: 3.5 });
+      else if (t === 'close' || t === 'open') S.play('squish', { follow, gain: -13, rate: t === 'open' ? 1.7 : 1.35, ref: 5 });
+      else if (t === 'wake') {
+        crack(-3, 0.85);
+        S.play('mason_throat', { follow, gain: 0, rate: 0.8, ref: 4, wet: 1.3, delay: 0.12 });
+      } else if (t === 'crack') crack(-13 + 8 * k, 1.05 + 0.2 * k);
+      else if (t === 'knuckle') crack(-7 + 5 * k, 1.5 + 0.3 * k);
+      else if (t === 'clack') {
+        S.play('pick_stone', { follow, gain: -15 + 11 * k, rate: 1.75, ref: 3.5 });
+        S.play('knock', { follow, gain: -16 + 9 * k, rate: 1.9, ref: 3.5 });
+      } else if (t === 'rub') S.play('cloth', { follow, gain: -17, rate: 0.75, ref: 2.5 });
+      else if (t === 'tear') {
+        S.play('tape', { follow, gain: -9, rate: 0.5, ref: 3 });
+        S.play('squish', { follow, gain: -3, rate: 0.55, ref: 3.5, delay: 0.5 });
+        crack(-4, 0.7, 1.3);
+      } else if (t === 'drop') {
+        F.hush = 1;
+        crack(-4, 0.6);
+        S.play('cloth', { follow, gain: -5, rate: 0.6, ref: 3.5 });
+      } else if (t === 'boo') {
+        S.play('whoosh', { follow, gain: -3, rate: 0.8, ref: 4 });
+        S.play(`mason_scream${v}`, { follow, gain: -7, rate: 1.18, ref: 5 });
+        this.shake.add(0.35, 0.4);
+      } else if (t === 'bluff') {
+        S.play(`mason_scream${v}`, { follow, gain: 1, rate: 1.06, ref: 6 });
+        S.play('whoosh_big', { follow, gain: -4, rate: 1.2, ref: 4 });
+        this.blood.throw(0.5 * k);
+        this.quake(0.75 * k, 0.5);
+      } else if (t === 'cramp') {
+        // it draws in: leather and sinew, one joint after the other
+        S.play('metal_creak', { follow, gain: -15, rate: 0.42, ref: 4, lp: 1100 });
+        for (let i = 0; i < 5; i++) crack(-15 + i, 0.75 + 0.08 * i, 0.15 + i * 0.22);
+      } else if (t === 'burst') {
+        const sp = m.body.spine;
+        for (let i = 0; i < 7; i++) {
+          const j = (18 - i * 3) * 3;
+          crack(-9 + i, 0.8 + 0.5 * Math.random(), i * 0.045, j >= 0 ? { x: sp[j], y: sp[j + 1], z: sp[j + 2] } : null);
+        }
+        if (m.distance < 15) this.debris.trickle(m.x, m.y, m.z, 16, 0.7);
+      } else if (t === 'dark') {
+        S.play('gun_click', { at: S.by(0.35, -0.3, 0.3), gain: -19, rate: 1.9 });
+        // and while you see nothing, somebody breathes out next to your ear
+        const side = Math.random() < 0.5 ? -1 : 1;
+        S.play('monster_breath', { path: (q) => S.by(side * (0.5 - 0.15 * q), 0.05, -0.3 + 0.3 * q), secs: 1.3, gain: -13, rate: 0.8, wet: 0.2, ref: 0.7, delay: 0.12 });
+      } else if (t === 'light') S.play('gun_click', { at: S.by(0.35, -0.3, 0.3), gain: -21, rate: 1.5 });
+      if (this.head?.on && (t === 'bluff' || t === 'boo' || t === 'burst')) this.head.feel({ t: 'shake', k: 0.8 * k });
+    }
+  }
+
+  /** things that are not there: one step more than you took, somebody who asks for help */
+  haunt(dt, S) {
+    const p = this.player;
+    const m = this.mason;
+    const room = this.stage.here ?? 0;
+    this.stepN = Math.max(0, (this.stepN || 0) - dt * 0.9);
+    this.stepT = (this.stepT || 0) + dt;
+    this.footT = (this.footT ?? 45) - dt;
+    if (room > 0 && this.footT <= 0 && this.stepN > 2.5 && this.stepT > 0.55 && p.ground && Math.hypot(p.vx, p.vz) < 0.3) {
+      // you stopped. It took one step too many
+      this.footT = 55 + Math.random() * 60;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const back = -3 - Math.random() * 2;
+      S.play('step_grit', { at: S.by(side * 0.7, -1.2, back), gain: -4, rate: 0.86, ref: 2.2, wet: 1.4 });
+      if (Math.random() < 0.5) S.play('step_grit', { at: S.by(side * 0.3, -1.2, back + 0.7), gain: -9, rate: 0.8, ref: 2.2, wet: 1.4, delay: 0.62 });
+    }
+    this.lostT = (this.lostT ?? 60) - dt;
+    if (room < 2 || this.lostT > 0 || !S.buf.lost0 || (m.inPlay && m.distance < 9) || this.fear?.on > 0) return;
+    this.lostT = 75 + Math.random() * 70;
+    const list = [0, 1, 2, 3, 4, 5].filter((i) => S.buf[`lost${i}`] && !(this.lostWas || []).includes(i) && (i !== 1 || this.stage.lamp.on));
+    const i = list[Math.floor(Math.random() * list.length)];
+    if (i === undefined) return void (this.lostWas = []);
+    this.lostWas = [...(this.lostWas || []), i].slice(-4);
+    if (i === 4) return void S.play('lost4', { at: S.by(0.35, 0.05, -1.3), gain: -8, ref: 1, wet: 0.5 });
+    const c = this.stage.camera.position;
+    const a = Math.random() * 6.28;
+    S.play(`lost${i}`, { ...(m.inPlay && m.distance < 45 ? { follow: m } : { at: { x: c.x + Math.cos(a) * 11, y: c.y - 5, z: c.z + Math.sin(a) * 11 } }), gain: 2, ref: 5, wet: 1.9 });
   }
 
   /** what is heard without being done by you: a flare hissing, your heart, and now and then something that walks round you in the dark */
   about(dt, S) {
+    if (this.state === 'play') this.haunt(dt, S);
     for (const f of this.stage.flares.list) {
       if ((f.hiss = (f.hiss ?? 0) - dt) > 0) continue;
       f.hiss = 0.5;
@@ -725,7 +823,8 @@ class Game {
       m.setGaze(DIR.x, DIR.y, DIR.z);
       m.setSight(true, s.lamp.on, false);
       m.immune = this.immune > 0;
-      if (this.view) m.update(dt, b, this.time);
+      this.afraid(dt, m, p);
+      if (this.view && !this.fear?.holds) m.update(dt, b, this.time); // (in your light it stops)
       m.caughtPlayer = false;
       if (this.fed) {
         this.fed = false;
@@ -748,6 +847,7 @@ class Game {
     this.debris.update(dt, this.time, s.camera.position);
     s.you = this.state === 'play' ? p : null;
     s.lamp.level = Math.max(near, this.shake.k - 0.3) > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - Math.max(near, this.shake.k * 0.9) * 1.5 ? 0.35 : 1;
+    if (this.fear && this.state === 'play') s.lamp.level *= this.fear.lamp;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
     if (on) {

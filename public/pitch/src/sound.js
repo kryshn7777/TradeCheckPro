@@ -20,6 +20,7 @@ export class Sound {
     this.loops = {};
     this.live = 0;
     this.much = 1; // how far it goes round your head (the setting)
+    this.quiet = 1;
     this.few = false; // a headset's own small computer
     this.moving = new Set();
     [this.right, this.front] = [[1, 0, 0], [0, 0, -1]];
@@ -81,6 +82,8 @@ export class Sound {
         const k = v.replace(/_\d$/, '');
         (this.buf[k] ||= []).push(await this.ctx.decodeAudioData(await (await fetch(`${BASE}${v}.mp3`)).arrayBuffer()));
       }
+      // somebody it has taken, as it remembers them (tools/pitch/voice.py)
+      for (let i = 0; i < 6; i++) this.buf[`lost${i}`] = [await this.ctx.decodeAudioData(await (await fetch(`assets/sfx/lost_${i}.ogg`)).arrayBuffer())];
     } catch (e) {
       console.warn('[pitch] sound', e);
     }
@@ -163,6 +166,7 @@ export class Sound {
   set(name, v, f) {
     const l = this.loops[name];
     if (!l) return;
+    if (name !== 'low') v *= this.quiet; // (the cave can hold its breath)
     const t = this.ctx.currentTime;
     l.g.setTargetAtTime(v, t, 0.18);
     if (f) l.f.setTargetAtTime(f, t, 0.18);

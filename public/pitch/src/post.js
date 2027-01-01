@@ -2,6 +2,7 @@
  * PITCH - post.js: what the air and the lens do. The picture is made in light (HDR), then: crevices darkened, the lamp's beam and the mist it lies in,
  * still water (with what stands over it in it), glare, film. Nothing here ever moves the camera.
  */
+import { GRADE } from './grade.js';
 import * as THREE from 'three';
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }';
@@ -154,7 +155,7 @@ void main(){
 }`;
 
 const LENS = /* glsl */ `
-uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uGrain, uAOk, uBreath; uniform vec2 uHalf;
+uniform sampler2D tIn, tAO, tAir, tBloom; uniform float uExp, uHurt, uFade, uGrain, uAOk, uBreath; uniform vec2 uHalf;${GRADE}
 vec3 film(vec3 x){ // a gentle shoulder, deep but not crushed blacks
   mat3 a = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777), b = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
   x = a * x; x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081); return clamp(b * x, 0., 1.);
@@ -181,7 +182,7 @@ void main(){
   c *= uExp * (1. - .5 * smoothstep(.12, .6, r2));
   float top = max(c.r, max(c.g, c.b)); if (top > .7) c *= (.7 + .4 * log(1. + (top - .7) * 2.5)) / top; // (what stands in the full beam keeps its colour and its marks)
   c = mix(c, c * vec3(1.5, .25, .2) + vec3(.05, 0., 0.) , clamp(uHurt * smoothstep(.02, .42, r2), 0., 1.));
-  c = film(c * 1.05);
+  c = dirt(film(c * 1.05));
   c = pow(c, vec3(1. / 2.2));
   float l = dot(c, vec3(.33)); c += (ign(gl_FragCoord.xy + fract(uTime * 7.3) * 311.) - .5) * uGrain * (.5 + (1. - l) * .6);
   gl_FragColor = vec4(c * uFade, 1.);
