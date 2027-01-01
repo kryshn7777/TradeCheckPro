@@ -60,6 +60,8 @@ export async function loadStone(renderer, base, vendor, onStep) {
   return { u, finer };
 }
 
+export const BLOODS = 16;
+
 /** shared by everything in the cave: the lamp, its light coming back off the rock, time */
 export const shared = {
   uTime: { value: 0 },
@@ -69,7 +71,25 @@ export const shared = {
   uBounceP: { value: new THREE.Vector3() },
   uBounceC: { value: new THREE.Color() },
   uShy: { value: new THREE.Vector4() }, // the glow-worms go dark where the Mason passes
+  // blood on the rock (blood.js): where and how wide; how far it has run down, how wet it still is, how much is left; all of it lies in this ball
+  uBlood: { value: Array.from({ length: BLOODS }, () => new THREE.Vector4()) },
+  uBloodB: { value: Array.from({ length: BLOODS }, () => new THREE.Vector3()) },
+  uBloodAt: { value: new THREE.Vector4() },
+  uBloods: { value: 0 },
 };
+
+/** how much blood there is on a grain of rock (x) and how wet it is (y). `low`: 1 in the gaps between the stones, where it gathers */
+export const GORE = /* glsl */ `
+uniform vec4 uBlood[${BLOODS}]; uniform vec3 uBloodB[${BLOODS}]; uniform vec4 uBloodAt; uniform int uBloods;
+vec2 gore(vec3 p, vec3 n, float low){
+  if (uBloods < 1 || distance(p, uBloodAt.xyz) > uBloodAt.w) return vec2(0);
+  float up = max(n.y, 0.), k = 0., wet = 0., rag = n31(p * 9.) * .55 + n31(p * 31.) * .45 - .5, vein = n31(vec3(p.x * 23., p.y * 1.7, p.z * 23.)) - .5;
+  for (int i = 0; i < uBloods; i++){
+    vec4 b = uBlood[i]; vec3 c = uBloodB[i], d = p - b.xyz; float fell = clamp(-d.y / max(c.x, .01), 0., 1.); d.y += fell * c.x;
+    float w = b.w * mix(1., .38, fell), e = 1. - length(d) / max(w * 1.25, .01) + rag * .55 + vein * (1. - up) * .9 + (low - .5) * .7 * step(.06, w);
+    e = smoothstep(.16, .34, e) * smoothstep(1.7, 1.2, length(d) / max(w, .01)) * c.z; if (e > k){ k = e; wet = c.y; } }
+  return vec2(k, wet);
+}`;
 
 export let NOISE = /* glsl */ `
 float h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -158,6 +178,8 @@ varying vec4 vLight, vMix; varying vec3 vW, vN; varying vec3 vK;
 ${NOISE}
 ${AMBIENT}
 ${CALCITE}
+${GORE}
+vec2 gGore;
 vec3 gN; ivec2 gAx; float gWet; float gCav; float gSun; float gSoft;
 // two sides of three: the ones the face looks to most. Every side has a place of its own in the pictures, and up is up in all of them
 struct Two { vec2 a, b, ax, ay, bx, by; float wa, wb; };
@@ -267,9 +289,11 @@ if (far < 12. && cal < .5){
   gSun = 1. - clamp(o * 55., 0., .6) * (1. - fl) * (1. - smoothstep(6., 12., far));
 }
 c.rgb = pow(max(c.rgb, 0.), vec3(1. + .35 * gWet * (1. - .6 * gSoft))) * (1. - .28 * gWet * (1. - .6 * gSoft));
+gGore = gore(vW, gN, 1. - relief);
+c.rgb = mix(c.rgb, mix(vec3(.016, .0024, .0018), vec3(.030, .0008, .0006), gGore.y) * (1.35 - .6 * gGore.x), smoothstep(0., .7, gGore.x) * .98); bump *= 1. - .62 * gGore.x; gCav = mix(gCav, 1., gGore.x * .6);
 diffuseColor.rgb = c.rgb;`,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(mix(max(ra.x, .42), .15 + ra.x * .25, gWet), .13, 1.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(clamp(mix(max(ra.x, .42), .15 + ra.x * .25, gWet), .13, 1.), mix(.5, .1, gGore.y), gGore.x);')
       .replace('#include <normal_fragment_begin>', 'vec3 geo = normalize(mat3(viewMatrix) * gN); vec3 normal = geo; vec3 nonPerturbedNormal = geo;')
       .replace('#include <normal_fragment_maps>', '{ vec3 b = bump * (1. - .3 * gWet); b -= gN * dot(b, gN); normal = normalize(mat3(viewMatrix) * normalize(gN + b)); }')
       .replace(

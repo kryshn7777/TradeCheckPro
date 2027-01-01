@@ -85,9 +85,10 @@ function weather(mat) {
   mat.onBeforeCompile = (s, r) => {
     was.call(mat, s, r);
     if (shared.tNoise) s.uniforms.tNoise = shared.tNoise;
+    s.uniforms.uGoreT = shared.uTime;
     s.fragmentShader = s.fragmentShader
       .replace('void main() {', /* glsl */ `${NOISE}
-float wA, wB, wC, wMud;
+uniform float uGoreT; float wA, wB, wC, wMud, wGore;
 vec3 wear(vec3 n, float h){ // bumps from a height, whatever the skin does
   vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), a = cross(py, n), b = cross(n, px); float d = dot(px, a);
   return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b)); }
@@ -101,9 +102,13 @@ wA = n31(vRest * 2.7); wB = n31(vRest * 11.); wC = n31(vRest * 43.);
   diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(l), diffuseColor.rgb, .72) * mix(vec3(.13, .09, .085), vec3(.74, .50, .42), smoothstep(.25, .8, wB * .6 + wC * .4)), meat);
   diffuseColor.rgb *= mix(1., .45 + .9 * wC, .55 * (1. - meat)) * mix(vec3(1.), mix(vec3(.72, .60, .55), vec3(1.05, 1., .9), wB), skin);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.0125, .0098, .0075) * (.6 + .8 * wC), wMud * .78);
+  // its mouth has been full of blood for a long time: it runs over the teeth, down the chin, in strings
+  float run = n31(vec3(vRest.x * 11., vRest.y * .9 - uGoreT * .12, vRest.z * 7.)) * .62 + n31(vec3(vRest.x * 31., vRest.y * 2.1 - uGoreT * .3, vRest.z * 19.)) * .38, far = length((vRest - vec3(0., -1.15, -1.35)) * vec3(.85, .8, 1.));
+  wGore = smoothstep(.44, .58, run + .55 * (1. - smoothstep(.25, 1.5, far)) - .16) * (1. - smoothstep(1.2, 1.7, far));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.024, .0008, .0006) * (.7 + .6 * wB), wGore * .96);
 }
 #include <roughnessmap_fragment>
-roughnessFactor = mix(mix(max(roughnessFactor, .52), .30 + .42 * wB, vMasonMask.r), .92, wMud * .85); roughnessFactor = mix(roughnessFactor, .24, smoothstep(.62, .74, n31(vRest * vec3(3., 3., 5.) + 9.)) * .7 * (1. - wMud));`)
+roughnessFactor = mix(mix(max(roughnessFactor, .52), .30 + .42 * wB, vMasonMask.r), .92, wMud * .85); roughnessFactor = mix(roughnessFactor, .24, smoothstep(.62, .74, n31(vRest * vec3(3., 3., 5.) + 9.)) * .7 * (1. - wMud)); roughnessFactor = mix(roughnessFactor, .11, wGore);`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
 { float fold = 1. - abs(n31(vRest * vec3(17., 17., 9.)) * 2. - 1.), pore = n31(vRest * 90.);
   normal = wear(normal, (fold * fold * .0050 + wC * .0026 + pore * .0010 * (1. - smoothstep(3., 7., length(vViewPosition))) + wMud * .004) * (1. - .55 * vMasonMask.g)); }`);

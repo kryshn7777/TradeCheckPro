@@ -13,6 +13,7 @@ import { loadCave } from './node-cave.mjs';
 import { stones } from '../../public/pitch/src/stones.js';
 import { wakes } from '../../public/pitch/src/player.js';
 import { relief } from './relief.mjs';
+import { melt, pack, MELT } from './melt.mjs';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
 const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump'];
@@ -35,21 +36,7 @@ function open(id) {
 }
 
 function write(id, head, blobs) {
-  head.at = {};
-  const o = [];
-  let off = 0;
-  for (const k in blobs) {
-    const b = Buffer.from(blobs[k].buffer, blobs[k].byteOffset, blobs[k].byteLength);
-    head.at[k] = [off, b.length];
-    const pad = -off - b.length & 3;
-    o.push(b, Buffer.alloc(pad));
-    off += b.length + pad;
-  }
-  let h = Buffer.from(JSON.stringify(head));
-  h = Buffer.concat([h, Buffer.alloc(-h.length & 3, 32)]);
-  const n = Buffer.alloc(4);
-  n.writeUInt32LE(h.length);
-  const z = zlib.gzipSync(Buffer.concat([n, h, ...o]), { level: 9 });
+  const z = pack(head, blobs);
   fs.mkdirSync(path.join(DATA, 'vr'), { recursive: true });
   fs.writeFileSync(path.join(DATA, 'vr', `${id}.bin.gz`), z);
   return z.length;
@@ -280,7 +267,9 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     i: E.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4),
   };
   if (head.worms) blobs.w = Uint8Array.from(at('w'));
-  const out = { ...head, verts: order.length, tris: tris[0], index: index.length, chunks, packed: 1 };
+  const out = { ...head, verts: order.length, tris: tris[0], index: index.length, chunks, packed: 1, melt: MELT };
+  const way = melt(out, V, index); // (how each level turns into the next)
+  blobs.m = E.encodeVertexBufferLevel(way.m, order.length, 12, 3, 0);
   const z = write(id, out, blobs);
-  console.log(id.padEnd(10), `${head.tris} -> ${rock.length / 3} -> ${tris.join(' / ')} triangles, ${order.length} corners, ${lots.length} cells, ${loose.list.length} stones (${mine.join(' / ')}) on ${loose.ground.toFixed(0)} m2, ${d0.length / 3} of them dripstone, ${n0.length / 3} within reach, error ${e0.toFixed(4)} there and ${e1.toFixed(4)} elsewhere, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB`);
+  console.log(id.padEnd(10), `${head.tris} -> ${rock.length / 3} -> ${tris.join(' / ')} triangles, ${order.length} corners, ${lots.length} cells, ${loose.list.length} stones (${mine.join(' / ')}) on ${loose.ground.toFixed(0)} m2, ${d0.length / 3} of them dripstone, ${n0.length / 3} within reach, error ${e0.toFixed(4)} there and ${e1.toFixed(4)} elsewhere, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB; ${way.say}`);
 }

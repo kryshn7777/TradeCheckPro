@@ -26,6 +26,7 @@ export const kit = {
     });
     stage.rooms.near = tier.near;
     stage.rooms.most = tier.most;
+    stage.rooms.show = tier.show;
     stage.rooms.stay();
     // everything heavy before the headset goes on: nothing may stall while someone wears it
     const few = tier.full ? null : await unpack('data/vr/things.bin.gz');

@@ -12,6 +12,9 @@ import { unpack } from './cave.js';
 import { CaveMason, CaveNav } from './mason-sim.js';
 import { Glow, loadMason } from './mason-view.js';
 import { Hands } from './hands.js';
+import { Blood } from './blood.js';
+import { Debris } from './debris.js';
+import { Shake } from './shake.js';
 
 const q = new URLSearchParams(location.search);
 const store = {
@@ -38,6 +41,7 @@ const phone = worn || /Android|Mobile/i.test(navigator.userAgent);
 const wanted = vr ? (TIERS[q.get('q')]?.vr ? q.get('q') : phone ? 'vr' : 'vrpc') : null;
 const flat = (k) => TIERS[k] && !TIERS[k].vr;
 const tier = wanted || (flat(q.get('q')) ? q.get('q') : flat(store.get('q')) ? store.get('q') : coarse ? 'low' : 'high');
+if (vr && q.has('lod')) TIERS[tier].show = true; // (which level of detail one sees: green near, blue further, red far)
 const [{ kit }, { Headset }] = vr ? await Promise.all([import('./vr/kit.js'), import('./vr/headset.js')]) : [{}, {}];
 
 const ui = new UI(document.getElementById('ui'));
@@ -58,6 +62,8 @@ class Game {
     this.told = new Set(store.get('told', []));
     this.bus = { on() {}, emit: (t, o) => this.heard(t, o) };
     this.time = 0;
+    this.shake = new Shake(store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1));
+    this.todo = [];
   }
 
   async boot() {
@@ -73,7 +79,10 @@ class Game {
     this.rope = new RopeView(s.scene);
     if (vr) this.head = new Headset(this, kit, store);
     this.glow = new Glow();
+    this.blood = new Blood(s.scene, this.cave, (x, y, z, r) => this.dripped(x, y, z, r), () => this.dripped());
     s.embers.list.push(this.glow.e);
+    const few = vr ? tier === 'vr' : tier === 'low';
+    this.debris = new Debris(s.scene, this.cave, few ? { stones: 48, grit: 360, puffs: 44 } : { stones: 120, grit: 900, puffs: 130 }, s.dust.u, (o, v, w) => this.knocked(o, v, w));
     this.wake = wakes(this.cave);
     this.exit();
     const fit = () => this.head?.on || s.resize(innerWidth, innerHeight, this.scale);
@@ -172,6 +181,7 @@ class Game {
     const w = this.wake[room];
     const next = this.cave.rooms[room].guide.find((g) => Math.hypot(g[0] - w[0], g[2] - w[2]) > 2) || this.cave.rooms[room + 1]?.guide[0] || this.cave.goal;
     if (!this.mason || room === 0) this.newMason();
+    if (room === 0) this.blood?.clear();
     this.player.health = 100;
     this.player.hurt = 0;
     this.player.place(w[0], w[1], w[2], Math.atan2(-(next[0] - w[0]), -(next[2] - w[2])));
@@ -227,6 +237,7 @@ class Game {
     return [
       { name: 'Picture', values: [['low', 'Fast'], ['medium', 'Good'], ['high', 'Best']], get: () => tier, set: (v) => (store.set('q', v), v !== tier && location.assign(`${location.pathname}?q=${v}`)) },
       sound,
+      { name: 'Camera shake', min: 0, max: 1, get: () => this.shake.much, set: (v) => store.set('shake', (this.shake.much = v)) },
       { name: 'Look speed', min: 0.3, max: 2.5, get: () => this.input.sens, set: (v) => store.set('sens', (this.input.sens = v)) },
     ];
   }
@@ -295,8 +306,24 @@ class Game {
       // (one foot put down hard now and then, over what crawl.js plays all the time)
       S.play('pick_stone', { at, gain: (this.crawl?.loop ? -23 : -15) + 9 * o.intensity, rate: 0.72 + Math.random() * 0.2, ref: 3 });
       if (Math.random() < 0.12) S.play('pebbles', { at, gain: -20, ref: 3 });
+      if (o.distance < 16 && Math.random() < 0.2) this.debris.trickle(o.x, o.y, o.z, 14, 0.6); // (what it walks on over your head comes down on you)
     } else if (t === 'creature:call' || t === 'creature:stare') S.play(`mason_roar${v}`, { at, gain: -3 + 6 * (o.intensity ?? 0.6), ref: 9, wet: 1.6 });
-    else if (t === 'creature:burst') S.play('bone_crack', { at, gain: 0, rate: 0.75, ref: 4 });
+    const how = this.nearness(at);
+    if (t === 'creature:call' || t === 'creature:stare') {
+      this.blood.spill(1.6);
+      this.quake(how * (0.75 + 0.35 * (o.intensity ?? 0.6)), 1.7);
+    } else if (t === 'creature:burst' || t === 'creature:attack') {
+      this.blood.spill(1);
+      this.quake(how * 0.7, 0.9);
+    } else if (t === 'creature:strike') {
+      this.blood.throw(0.35);
+      this.quake(how * (o.hit ? 1 : 0.8), 0.6);
+      if (this.cave.dist(at.x, at.y, at.z) < 1.8) this.debris.dust(...this.debris.chips(at.x, at.y, at.z, 9, 0.06, 4), 0.9, 4);
+    } else if (t === 'creature:land') {
+      this.quake(how * 0.8, 0.5);
+      if (this.cave.dist(at.x, at.y, at.z) < 2.5) this.debris.dust(...this.debris.chips(at.x, at.y, at.z, 6, 0.05, 2.5), 1, 5);
+    }
+    if (t === 'creature:burst') S.play('bone_crack', { at, gain: 0, rate: 0.75, ref: 4 });
     else if (t === 'creature:attack') {
       S.play('bone_crack', { at, gain: 3, rate: 0.7, ref: 4 });
       S.play(`mason_scream${v}`, { at, gain: -2, ref: 6, delay: 0.05 });
@@ -304,6 +331,54 @@ class Game {
       S.play('whoosh_big', { at, gain: -2, rate: 0.9, ref: 5 });
       if (o.hit) this.struck(at);
     } else if (t === 'creature:land') S.play('body_fall', { at, gain: 0, rate: 0.7, ref: 5 });
+  }
+
+  nearness(at) {
+    const c = this.stage.camera.position;
+    return Math.max(0, 1 - Math.hypot(at.x - c.x, at.y - c.y, at.z - c.z) / 36) ** 0.7;
+  }
+
+  /** the cave shakes, k: 0..1, and what sat loose in the roof comes down a moment later */
+  quake(k, long) {
+    if (k < 0.08) return;
+    this.shake.add(k, long);
+    const n = Math.round(k * k * (long > 1 ? 5 : 2.5));
+    for (let i = 0; i < n; i++) this.todo.push([this.time + 0.15 + Math.random() * long, () => this.crumble(k * (0.3 + 0.7 * Math.random()), 1.8, 7)]);
+  }
+
+  /** a piece of the roof lets go near you */
+  crumble(k, near, far) {
+    const at = this.debris.shed(this.stage.camera.position, k, near, far);
+    if (at) this.sound.play('pebbles', { at, gain: -14 + 9 * k, rate: 0.85 + Math.random() * 0.3, ref: 4, wet: 1.3 });
+    return at;
+  }
+
+  /** a fallen stone strikes rock, or water */
+  knocked(o, v, water) {
+    const S = this.sound;
+    if (water) {
+      this.ring(o.x, o.z);
+      S.play('splash', { at: o, gain: Math.min(-4, -26 + v + o.r * 110), rate: 1.7 - Math.min(0.9, o.r * 9), ref: 3 });
+      return;
+    }
+    if (this.time - (this.knockT || 0) < 0.045 || o.r < 0.012) return;
+    this.knockT = this.time;
+    S.play('pick_stone', { at: o, gain: Math.min(-1, -30 + Math.min(14, v * 1.7) + o.r * 130), rate: 1.55 - Math.min(0.9, o.r * 9) + Math.random() * 0.15, ref: 3, wet: 1.2 });
+  }
+
+  /** a drop of its blood lands: near you, or on you (then it is right above) */
+  dripped(x, y, z, r) {
+    const S = this.sound;
+    if (!S?.ctx || this.time - (this.dripT || 0) < 0.07) return;
+    const c = this.stage.camera.position;
+    if (x === undefined) {
+      this.dripT = this.time + 0.5;
+      S.play('drip', { gain: -5, rate: 0.5, wet: 0.3 });
+      if (this.head?.on) this.head.feel({ t: 'hand' });
+    } else if (r > 0.012 && Math.hypot(x - c.x, y - c.y, z - c.z) < 16) {
+      this.dripT = this.time;
+      S.play('drip', { at: { x, y, z }, gain: -9, rate: 0.55 + Math.random() * 0.12, ref: 2.5, wet: 1.2 });
+    }
   }
 
   struck(at) {
@@ -318,6 +393,9 @@ class Game {
     p.vy += 2.4 * k;
     p.vz += V.z * 5 * k;
     this.sound.play('punch', { gain: 2, rate: 0.75 });
+    this.shake.add(1, 0.9);
+    this.shake.dip(0.9);
+    this.shake.tilt((Math.random() < 0.5 ? -1 : 1) * 2.6);
     p.damage(34, 'mason');
   }
 
@@ -445,18 +523,29 @@ class Game {
     const here = this.cave.rooms[this.stage.here ?? 0].id;
     for (const e of p.events) {
       if (this.head?.on) this.head.feel(e);
-      if (e.t === 'step') S.play(e.wet || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { gain: -13 + e.v * 1.1, wet: 0.8 });
-      else if (e.t === 'land') S.play(e.v > 7 ? 'body_fall' : 'step_grit', { gain: Math.min(2, -16 + e.v * 1.4) });
+      const deep = e.t === 'step' || e.t === 'land' ? this.stage.fall.depth(p.x, p.y, p.z) : 0;
+      if (deep) this.stage.fall.tread(p.x, p.y, p.z);
+      if (e.t === 'step') S.play(e.wet || deep > 0.012 || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { gain: -13 + e.v * 1.1, wet: 0.8 });
+      else if (e.t === 'land') {
+        S.play(e.v > 7 ? 'body_fall' : 'step_grit', { gain: Math.min(2, -16 + e.v * 1.4) });
+        this.shake.dip(Math.min(1.7, e.v * 0.13));
+        if (e.v > 5) this.shake.add(Math.min(0.85, (e.v - 3) / 13), 0.45);
+        if (e.v > 5.5 && p.swim < 0.1) this.debris.dust(p.x, p.y + 0.1, p.z, Math.min(1, e.v / 11), 4);
+      }
       else if (e.t === 'throw') {
         S.play('whoosh', { gain: -9 });
         S.play('chain_small', { gain: -20, rate: 1.3 });
       } else if (e.t === 'bite') {
         S.play('pick_stone', { at: e, gain: 0, ref: 5 });
         S.play('metal_hit', { at: e, gain: -8, rate: 1.4, ref: 5 });
+        this.debris.dust(...this.debris.chips(e.x, e.y, e.z, 4, 0.02, 2.2), 0.4, 2);
       } else if (e.t === 'miss') S.play('chain_small', { gain: -8 });
       else if (e.t === 'letgo') S.play('clip', { gain: -10 });
       else if (e.t === 'catch') S.play('strap', { gain: Math.min(0, -14 + e.v) });
-      else if (e.t === 'scrape') S.play('pebbles', { at: e, gain: -14, ref: 4 });
+      else if (e.t === 'scrape') {
+        S.play('pebbles', { at: e, gain: -14, ref: 4 });
+        this.debris.trickle(e.x, e.y, e.z, 10, 0.3);
+      }
       else if (e.t === 'hand') S.play(Math.random() < 0.4 ? 'pebbles' : 'cloth', { gain: -15 });
       else if (e.t === 'grip') S.play('cloth', { gain: -11, rate: 1.1 });
       else if (e.t === 'slip') S.play('pebbles', { gain: -4 });
@@ -494,7 +583,7 @@ class Game {
     this.stoneT = (this.stoneT ?? 14) - dt;
     if (this.stoneT < 0) {
       this.stoneT = 16 + Math.random() * 30;
-      S.play('pebbles', { at: { x: c.x + (Math.random() - 0.5) * 30, y: c.y + 8 - Math.random() * 26, z: c.z + (Math.random() - 0.5) * 30 }, gain: -3, ref: 6, wet: 2 });
+      if (!this.crumble(0.12 + 0.5 * Math.random() ** 2, 2.5, 11)) S.play('pebbles', { at: { x: c.x + (Math.random() - 0.5) * 30, y: c.y + 8 - Math.random() * 26, z: c.z + (Math.random() - 0.5) * 30 }, gain: -3, ref: 6, wet: 2 });
     }
     S.listen(this.stage.camera);
     S.room(here);
@@ -528,6 +617,7 @@ class Game {
       c.fov = this.fov;
       c.updateProjectionMatrix();
     }
+    this.shake.lay(c);
   }
 
   /** seen: the headset's frame, when one is worn */
@@ -538,6 +628,12 @@ class Game {
     this.time = s.time;
     if (on) this.head.track(seen, dt);
     if (this.state === 'play' || this.state === 'dead') this.update(dt);
+    if (this.todo.length) this.todo = this.todo.filter(([t, f]) => t > this.time || (f(), false));
+    this.shake.update(dt);
+    if (on && this.shake.k > 0.06 && (this.buzz = (this.buzz || 0) - dt) < 0) {
+      this.buzz = 0.045;
+      this.head.feel({ t: 'shake', k: this.shake.k });
+    }
     this.look(dt);
     if (on && this.greet) {
       this.greet = false;
@@ -569,11 +665,14 @@ class Game {
       });
     }
     this.view?.update(m, dt, s.camera);
+    if (this.view) this.blood.update(dt, this.view, m, this.state === 'play' ? this.pb : null);
     this.glow.update(m);
     shared.uShy.value.set(m.x, m.y, m.z, m.body.visible ? 1 : 0);
     // near it, the lamp fails
     const near = m.inPlay && this.state === 'play' ? Math.max(0, 1 - m.distance / 11) : 0;
-    s.lamp.level = near > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - near * 1.5 ? 0.35 : 1;
+    this.debris.update(dt, this.time, s.camera.position);
+    s.you = this.state === 'play' ? p : null;
+    s.lamp.level = Math.max(near, this.shake.k - 0.3) > 0 && Math.sin(this.time * 23) + Math.sin(this.time * 37.7) + Math.sin(this.time * 71) > 2.1 - Math.max(near, this.shake.k * 0.9) * 1.5 ? 0.35 : 1;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
     if (on) {
