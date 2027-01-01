@@ -225,7 +225,7 @@ export class Panel {
 /** one line that hangs in the air, low, and comes along slowly; and the name of the place you have come to */
 export class Note {
   constructor(scene) {
-    this.s = sheet(1400, 300, 0.00082);
+    this.s = sheet(1400, 520, 0.00082); // (most hints are one line or two, the note in the Lost Camp is six)
     this.o = this.s.m;
     this.o.renderOrder = 940;
     this.o.material.opacity = 0;
@@ -264,10 +264,15 @@ export class Note {
       g.textAlign = 'left';
       g.font = `400 42px ${SERIF}`;
       const bits = [];
-      for (const [i, part] of key.split(/<\/?kbd>/).entries()) for (const w of i % 2 ? [part] : part.trim().split(' ')) if (w) bits.push({ w, k: i % 2, n: g.measureText(w).width + (i % 2 ? 28 : 0) });
+      for (const [i, part] of key.split(/<\/?kbd>/).entries()) for (const w of i % 2 ? [part] : part.replaceAll('<br>', ' <br> ').trim().split(/ +/)) if (w) bits.push({ w, k: i % 2, n: g.measureText(w).width + (i % 2 ? 28 : 0) });
       const rows = [[]];
       let x = 0;
       for (const b of bits) {
+        if (b.w === '<br>') {
+          rows.push([]);
+          x = 0;
+          continue;
+        }
         const tight = /^[.,:;]/.test(b.w);
         if (x + b.n > 1240 && !tight) {
           rows.push([]);
@@ -317,7 +322,7 @@ export class Note {
     const d = Math.atan2(Math.sin(E.y - this.yaw), Math.cos(E.y - this.yaw));
     const far = Math.max(0, Math.abs(d) - 0.3);
     this.yaw = this.a <= 0.02 ? E.y : this.yaw + Math.sign(d) * far * (1 - Math.exp(-dt * 5));
-    this.o.position.copy(eye.position).add(V.set(0, this.place ? 0.12 : -0.5, -1.45).applyAxisAngle(W.set(0, 1, 0), this.yaw));
+    this.o.position.copy(eye.position).add(V.set(0, this.place ? 0.03 : -0.59, -1.45).applyAxisAngle(W.set(0, 1, 0), this.yaw));
     this.o.rotation.set(this.place ? 0 : -0.3, this.yaw, 0, 'YXZ');
   }
 }

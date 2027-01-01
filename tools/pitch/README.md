@@ -1,10 +1,15 @@
 # Pitch
 
-A small cave-exploration demo on its own page (`public/pitch/`, live under `/TradeCheckPro/pitch/`). It shares nothing with The Lantern but the Mason,
+A cave-exploration demo on its own page (`public/pitch/`, live under `/TradeCheckPro/pitch/`). It shares nothing with The Lantern but the Mason,
 the gloves, the recorded sounds and three.js, which it loads from `public/abyssal-tether-3d`. The Lantern's main menu has a button that leads here, and
 every menu here has one that leads back.
 
 - **The descent**: ten rooms, about 255 m from top to bottom. Only the room you are in and its neighbours are loaded.
+- **The end** (`src/end.js`): there is daylight; the torch dies; something comes into the light. The ledge breaks, a river takes you (the room `river`), and it falls into the last hall (`hall`),
+  where eyes open in the dark, one pair after the other. Both falls happen behind closed eyes and nothing ever turns your head, for those who wear a headset. `crowd.mjs` makes the others: some have
+  bodies, most are only eyes. The last card leads to the shop that stands in `src/store.js`; without one it has no button. Nobody walks to these two rooms (`after: 1` in `cave.py`).
+- **Who was here before** (`src/places.js`, only numbers and words): four small camps besides the Lost Camp, a note in that one which you read by your torch (`src/note.js`), and 33 places where a
+  battery can lie. One of every three is taken, by chance, so no two runs are alike and none is unfair: 11 batteries, never more than 80 m apart.
 - **Real stone**: the walls are whole scanned cliffs at their true size. `bake.py` cuts their relief into the cave's shape, `src/rock.js` lays the same
   pictures over it in the same place, and a second scan, taken from an arm's length, over that. The small pictures load first, the 2k ones after the start.
 - **One shape for everything**: `cave.py` describes the rooms, `field.py` turns them into a distance field, `bake.py` makes from that field the rock you
@@ -17,7 +22,7 @@ every menu here has one that leads back.
   claw, and have rock around it rather than a gap; the claw goes some seven centimetres in and stays where it is until the leg lifts again. One of a pair holds on while the other
   steps. The body hangs on the legs that stand: it is pulled along in heaves, sags away from the wall and leans with them. Step sounds and falling grit come from where a claw strikes.
 - **The torch runs on batteries** (`src/battery.js`): 170 s each, weaker and yellow in the last quarter. You carry three spares at most; R changes one (in a headset: hold the torch hand's
-  trigger), and for a second and a half you stand in the dark. Thirteen of them lie in the cave, each with a small light that blinks (`src/spares.js`, `SPOTS`).
+  trigger), and for a second and a half you stand in the dark. Eleven lie in the cave, each with a small light that blinks (`src/spares.js`).
 - **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
   hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
   another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows spikes on its big mandibles, two small ones out of its chin, and puts
@@ -62,8 +67,13 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | Play it in a headset that is not there (half a minute, a browser without a screen) | `node tools/pitch/headset.mjs` |
 | Measure what each ear gets (half a minute, the same) | `node tools/pitch/ears.mjs` |
 | Check the battery and the Mason in the dark (three seconds) | `node tools/pitch/dark.mjs` |
+| Play the end, on the real page (half a minute; `vr`: in a headset that is not there) | `node tools/pitch/ending.mjs [vr]` |
+| Make the packages for Steam and the Meta store (`docs/pitch/STORES.md`) | `node tools/pitch/pack.mjs steam` or `meta` |
 | Watch the robot go down | `node tools/pitch/bot.mjs v` |
 | Get the scans | `python3 tools/pitch/fetch.py WORK`, then `rocks.py WORK` and `textures.mjs WORK` |
+| The things in the camps, and the note | `python3 tools/pitch/props.py WORK`, `note.py FONT.ttf`, then `light.mjs things` |
+| The eyes and bodies in the last hall | `node tools/pitch/crowd.mjs` |
+| A room that is new, without touching the others | `bake.py WORK room`, then `bake.py WORK field+` |
 | Bake again after changing `cave.py` | `python3 tools/pitch/bake.py WORK [rooms]`, then `bake.py WORK field nav`, then `python3 tools/pitch/mend.py` (no rock may hang in the air, or be open where one sees it) |
 | The headset's rooms again, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
 | The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |
