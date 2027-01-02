@@ -13,8 +13,11 @@ const mix = (a, b, k) => a + (b - a) * k;
 export const gives = (c) => (c <= 0 ? 0 : c > LOW ? 1 : c > 0.06 ? mix(0.2, 1, ((c - 0.06) / (LOW - 0.06)) ** 1.3) : mix(0.06, 0.2, c / 0.06));
 
 export class Battery {
-  constructor(chance = Math.random) {
+  constructor(chance = Math.random, { life = LIFE, pocket = POCKET, last = true } = {}) {
     this.chance = chance;
+    this.life = life;
+    this.pocket = pocket;
+    this.last = last; // does an empty one still have a little in it, later?
     this.fresh();
   }
 
@@ -62,13 +65,13 @@ export class Battery {
       this.rest += dt;
       this.dip = 0;
       // (an empty battery left alone has a last little bit in it after a while, as real ones do)
-      if (this.cell <= 0 && this.rest > 8) this.cell = 0.035;
+      if (this.last && this.cell <= 0 && this.rest > 8) this.cell = 0.035;
       if (!on) return;
     }
     if (this.cell <= 0) return;
     this.rest = 0;
     const was = this.cell;
-    this.cell = Math.max(0, was - dt / LIFE);
+    this.cell = Math.max(0, was - dt / this.life);
     for (const [at, name] of [[LOW, 'low'], [0.08, 'last'], [0, 'empty']]) if (was > at && this.cell <= at) this.events.push(name);
     // near its end it flickers
     if (this.dip > 0) this.dip -= dt;
@@ -99,9 +102,14 @@ export class Battery {
     this.events.push('in');
   }
 
+  /** is there a place in your pocket for another? */
+  get room() {
+    return this.spares.length < this.pocket || Math.min(...this.spares) <= 0.5;
+  }
+
   /** one that lies there: false if there is no room for it */
   take() {
-    if (this.spares.length >= POCKET) {
+    if (this.spares.length >= this.pocket) {
       // (a full one for one that is nearly empty)
       const i = this.spares.indexOf(Math.min(...this.spares));
       if (this.spares[i] > 0.5) return false;

@@ -7,6 +7,7 @@
  *   it hunts      as in The Lantern (mason-sim.js), as long as there is light
  *   it searches   the light is out: it runs to where it last saw it, looks about, hears you if you run, and then goes on its way
  *   a flare       is a light as well, and a brighter one
+ *   your warmth   is kept in by the suit (suit.js). When that is out, it feels you as if you were a light, and from further away; when it only runs low, it turns its head and wonders
  */
 import { CaveMason, HABITS } from './mason-sim.js';
 
@@ -19,6 +20,7 @@ const smooth = (a, b, x) => {
 export const MIND = {
   near: 15, // m: so near it notices a torch
   beam: 25, // m: ... and so near one that shines into its face
+  warm: 32, // m: ... and a body without a suit
   behind: 0.6, // ... of that, when it has already gone past
   sure: 0.3, // s it has to see it
   first: 2.7, // s the head takes to come round, the first time (you have to learn what to do)
@@ -51,6 +53,9 @@ export class Mason extends CaveMason {
     this.met = 0; // how often its head has turned
     this.glare = 1; // how bright your light is
     this.beam = false; // it shines into its face (mason-fear.js knows)
+    this.light = null; // is there light where you are? (null: as setSight says)
+    this.heat = 0; // how much of your warmth gets out of the suit (suit.js)
+    this.wary = 0; // 0..1: how much it has noticed, for the mark on your screen: half: it stops and turns; all: it has you
   }
 
   get habit() {
@@ -86,7 +91,7 @@ export class Mason extends CaveMason {
 
   _forget() {
     this.parade = this.sighting = this.mark = this.gaze = this.was = this._seek = null;
-    this.blind = this.sure = 0;
+    this.blind = this.sure = this.risk = 0;
   }
 
   bit() {
@@ -101,16 +106,32 @@ export class Mason extends CaveMason {
 
   // ---- what it sees
 
-  /** your light, from where it is */
+  /** nothing but a little warmth: it wonders, it does not come */
+  get faint() {
+    return !(this.light ?? this.sense.lit) && this.heat > 0.04 && this.heat < 0.5;
+  }
+
+  /** your light, your warmth, from where it is */
   _sees(player) {
-    if (!this.sense.lit || player.alive === false || !this.habit) return false;
+    const far = this._far(player);
+    const d = Math.hypot(player.x - this.x, player.y - this.y, player.z - this.z);
+    const on = far > 0 && d < far * 1.5 && !this._losBlocked(player);
+    this.risk = on ? clamp(1 - (d - far) / (0.5 * far)) : 0; // (on the brink of it)
+    return on && d < far;
+  }
+
+  /** from how far away it would notice you now (m) */
+  _far(player) {
+    const light = this.light ?? this.sense.lit;
+    if (player.alive === false || !this.habit || (this.faint && this._t < (this.dull || 0))) return 0;
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     const dz = player.z - this.z;
     const d = Math.hypot(dx, dy, dz);
     const past = (dx * this.hx + dy * this.hy + dz * this.hz) / (d || 1) < -0.35;
-    const far = (this.beam ? MIND.beam : MIND.near * (past ? MIND.behind : 1)) * (0.55 + 0.45 * clamp(this.glare));
-    return d < far && !this._losBlocked(player);
+    const lamp = light ? (this.beam ? MIND.beam : MIND.near * (past ? MIND.behind : 1)) * (0.55 + 0.45 * clamp(this.glare)) : 0;
+    const warm = this.heat > 0.04 ? MIND.warm * (0.3 + 0.7 * clamp(this.heat)) : 0;
+    return Math.max(lamp, warm);
   }
 
   _mark(player, long) {
@@ -127,6 +148,14 @@ export class Mason extends CaveMason {
   _turn(dt, player) {
     const M = this.mark;
     M.t += dt;
+    if (this.faint && M.t > M.long * 0.6) {
+      // (there was something warm. It looks at you, and cannot be sure)
+      M.t -= dt;
+      if ((M.odd = (M.odd || 0) + dt) > 1.8) {
+        this.dull = this._t + 9;
+        M.out = 1;
+      }
+    }
     const J = 3;
     const u = clamp(M.t / (M.long * 0.72)) * J;
     const n = Math.min(J, Math.floor(u));
@@ -141,7 +170,7 @@ export class Mason extends CaveMason {
     if (Math.hypot(...v) < 0.3) v = v.map((a, i) => a + [this.nx, this.ny, this.nz][i] * 0.5); // (not through its own neck)
     const l = Math.hypot(...v) || 1;
     this.gaze = { x: this.x + (v[0] / l) * d, y: this.y + (v[1] / l) * d, z: this.z + (v[2] / l) * d };
-    M.out = this._sees(player) ? 0 : M.out + dt;
+    M.out = this._sees(player) && !(M.out >= 1) ? 0 : M.out + dt;
     if (M.out > 0.3) {
       // the light is gone. It looks at where it was for a moment
       this.mark = null;
@@ -180,6 +209,7 @@ export class Mason extends CaveMason {
     const way = this._ways(player, 60, (j, d) => Math.hypot(nav.px[j] - at.x, nav.py[j] - at.y, nav.pz[j] - at.z) + 0.15 * d);
     this._run(way ? this._line(way, true) : [[this.x, this.y, this.z]], speed, 'seek');
     this.parade.at = { x: at.x, y: at.y, z: at.z };
+    this.parade.after = true; // (it is after something)
   }
 
   /** the light is out, or you are behind a rock: what it was after is not there any more */
@@ -258,6 +288,7 @@ export class Mason extends CaveMason {
     if (!(dt > 0)) return super.update(dt, player, time);
     const h = Math.min(dt, 0.1);
     this.real = player;
+    this._weigh(h);
     const Q = this.parade;
     if (Q?.then === 'act') this.gaze = null;
     else if (Q && Q.then !== 'off' && Q.then !== 'hunt') this._walk(h, player, Q);
@@ -276,6 +307,18 @@ export class Mason extends CaveMason {
       else if (!lit) player = this.was;
     } else if (!Q && !this.inPlay) this._wait(h, player);
     super.update(dt, player, time);
+  }
+
+  /** how much it has noticed of you: it grows at once, and it takes a while to forget */
+  _weigh(dt) {
+    const Q = this.parade;
+    let to = 0;
+    if (Q ? Q.then === 'hunt' : this.inPlay) to = 1 - 0.35 * clamp(this.blind / MIND.hidden);
+    else if (this.mark) to = 0.5 + 0.5 * clamp(this.mark.t / this.mark.long);
+    else if (Q?.pause) to = 0.5;
+    else if (Q && Q.after && (Q.then === 'seek' || Q.then === 'sniff')) to = Q.then === 'seek' ? 0.6 : 0.45 * clamp(0.3 + Q.left / Q.long);
+    else if (Q && this.about) to = Math.max(0.32 * (this.risk || 0), 0.5 * clamp(this.sure / MIND.sure));
+    this.wary += clamp(to - this.wary, -dt * 0.45, dt * (to === 1 ? 6 : 2.4));
   }
 
   /** on its way */
@@ -343,7 +386,7 @@ export class Mason extends CaveMason {
   _wait(dt, player) {
     const H = this.habit;
     if (!H?.every || this._frightT > 0 || player.alive === false || !this.active || this.victory) return;
-    this.rest = (this.rest ?? 6) - dt;
+    this.rest = (this.rest ?? 6) - dt * (this.heat > 0.5 ? 4 : 1); // (it feels you through the dark, and comes)
     if (this.rest > 0) return;
     const g = this.pattern.gaze;
     const went = this.passSoon(player, g.on ? g : { x: 1, y: 0, z: 0 }, MIND.way);

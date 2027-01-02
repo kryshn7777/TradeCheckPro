@@ -25,6 +25,14 @@ export function few(lot = Math.random) {
   return out;
 }
 
+/** ... and from the grotto with the glow-worms down one for the suit as well, beside each of them: in another of the same three places */
+export function suits(torches, lot = Math.random) {
+  return torches.slice(5).map((k) => {
+    const g = Math.floor(k / 3) * 3;
+    return [g, g + 1, g + 2].filter((i) => i !== k)[Math.min(1, Math.floor(lot() * 2))];
+  });
+}
+
 /**
  * The small camps, further and further down, and fewer and fewer things in them: the middle of each, then what (dressing.js, Things.name), how far from the middle (x, z), turned how far,
  * tipped how far (round its own x, then z). Each lies on the ground as it is there.

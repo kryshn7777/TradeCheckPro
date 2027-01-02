@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
-import { Player, wakes } from '../../public/pitch/src/player.js';
+import { P, Player, wakes } from '../../public/pitch/src/player.js';
 import { BOLT, CaveMason, CaveNav, HABITS, SIZE } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
 import { loadCave, loadNav, readKit, readPack, readShapes } from './node-cave.mjs';
@@ -221,6 +221,36 @@ test('a step down does not hurt, a long fall does', () => {
   assert.ok(fall(8) < 100 && fall(8) > 10, `8 m: ${fall(8)}`);
   assert.equal(fall(20), 0);
   return `8 m leaves ${fall(8).toFixed(0)}`;
+});
+
+test('pressed for a moment the launcher throws near, held it throws far; what it does not reach comes back; both are heard', () => {
+  const go = (d, held) => {
+    // a floor, and a wall d metres off
+    const hall = Object.create(c, { dist: { value: (x, y) => y }, normal: { value: (x, y, z, o) => ((o.x = o.z = 0), (o.y = 1), y) }, ray: { value: (x, y, z, dx, dy, dz, far = 99) => (dy < -0.5 ? y / -dy : d < far ? d : Infinity) }, water: { value: [] } });
+    const p = new Player(hall);
+    p.y = 0.3;
+    const heard = [];
+    p.trigger(true, true, 0);
+    for (let t = 0; t < held; t += 1 / 60) {
+      p.trigger(false, true, 1 / 60);
+      p.update(1 / 60, none);
+      heard.push(...p.events.map((e) => e.t));
+    }
+    p.trigger(false, false, 1 / 60);
+    p.update(1 / 60, none);
+    const e = p.events.find((q) => q.t === 'throw');
+    return { hit: !!p.hook?.hit, k: e?.k, heard, v: p.hook?.v };
+  };
+  const tap = go(10, 0.05);
+  const far = go(25, 0.05);
+  const half = go(25, 0.5);
+  const full = go(25, 1.4);
+  assert(tap.hit && tap.k === 0, 'a tap reaches 10 m');
+  assert(!far.hit && !half.hit && full.hit && full.k === 1, 'for 25 m it has to be held to the end');
+  assert(half.k > 0.2 && half.k < 0.6 && full.v > tap.v * 1.5, 'the harder, the faster');
+  assert(!go(P.reach + 3, 1.4).hit, 'no further than the rope');
+  assert(full.heard.includes('draw') && full.heard.filter((t) => t === 'full').length === 1, 'you hear it being pulled, and when it is full');
+  return `${P.near} m, held ${(P.tap + P.draw).toFixed(1)} s: ${P.reach} m`;
 });
 
 test('the Mason can reach every room', () => {

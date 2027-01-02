@@ -77,8 +77,15 @@ export class RopeView {
     if (h) {
       const k = Math.min(1, h.t / h.max);
       const l = Math.min(h.t, h.max);
-      pts = [[A.x, A.y, A.z], [h.ox + h.dx * l, h.oy + h.dy * l, h.oz + h.dz * l]];
-      slack = 0.05 * h.t * (1 - k);
+      const e = [h.ox + h.dx * l, h.oy + h.dy * l, h.oz + h.dz * l];
+      if (h.back) {
+        // it falls, and comes home
+        const m = [h.ox + h.dx * h.max, h.oy + h.dy * h.max, h.oz + h.dz * h.max];
+        for (let i = 0; i < 3; i++) e[i] = [A.x, A.y, A.z][i] + (m[i] - [A.x, A.y, A.z][i]) * k;
+        e[1] -= Math.min(2.6, h.max * 0.16) * Math.sin(Math.PI * k);
+      }
+      pts = [[A.x, A.y, A.z], e];
+      slack = h.back ? 0.25 * k : 0.05 * h.t * (1 - k);
       this.hook.quaternion.setFromUnitVectors(T.set(0, 1, 0), B.set(h.dx, h.dy, h.dz));
     } else {
       pts = [[A.x, A.y, A.z], ...R.pts.map((p) => [p.x, p.y, p.z]).reverse()];
