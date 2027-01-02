@@ -5,8 +5,9 @@
  */
 import * as THREE from 'three';
 import { GRADE } from '../grade.js';
-import { shared, noiseFrom, GORE, CLIFF_SPAN, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, roomLook } from '../rock.js';
-import { lattice, cube, cubes, means, GRIT } from '../grit.js';
+import { shared, noiseFrom, GORE, CLOSE_SPAN, CLOSE_HIGH, AMBIENT, roomLook } from '../rock.js';
+import { lattice, cube, GRIT, PEBBLE } from '../grit.js';
+import { CORNER, SCAN, bands, shadows } from '../corner.js';
 
 /** the lens's own curve (post.js, film), for every material that is drawn straight to the eye */
 const FILM = /* glsl */ `${GRADE}
@@ -32,7 +33,6 @@ export function prepare() {
   if (ready) return;
   ready = true;
   shared.tNoise = cube(lattice(), THREE.RedFormat, false);
-  Object.assign(shared, cubes());
   noiseFrom(NOISE3);
   const C = THREE.ShaderChunk;
   C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', FILM);
@@ -71,26 +71,9 @@ export const sky = {
   uExp: { value: 1 },
 };
 
-/**
- * from one level of detail to the next (tools/pitch/fold.mjs): every corner of a finer level knows which corner of the coarser one it becomes. As you step back it goes there,
- * with its direction, its light and what it is made of. By the time the coarser level takes its place (lots.js) the two are the same surface: nothing to see, nothing to hide
- */
-const MELT = /* glsl */ `
-attribute vec4 aTo; uniform vec3 uHead; uniform vec4 uBand; // (where that happens: from, to, from, to, in metres from the head, the same for both eyes)
-float melted(vec3 p){ float d = distance(p, uHead), l = mod(aTo.w * 65535. + .5, 256.); return l < 1. ? smoothstep(uBand.x, uBand.y, d) : l < 2. ? smoothstep(uBand.z, uBand.w, d) : 0.; }`;
-
 const VERT = /* glsl */ `
-attribute vec4 aPos, aNor, aLight, aMix;
-uniform vec3 uLo, uSize;
-attribute vec4 aToN, aToL, aToM;
-${MELT}
-varying highp vec3 vW, vE; varying vec3 vN; varying vec4 vLight, vMix, vK, vAir, vSlow;
-#ifdef CRYSTAL
-flat varying vec3 vAx;
-#endif
-#ifdef SHOW
-varying float vLevel;
-#endif
+${CORNER}
+varying highp vec3 vW, vE; varying vec3 vN; varying vec4 vAir, vSlow;
 uniform vec3 uLampPos, uLampDir, uLampCol, uAmb, uSun; uniform float uTime, uMist, uSunOn, uLampOn; uniform vec4 uFall;
 ${NOISE3}
 #ifdef LITE
@@ -116,17 +99,7 @@ vec4 haze(vec3 o, vec3 p){
   return vec4(L, T);
 }
 void main(){
-  vec3 p = uLo + aPos.xyz * uSize; float k = aPos.w * 65535. + .5, b = floor(k / 256.);
-  float m = melted(p); p = mix(p, uLo + aTo.xyz * uSize, m); vN = mix(aNor.xyz, aToN.xyz, m); vLight = mix(aLight, aToL, m); vMix = mix(aMix, aToM, m);
-  #ifdef SHOW
-  vLevel = floor(mod(aTo.w * 65535. + .5, 256.));
-  #endif
-  vW = p; vE = p - cameraPosition; // (small numbers near the eye: what is asked of them from one point on the glass to the next comes out clean)
-  float kd = floor(mod(k, 256.) / 64. + .002), w = mix(aNor.w, aToN.w, m);
-  vK = vec4(kd + (mod(k, 256.) - kd * 64.) / 91., kd > 1.5 ? max(w, 0.) : 0., (mix(b, floor((aTo.w * 65535. + .5) / 256.), m) - 128.) / 127., kd > 1.5 ? 0. : w); // (what is left over: which loose stone, stones.js)
-  #ifdef CRYSTAL
-  vAx = aMix.xyz * 2. - 1. + (vec3(b, aNor.w * 127. + 127., aMix.w * 255.) - vec3(128., 127., 128.)) / 32385.;
-  #endif
+  vec3 p = corner(vN); vW = p; vE = p - cameraPosition; // (small numbers near the eye: what is asked of them from one point on the glass to the next comes out clean)
   vAir = haze(cameraPosition, p); vSlow = vec4(n31(p * .31), n31(p * .6 + 7.), n31(p * vec3(.9, .28, .9) + 3.), n31(p * 1.7)); // (what changes over metres is asked for once a corner)
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
@@ -171,9 +144,8 @@ float ggx(float nh, float nl, float nv, float r){ float a = r * r, a2 = a * a, d
 
 const ROCK = /* glsl */ `
 precision highp sampler2DArray;
-uniform mediump sampler2DArray tMC, tMN, tDC, tDN;
+uniform mediump sampler2DArray tDC, tDN;
 uniform vec3 uTint, uTintA, uTintB, uDrip; uniform float uWater, uWetK, uPix;
-uniform vec4 uLay, uLayS; // a, b, before, after: which cliff, and one over its size
 uniform vec4 uClo, uCloS; // close, floor, extra
 uniform vec3 uKs; // how much of each
 uniform vec3 uMeC, uMeD, uMeF; // the colour of the cliff, of the stone close by, of the floor, each as a whole
@@ -237,18 +209,8 @@ void hide(vec3 l){
   gSelf = 1. - smoothstep(.03, .26, o) * .88 * min(1., pH * 40.);
 }
 #endif
-/** a stone that lies there by itself. Each is a rock of its own: its colour, its bands, its vein or its grains all come out of the noise, none out of a picture */
-vec3 pebble(float id, highp vec3 p, float far, out vec3 b, out mediump vec2 ra, out float h){
-  vec3 r = fract(id * vec3(.6180340, .7548777, .5698403) + .13), ax = normalize(fract(id * vec3(.137, .731, .419) + .2) - .5 + vec3(.01, .02, .03));
-  vec4 g = grit(p + r * 3., 1.9), f = grit(p + r.zxy * 5., 8.3); float run = dot(vW, ax) + g.r * .035;
-  vec3 own = mix(uMeF, uMeD, .25 + .7 * r.x), c = mix(vec3(dot(own, vec3(.33))), own, .30 + .55 * r.y) * (.50 + .95 * fract(id * .377 + .3)); c = mix(c, c * vec3(1.12, .97, .84), step(.78, fract(id * .271)) * .6);
-  if (r.z < .24) c *= .80 + .42 * smoothstep(.3, .7, n31(vec3(run * 60. + g.r * 2., id, r.x * 9.)));
-  else if (r.z < .36) c = mix(c * (.8 + .4 * g.r), vec3(.42, .40, .36), .6 * smoothstep(.06, .03, abs(fract(run * 6. + r.x) - .5)));
-  else c *= (.72 + .56 * smoothstep(.34, .66, f.r)) * mix(1., .62, smoothstep(.62, .76, n31(vW * 190. + id)) * step(.62, r.z));
-  c *= mix(vec3(1.), vec3(.62, .56, .48), .8 * smoothstep(.35, -.35, gN.y + (g.r - .5))); // (earth still on its underside)
-  c *= .68 + .62 * g.r; c = mix(c, c * vec3(1.02, .76, .55), .45 * smoothstep(.66, .86, g.r + r.y * .2)); // (rust, here and there)
-  b = -g.gba * .30 - f.gba * .26; h = g.r * .6 + f.r * .4; ra = vec2(.72 + .24 * f.r, .55 + .45 * smoothstep(.1, .55, h)); return c;
-}
+${PEBBLE}
+${SCAN}
 vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   float ln; gX = dx; gY = dy; highp vec3 gp = SLANT * vW;
   // one picture point for one point on the glass, between what it is along and across the slope
@@ -256,6 +218,9 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   mediump vec3 bump = vec3(0); mediump vec4 c = vec4(0); mediump vec2 ra = vec2(.8, 1.), r1;
   float drip = step(1.5, vK.x), loose = vK.x > .008 && vK.x < .9 ? vK.x * 2.9 : 0., lie = smoothstep(.66, .86, gN.y), fl = vMix.y * lie, ex = vMix.z, top = vMix.z * smoothstep(.74, .92, gN.y), seam = abs(vK.z), relief = .5, soft = 0., q0, q1;
   vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
+  #ifdef KIT
+  c.rgb = scan(gp, far, bump, ra, relief) * tint; loose = 0.;
+  #else
   if (loose == 0. && drip < .5 && max(fl, top) > .03) ground();
   // (depth is seen in the torch's light only, and given up where that ends)
   if (uRich > 1.5 && far < DEEP && drip < .5 && loose == 0. && lit > NIGHT * 2.){
@@ -313,9 +278,10 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
     c.rgb *= mix(1., (.66 + .66 * g.r) * (.72 + .56 * f.r), k * .55 * fl); bump -= (g.gba * .30 + f.gba * .34) * k * .6 * fl; ra.y *= mix(1., smoothstep(-.15, .45, g.r * .5 + f.r * .5), k * .5); relief += (f.r - .5) * .18 * k;
   }
   if (cal > .03){ // what water has left there
-    vec3 b; float r, v, h; vec3 k = calcite(gp, far, b, r, v, h); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip * .60 * (1. + .25 * clamp(vK.w, 0., 1.) + .4 * clamp(vK.w, -1., 0.));
+    vec3 b; float r, v, h; vec3 k = calcite(gp, far, b, r, v, h); k = mix(vec3(dot(k, vec3(.33))), k, uDrip.x * .6 + .4) * uDrip * .34 * (1. + .25 * clamp(vK.w, 0., 1.) + .4 * clamp(vK.w, -1., 0.));
     c.rgb = mix(c.rgb, k, cal); bump = mix(bump, b, cal); ra = mix(ra, vec2(r, v), cal); relief = mix(relief, h, cal); soft = cal;
   }
+  #endif
   c.rgb *= .84 + .30 * vSlow.x;
   float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
   float wet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - soft * smoothstep(.72, .56, run)), under = smoothstep(.05, -.12, vW.y - uWater);
@@ -331,7 +297,12 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   float ao = vLight.a * mix(.35, 1., cav), nv = max(dot(n, V), .03);
   if (T.r + T.g > 0.) hide(l); T *= gSelf; ln = max(dot(n, l), 0.);
   float fr = pow(1. - nv, 4.); vec3 sum = vec3(0);
-  vec3 base = (vLight.rgb * vLight.rgb * 4. * (.72 + .28 * max(dot(n, gN), 0.)) * mix(1., cav, .6) + bounce(vW, n) * mix(ao, 1., .06));
+  #ifdef KIT
+  #define WAY_ * max(.2, 1. + 1.2 * dot(n, vFrom))
+  #else
+  #define WAY_
+  #endif
+  vec3 base = (vLight.rgb * vLight.rgb * 4. WAY_ * (.72 + .28 * max(dot(n, gN), 0.)) * mix(1., cav, .6) + bounce(vW, n) * mix(ao, 1., .06));
   sum += base * c.rgb * mix(1., cav, .15) + base * (.35 + 1.2 * fr) * (1. - rough) * (.04 + .5 * fr * (1. - rough));
   if (T.r + T.g > 0.){
     vec3 h = normalize(l + V); float F = .04 + .96 * pow(1. - max(dot(h, V), 0.), 5.), keep = mix(1., cav, .7) * mix(1., vLight.a, .35);
@@ -349,6 +320,9 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
 }
 void main(){
   vec3 V = cameraPosition - vW, dx = dFdx(vE), dy = dFdy(vE); float far = length(V); V /= far; gN = normalize(vN);
+  #ifdef KIT
+  gN = normalize(turned(vQ, texture(tKN, vUv).xyz * 2. - 1.004));
+  #endif
   vec3 l; float ln; vec3 T = torch(gN, l, ln), b = vLight.rgb * vLight.rgb * 4. + bounce(vW, gN) * mix(vLight.a, 1., .06); vec3 own = mix(uMeC, uMeF, step(.5, vMix.y)) * uTint * .62; float lit = reach(T, b, own);
   vec3 sum = (b * .9 + T * max(ln, 0.) * .3183) * own; if (lit > NIGHT) sum = mix(sum, stone(V, far, dx, dy, T, l, lit), min(1., lit / NIGHT - 1.));
   // under still water the red goes first, then the rest
@@ -393,27 +367,34 @@ void main(){
 }`;
 
 /** everything the rooms are made of, for lots.js. `fine`: a PC draws it; n: steps through the mist */
-export function looks(stone, cave, tier, renderer) {
+export function looks(stone, cave, tier) {
   const n = { AIR_N: tier.mist, ...(tier.full ? {} : { LITE: 1 }) };
-  const mean = means(renderer, stone.u);
+  const mean = stone.means;
+  Object.assign(shared, stone.cubes);
   const inv = (v) => 1 / v;
   if (!tier.full) for (const t of Object.values(stone.u)) t.value.anisotropy = Math.min(4, t.value.anisotropy); // (each of these costs four looks at a picture, on a slope)
-  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 }, uRich: { value: 2 }, uBias: { value: 0.00025 }, uHead: { value: new THREE.Vector3() }, uBand: { value: new THREE.Vector4(1, 2, 3, 4) }, uEase: { value: new THREE.Vector2(1, 1) } };
+  const base = { ...shared, ...sky, uShadePx: { value: 1.6 / tier.shadow }, uPix: { value: 0.0006 }, uBias: { value: 0.00025 }, ...bands() };
   const made = (fragmentShader, defines, uniforms) => Object.assign(new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, defines: { ...n, ...(tier.show ? { SHOW: 1 } : {}), ...defines }, uniforms: { ...base, uGrow: { value: 1 }, ...uniforms } }), { userData: { eye: true } }); // (toEye has nothing to add)
+  /** what belongs to a room, whatever of its stone is drawn */
+  const own = (room) => {
+    const k = roomLook(room, cave.rooms);
+    const L = room.look;
+    return {
+      ...stone.u, ...k.u,
+      uClo: { value: new THREE.Vector4(L.d, L.floor, L.extra, 0) }, uCloS: { value: new THREE.Vector4(...[L.d, L.floor, L.extra].map((q) => inv(CLOSE_SPAN[q])), 0) },
+      uHigh: { value: new THREE.Vector3(...[L.d, L.floor, L.extra].map((q) => CLOSE_HIGH[q])) },
+      uKs: { value: new THREE.Vector3(k.kd, k.ka, k.kb) },
+      uMeC: { value: mean[0][L.a].all }, uMeD: { value: mean[1][L.d].all }, uMeF: { value: mean[1][L.floor].all },
+      uRaA: { value: mean[0][L.a].ramp }, uRaB: { value: mean[0][L.b].ramp }, uRaC: { value: mean[0][k.before].ramp }, uRaD: { value: mean[0][L.b].ramp },
+    };
+  };
+  const sizes = { DIG: tier.fine ? 16 : 6, SHY: tier.fine ? 6 : 2, DEEP: tier.fine ? '7.5' : '5.', GRIT: tier.fine ? '7.' : '4.' };
   return {
     base,
+    /** the scanned rocks of a room (kit.js); list: which of them, and how finely */
+    kit: (room, kit) => (list) => Object.assign(made(ROCK, { KIT: 1, ...sizes }, { ...own(room), ...kit.u, ...list }), { name: `kit:${room.id}` }),
     rock(room, lo, size) {
-      const k = roomLook(room, cave.rooms);
-      const L = room.look;
-      const m = made(ROCK, { ...(L.flow > 0 ? { FLOW: 1 } : {}), DIG: tier.fine ? 16 : 6, SHY: tier.fine ? 6 : 2, DEEP: tier.fine ? '7.5' : '5.', GRIT: tier.fine ? '7.' : '4.' }, {
-        ...stone.u, ...k.u, uLo: { value: lo }, uSize: { value: size },
-        uLay: { value: new THREE.Vector4(L.a, L.b, k.before, L.b) }, uLayS: { value: new THREE.Vector4(...[L.a, L.b, k.before, L.b].map((q) => inv(CLIFF_SPAN[q]))) },
-        uClo: { value: new THREE.Vector4(L.d, L.floor, L.extra, 0) }, uCloS: { value: new THREE.Vector4(...[L.d, L.floor, L.extra].map((q) => inv(CLOSE_SPAN[q])), 0) },
-        uHigh: { value: new THREE.Vector3(...[L.d, L.floor, L.extra].map((q) => CLOSE_HIGH[q])) },
-        uKs: { value: new THREE.Vector3(k.kd, k.ka, k.kb) },
-        uMeC: { value: mean[0][L.a].all }, uMeD: { value: mean[1][L.d].all }, uMeF: { value: mean[1][L.floor].all },
-        uRaA: { value: mean[0][L.a].ramp }, uRaB: { value: mean[0][L.b].ramp }, uRaC: { value: mean[0][k.before].ramp }, uRaD: { value: mean[0][L.b].ramp },
-      });
+      const m = made(ROCK, { ...(room.look.flow > 0 ? { FLOW: 1 } : {}), ...sizes }, { ...own(room), uLo: { value: lo }, uSize: { value: size } });
       m.name = `rock:${room.id}`;
       return m;
     },
@@ -422,12 +403,6 @@ export function looks(stone, cave, tier, renderer) {
       m.name = 'crystal';
       return m;
     },
-    depth(lo, size) {
-      return new THREE.ShaderMaterial({
-        uniforms: { uLo: { value: lo }, uSize: { value: size }, uHead: base.uHead, uBand: base.uBand },
-        vertexShader: `attribute vec4 aPos; uniform vec3 uLo, uSize; ${MELT}\nvoid main(){ vec3 p = uLo + aPos.xyz * uSize; gl_Position = projectionMatrix * viewMatrix * vec4(mix(p, uLo + aTo.xyz * uSize, melted(p)), 1.); }`,
-        fragmentShader: '#include <packing>\nvoid main(){ gl_FragColor = packDepthToRGBA(gl_FragCoord.z); }',
-      });
-    },
+    ...shadows(base),
   };
 }

@@ -2,7 +2,7 @@
  * PITCH - stones.js: loose stones on the ground. A picture of gravel is flat; these are not. Each is the shape of a real stone (shapes.js), turned, stretched a little and laid down
  * where the ground is level enough and dry: more of them where a wall is near (that is where they fell from), small ones in drifts between. What lies in a river is round.
  *   scatter   where they lie: done once, by tools/pitch/light.mjs, and written down as twenty-eight bytes a stone
- *   grow      the stones themselves, out of that list: done when a room is loaded (vr/load.js). So thousands of them cost next to nothing to fetch and no draw call of their own
+ *   grow      the stones themselves, out of that list: done when a room is loaded (load.js). So thousands of them cost next to nothing to fetch and no draw call of their own
  * They write the same twenty bytes a corner as bake.py: position, kind, normal, light, what it is made of. The low bits of the kind say which stone it is: its colour comes from that.
  */
 import { BROKEN, HEAD, DATA } from './shapes.js';

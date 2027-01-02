@@ -1,4 +1,4 @@
-/** PITCH - blobs.mjs: how the cave's files are written (public/pitch/data/*.bin.gz); src/rooms.js, src/vr/load.js and node-cave.mjs read them. */
+/** PITCH - blobs.mjs: how the cave's files are written (public/pitch/data/*.bin.gz); src/cave.js, src/load.js and node-cave.mjs read them. */
 import zlib from 'node:zlib';
 
 /** a room's file: how long the heading is, the heading, then one piece after the other */

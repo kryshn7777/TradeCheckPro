@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { Player, wakes } from '../../public/pitch/src/player.js';
 import { BOLT, CaveMason, CaveNav, HABITS, SIZE } from '../../public/pitch/src/mason-sim.js';
 import { descend } from './bot.mjs';
-import { loadCave, loadNav, readPack } from './node-cave.mjs';
+import { loadCave, loadNav, readKit, readPack, readShapes } from './node-cave.mjs';
 import { gait } from '../../public/pitch/src/crawl.js';
 import { shape, round, WAYS, REACH } from '../../public/pitch/src/ears.js';
 import { Parcels, Runoff } from '../../public/pitch/src/water-sim.js';
@@ -22,10 +22,12 @@ import { MeshoptDecoder } from '../../public/abyssal-tether-3d/vendor/three/addo
 registerHooks({ resolve: (name, ctx, next) => (name === 'three' ? { url: new URL('../../public/abyssal-tether-3d/vendor/three/three.module.min.js', import.meta.url).href, shortCircuit: true } : next(name, ctx)) });
 const THREE = await import('three');
 const { RUN, SHORE, Crowd, End } = await import('../../public/pitch/src/end.js');
-const { open } = await import('../../public/pitch/src/vr/load.js');
+const { open } = await import('../../public/pitch/src/load.js');
 
 const c = loadCave();
-const WIDE = Number(/export const WIDE = ([\d.]+)/.exec(fs.readFileSync(new URL('../../public/pitch/src/vr/lots.js', import.meta.url), 'utf8'))[1]);
+const bare = loadCave(true); // (its walls alone, without the scanned rocks before them)
+
+const WIDE = Number(/export const WIDE = ([\d.]+)/.exec(fs.readFileSync(new URL('../../public/pitch/src/lots.js', import.meta.url), 'utf8'))[1]);
 const net = loadNav();
 const nav = CaveNav.from(c, net);
 const none = { fx: 0, fz: 0 };
@@ -49,12 +51,12 @@ test('ten rooms, and two for the end, each below the one before, each with its m
   let all = 0;
   for (const [i, r] of c.rooms.entries()) {
     if (i) assert.ok(r.guide[0][1] < c.rooms[i - 1].guide[0][1], r.id);
-    const m = readPack(r.id);
+    const m = readPack(`rooms/${r.id}`);
     const T = m.head.chunks.reduce((a, k) => a + k[1], 0) / 3;
     all += T;
-    assert.ok(T > 40000 && T < 600000, `${r.id}: ${T} triangles`);
+    assert.ok(T > 20000 && T < 400000, `${r.id}: ${T} triangles`);
   }
-  return `${(all / 1e6).toFixed(2)} million triangles`;
+  return `${(all / 1e6).toFixed(2)} million triangles, without the rocks`;
 });
 
 test('start and exit are in the open', () => {
@@ -72,19 +74,17 @@ test('start and exit are in the open', () => {
 
 test('the download stays small', () => {
   const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((a, e) => a + (e.isDirectory() ? size(`${d}/${e.name}`) : fs.statSync(`${d}/${e.name}`).size), 0);
-  const vr = size(new URL('../../public/pitch/data/vr', import.meta.url).pathname) / 2 ** 20; // (a headset loads these in place of the other rooms, never both)
-  const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20 - vr;
+  const mb = size(new URL('../../public/pitch', import.meta.url).pathname) / 2 ** 20; // (a screen and a headset load the same cave)
   assert.ok(mb < 130, `${mb.toFixed(1)} MB`);
-  assert.ok(vr < 62, `${vr.toFixed(1)} MB of rooms for a headset`);
-  // what one waits for: the small pictures, the first two rooms, the shape of it all (the big pictures come later, the other rooms on the way)
+  // what one waits for: the pictures, the first two rooms, the shape of it all (the large pictures come later, and only on a strong computer; the other rooms on the way)
   const of = (f) => fs.statSync(new URL(`../../public/pitch/${f}`, import.meta.url)).size / 2 ** 20;
   const tex = fs.readdirSync(new URL('../../public/pitch/assets/tex', import.meta.url)).filter((f) => !/2\.ktx2$/.test(f));
-  const first = tex.reduce((a, f) => a + of(`assets/tex/${f}`), 0) + ['field', 'nav', 'mouth', 'choke'].reduce((a, f) => a + of(`data/${f}.bin.gz`), 0);
-  assert.ok(first < 48, `${first.toFixed(1)} MB before one can start`);
-  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start, a headset's rooms ${vr.toFixed(1)} MB`;
+  const first = [...tex.map((f) => `assets/tex/${f}`), ...['field', 'nav', 'kit', 'rooms/mouth', 'rooms/choke', 'kit/mouth', 'kit/choke'].map((f) => `data/${f}.bin.gz`)].reduce((a, f) => a + of(f), 0);
+  assert.ok(first < 58, `${first.toFixed(1)} MB before one can start`);
+  return `${mb.toFixed(1)} MB in all, ${first.toFixed(1)} MB before one can start`;
 });
 
-/** some corners of the rock itself, [ground, walls and roof]: 95 % of them are no further than this from the field */
+/** some corners of the skin, [ground, walls and roof]: how far they are from the walls as the field knows them, 95 % of them no further than this */
 const away = ({ min, max }, bytes, ix, chunks, every) => {
   const p = new Uint16Array(bytes.buffer);
   const up = new Int8Array(bytes.buffer);
@@ -92,16 +92,16 @@ const away = ({ min, max }, bytes, ix, chunks, every) => {
   for (const q of chunks)
     for (let i = q[0]; i < q[0] + q[1]; i += every) {
       const v = ix[i];
-      if (!bytes[v * 20 + 6]) l[up[v * 20 + 9] > 100 ? 0 : 1].push(Math.abs(c.dist(...[0, 1, 2].map((a) => min[a] + (p[v * 10 + a] / 65535) * (max[a] - min[a])))));
+      if (!bytes[v * 20 + 6]) l[up[v * 20 + 9] > 100 ? 0 : 1].push(Math.abs(bare.dist(...[0, 1, 2].map((a) => min[a] + (p[v * 10 + a] / 65535) * (max[a] - min[a])))));
     }
   return l.map((o) => o.sort((a, b) => a - b)[Math.floor(o.length * 0.95)]);
 };
 
-test("a headset's rooms: light, whole, and the same rock", () => {
+test('the rooms: light, whole, and the same rock one bumps into', () => {
   const most = [0, 0, 0];
   const off = [-9, -9];
   for (const r of c.rooms) {
-    const m = readPack(`vr/${r.id}`);
+    const m = readPack(`rooms/${r.id}`);
     const { verts: n, index, chunks } = m.head;
     const v = new Uint8Array(n * 20);
     const ix = new Uint32Array(index);
@@ -110,19 +110,53 @@ test("a headset's rooms: light, whole, and the same rock", () => {
     for (let i = 0; i < index; i++) if (ix[i] >= n) assert.fail(`${r.id}: a corner that is not there`);
     const T = [1, 8, 10].map((k) => chunks.reduce((a, q) => a + q[k], 0) / 3);
     T.forEach((t, k) => (most[k] = Math.max(most[k], t)));
-    assert.ok(T[0] > 2e5 && T[0] < 3.9e5 && T[1] < T[0] * 0.55 && T[2] < T[1] * 0.62, `${r.id}: ${T}`);
+    assert.ok(T[0] > 3e4 && T[0] < 2.9e5 && T[1] < T[0] * 0.7 && T[2] < T[1] * 0.8, `${r.id}: ${T}`);
     for (const q of chunks) for (const [a, b] of [[0, 1], [7, 8], [9, 10]]) assert.ok(q[1] > 0 && q[a] + q[b] <= index, `${r.id}: a cell outside its list`);
-    // how far the rock one sees is from the rock one bumps into, against the rooms of the screen version: the ground the same, walls by what relief.mjs cuts into them
-    const full = readPack(r.id);
-    const was = away(full.head, Uint8Array.from(full.at('v', Uint8Array)), full.at('i', Uint32Array), full.head.chunks.filter((q) => !q.at(-1)), 30);
-    away(m.head, v, ix, chunks.filter((q) => !q[6]), 30).forEach((d, k) => (off[k] = Math.max(off[k], d - was[k])));
+    away(m.head, v, ix, chunks.filter((q) => !q[6]), 30).forEach((d, k) => (off[k] = Math.max(off[k], d)));
   }
   const cm = off.map((d) => (d * 100).toFixed(1));
-  assert.ok(off[0] < 0.045 && off[1] < 0.065, `the ground ${cm[0]} cm, the walls ${cm[1]} cm further from where one bumps into them`);
-  const t = readPack('vr/things');
+  assert.ok(off[0] < 0.2 && off[1] < 0.4, `the ground ${cm[0]} cm, the walls ${cm[1]} cm from where one bumps into them`); // (the walls step back: before them stand the rocks)
+  const t = readPack('rooms/things');
   const l = t.at('i', Uint32Array);
   for (const [k, [a, b, n]] of Object.entries(t.head.parts)) for (let i = a; i < a + b; i++) if (l[i] >= n) assert.fail(`${k}: a corner that is not there`);
-  return `at most ${most.map((x) => `${(x / 1e3).toFixed(0)}k`).join(' / ')} triangles near / further / far; the ground ${cm[0]} cm and the walls ${cm[1]} cm further off than on a screen`;
+  return `at most ${most.map((x) => `${(x / 1e3).toFixed(0)}k`).join(' / ')} triangles near / further / far; the ground ${cm[0]} cm and the walls behind the rocks ${cm[1]} cm off`;
+});
+
+test('the scanned rocks: all there, whole, solid, out of the way, and from everywhere it is known which of them one can see', () => {
+  const shapes = readShapes();
+  assert.equal(shapes.length, 32);
+  for (const s of shapes) {
+    assert.ok(s.lods.every((l, k) => l.length && (!k || l.length < s.lods[k - 1].length * 0.6)), `${s.name}: ${s.lods.map((l) => l.length / 3)}`);
+    for (const l of s.lods) for (const v of l) for (const x of s.p(v)) assert.ok(Math.abs(x) <= 0.62, s.name);
+  }
+  let all = 0;
+  const out = [];
+  const way = net.way;
+  for (const [no, r] of c.rooms.entries()) {
+    const k = readKit(r.id);
+    all += k.rocks.length;
+    assert.ok(k.rocks.length > 1000 && k.rocks.length < 7000, `${r.id}: ${k.rocks.length} rocks`);
+    assert.ok(k.cells > 100 && k.left === 0, `${r.id}: nobody knows what is seen from where (${k.cells} cells, ${k.left} bytes too many)`);
+    const skin = (i) => (c.rooms[i] ? readPack(`rooms/${c.rooms[i].id}`).head.chunks.length : 0);
+    const have = [no - 1, no, no + 1].flatMap((i) => (c.rooms[i] ? [readKit(c.rooms[i].id).rocks.length, skin(i)] : [0, 0]));
+    assert.ok(k.parts.every((p, i) => p === have[i]), `${r.id}: made for other rocks: ${k.parts} and there are ${have}`);
+    k.rocks.forEach((q, i) => {
+      const s = shapes[q.shape];
+      const l = s.lods[2];
+      for (let j = (i * 7) % 5; j < l.length; j += 23) {
+        const p = q.out(s.p(l[j]));
+        const d = c.dist(...p);
+        out.push(d);
+      }
+    });
+  }
+  out.sort((a, b) => a - b);
+  const hang = out[Math.floor(out.length * 0.98)];
+  assert.ok(hang < 0.16, `some of a rock stands ${hang.toFixed(2)} m before what one can touch`);
+  let close = 9;
+  for (let i = 0; i < way.length; i += 3) close = Math.min(close, c.dist(way[i], way[i + 1], way[i + 2]));
+  assert.ok(close > 0.55, `a rock in the way: ${close.toFixed(2)} m`);
+  return `${all} rocks out of ${shapes.length} scans; 98 % of them no more than ${(hang * 100).toFixed(0)} cm before what one touches; on the way never less than ${close.toFixed(2)} m from any`;
 });
 
 test('the main menu of The Lantern leads here, and back', () => {
@@ -313,7 +347,7 @@ test('a level of detail turns into the next without a seam: its corners where th
   let all = 0;
   let wide = 0;
   for (const r of c.rooms) {
-    const { head, at } = readPack(`vr/${r.id}`);
+    const { head, at } = readPack(`rooms/${r.id}`);
     const m = new Uint8Array(head.verts * 4);
     MeshoptDecoder.decodeVertexBuffer(m, head.verts, 4, at('m', Uint8Array));
     const ix = new Uint32Array(head.index);
@@ -360,7 +394,7 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
   const doubt = [];
   for (const [z, r] of c.rooms.entries()) {
     // (as the headset has it: with the loose stones, which are made when the room is loaded)
-    const { head, ix, pos } = open(readPack(`vr/${r.id}`), MeshoptDecoder);
+    const { head, ix, pos } = open(readPack(`rooms/${r.id}`), MeshoptDecoder);
     const P = new Uint16Array(pos.buffer);
     const q = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
     // (corners in the same place are one)
@@ -408,7 +442,7 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
   for (const { z, k, p } of doubt) {
     let d = 1e9;
     for (const o of [z - 1, z + 1].filter((o) => c.rooms[o])) {
-      const { head, at } = readPack(`vr/${c.rooms[o].id}`);
+      const { head, at } = readPack(`rooms/${c.rooms[o].id}`);
       const V = new Uint8Array(head.verts * 20);
       MeshoptDecoder.decodeVertexBuffer(V, head.verts, 20, at('v', Uint8Array));
       const P = new Uint16Array(V.buffer);
@@ -425,9 +459,8 @@ test('no rock hangs in the air, and none is a mere scrap: every boulder and ever
 test('the waterfall: what comes down arrives, nothing is lost, it stays within its bed and its time', () => {
   const b = readPack('fall');
   const { lip, n, cell, x0, z0 } = b.head;
-  for (const [kind, most] of [['flat', 2400], ['vr', 760]]) {
-    const ground = b.at(`${kind}Ground`, Float32Array);
-    const run = new Runoff(n, cell, x0, z0, ground, b.at(`${kind}Water`, Float32Array));
+  for (const most of [2400, 760]) {
+    const run = new Runoff(n, cell, x0, z0, b.at('ground', Float32Array), b.at('water', Float32Array));
     const fall = new Parcels(most, lip, (x, y, z) => c.dist(x, y, z), run);
     fall.fill();
     const before = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
@@ -439,7 +472,7 @@ test('the waterfall: what comes down arrives, nothing is lost, it stays within i
     const after = run.h.reduce((a, v) => a + v, 0) * cell * cell + run.out;
     assert.ok(run.h.every((h) => h >= 0 && h < 1.2), 'a depth that cannot be');
     assert.ok(fall.struck > fell, 'nothing arrives');
-    assert.ok(after - before > 0.02 && after - before < 0.4, `${kind}: ten seconds brought ${(after - before).toFixed(3)} m3`); // (14 litres a second)
+    assert.ok(after - before > 0.02 && after - before < 0.4, `${most}: ten seconds brought ${(after - before).toFixed(3)} m3`); // (14 litres a second)
     for (let i = 0; i < most; i++) assert.ok([0, 1, 2].every((k) => Number.isFinite(fall.p[i * 4 + k])), 'a parcel that is nowhere');
     const wet = run.h.filter((h) => h > 0.004).length * cell * cell;
     assert.ok(wet > 6 && wet < 45, `${wet} m2 under water`);

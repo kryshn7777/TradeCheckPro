@@ -212,13 +212,3 @@ export function around(renderer, scene, rooms, hide, w) {
   uMist.value = mist;
   return t.texture;
 }
-
-/** what two eyes (or one) can see, as three's frusta */
-export function frusta(list, out) {
-  list.forEach(([proj, world], i) => {
-    out[i] ||= new THREE.Frustum();
-    out[i].setFromProjectionMatrix(M.copy(world).invert().premultiply(proj));
-  });
-  out.length = list.length;
-  return out;
-}

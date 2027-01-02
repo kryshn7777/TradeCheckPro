@@ -1,9 +1,10 @@
 /**
- * PITCH - light.mjs: the rooms again, light enough for a headset (public/pitch/data/vr/*.bin.gz). Run after bake.py:
+ * PITCH - light.mjs: the rooms as the game has them, light enough for a headset (public/pitch/data/rooms/*.bin.gz). Run after bake.py:
  *   python3 tools/pitch/heights.py WORK && npm i --no-save meshoptimizer && WORK=... node tools/pitch/light.mjs [room ...]
  * Out of each room's finished mesh: finer where one comes near, with the relief of the scans (relief.mjs); where the loose stones lie (stones.js); three levels of detail, each folded out
  * of the one before (fold.mjs) and with corners of its own. Every corner of a finer level knows which corner of the coarser one it becomes: the headset (vr/look.js) leads it
  * there as you step back, and by the time a cell of three metres changes over, the two are the same. No cracks, nothing that jumps, nothing to hide. Packed with meshopt's codec.
+ * Twice: after the first time cover.py puts the rocks before it and sight.py looks what can still be seen of it; with --seen only that is kept.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,15 +21,15 @@ import { pack } from './blobs.mjs';
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
 const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump', 'river', 'hall'];
 const CELL = 3; // metres
-const MANY = [200e3, 70e3, 24e3]; // triangles of a room's rock, near / over there / far
+const MANY = [110e3, 40e3, 15e3]; // triangles of a room's skin, near / over there / far: most of it lies behind the scanned rocks (cover.py)
 await Promise.all([S.ready, E.ready]);
 const heights = new Float32Array(Uint8Array.from(fs.readFileSync(path.join(process.env.WORK, 'heights.bin'))).buffer);
 const SPANS = { cliff: [10, 8.14, 5, 9], close: [2, 2.7, 2, 2, 2.16, 3, 1.8] }; // (rock.js: CLIFF_SPAN, CLOSE_SPAN)
-const cave = loadCave();
+const cave = loadCave(true);
 const wake = wakes(cave);
 
 function open(id) {
-  const b = zlib.gunzipSync(fs.readFileSync(path.join(DATA, `${id}.bin.gz`)));
+  const b = zlib.gunzipSync(fs.readFileSync(path.join(DATA, '../../../tools/pitch/raw', `${id}.bin.gz`))); // (bake.py's)
   const n = b.readUInt32LE(0);
   const head = JSON.parse(b.subarray(4, 4 + n));
   const at = (k) => b.subarray(4 + n + head.at[k][0], 4 + n + head.at[k][0] + head.at[k][1]);
@@ -37,8 +38,8 @@ function open(id) {
 
 function write(id, head, blobs) {
   const z = pack(head, blobs);
-  fs.mkdirSync(path.join(DATA, 'vr'), { recursive: true });
-  fs.writeFileSync(path.join(DATA, 'vr', `${id}.bin.gz`), z);
+  fs.mkdirSync(path.join(DATA, 'rooms'), { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'rooms', `${id}.bin.gz`), z);
   return z.length;
 }
 
@@ -80,7 +81,8 @@ function things() {
   write('things', head, { i: Uint32Array.from(all) });
 }
 
-const asked = process.argv.slice(2);
+const asked = process.argv.slice(2).filter((a) => a[0] !== '-');
+const only = process.argv.includes('--seen');
 if (!asked.length || asked.includes('things')) things();
 for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   const { head, at } = open(id);
@@ -115,6 +117,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     };
     for (const c of head.chunks)
       for (let i = c[0]; !c[6] && i < c[0] + c[1]; i += 3) {
+        if (kind[I[i]] === 1) continue; // (the boulders: the kit's own stand there, whole. cover.py)
         const t = [own(I[i]), own(I[i + 1]), own(I[i + 2])];
         if (t[0] !== t[1] && t[1] !== t[2] && t[2] !== t[0]) rock.push(...t);
       }
@@ -152,6 +155,22 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   };
   const N0 = N;
   const more = relief({ P, A, kind, seam, thin, T: rock, lock, H: heights, look: room.look, before: cave.rooms[Math.max(0, room.index - 1)].look.b, spans: SPANS, dist: (x, y, z) => cave.dist(x, y, z), fine: (p) => Math.min(0.3, 0.052 + 0.02 * Math.max(0, reach(p) - 2)) });
+  if (only) {
+    // what nobody can see behind the rocks is left out, but for a hand's width round what one can
+    const s = new Float32Array(Uint8Array.from(fs.readFileSync(path.join(process.env.WORK, `seen_${id}.bin`))).buffer);
+    const G = 0.2;
+    const at = new Set();
+    for (let i = 0; i < s.length; i += 3) {
+      const c = [0, 1, 2].map((a) => Math.round(s[i + a] / G));
+      for (let n = 0; n < 27; n++) at.add(`${c[0] + (n % 3) - 1},${c[1] + (((n / 3) | 0) % 3) - 1},${c[2] + ((n / 9) | 0) - 1}`);
+    }
+    const keep = [];
+    for (let i = 0; i < more.T.length; i += 3) {
+      const t = [more.T[i], more.T[i + 1], more.T[i + 2]];
+      if (more.kind[t[0]] !== 0 || at.has([0, 1, 2].map((a) => Math.round((more.P[t[0] * 3 + a] + more.P[t[1] * 3 + a] + more.P[t[2] * 3 + a]) / 3 / G)).join())) keep.push(...t);
+    }
+    more.T = Uint32Array.from(keep);
+  }
   // ---- three levels. Each: the corners' places (from the room's middle), their eleven numbers, the two bytes that say what they are, how thin it is there, and the triangles
   const mid = [0, 1, 2].map((a) => (head.min[a] + head.max[a]) / 2);
   const kindOf = more.kind;
@@ -160,6 +179,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   for (let v = 0; v < more.n; v++) for (let a = 0; a < 3; a++) C[v * 3 + a] = more.P[v * 3 + a] - mid[a];
   const near = new Float32Array(more.n);
   for (let v = 0; v < more.n; v++) near[v] = Math.min(0.05, 0.011 + 0.01 * Math.max(0, reach([more.P[v * 3], more.P[v * 3 + 1], more.P[v * 3 + 2]]) - 2.6));
+  for (let v = 0; v < more.n; v++) if (kindOf[v] === 0 && more.A[v * 11 + 1] < 0.55 && !(room.look.flow > 0 && more.A[v * 11 + 9] > 0.3)) near[v] = 0.05; // (it lies behind rocks)
   const seamed = Uint8Array.from({ length: more.n }, (_, v) => +(more.lock[v] === 1)); // (where the next room begins)
   const say = [];
   const levels = [];
@@ -226,7 +246,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     const gone = (v) => L.kind[v] === 1 && box.get(part[v]).size < [0, 0.1, 0.24][k];
     const T = [];
     const which = [];
-        for (let i = 0; i < L.T.length; i += 3) {
+    for (let i = 0; i < L.T.length; i += 3) {
       if (!gone(L.T[i])) which.push(i / 3), T.push(L.T[i], L.T[i + 1], L.T[i + 2]);
       else
         for (let j = 0; j < 3; j++) {
@@ -280,6 +300,26 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     M.T = Uint32Array.from(f.T, (v) => no[v]);
     M.from = Uint32Array.from(f.id, (t) => which[t]); // (which triangle of the finer level each one was)
     levels.push(M);
+  }
+  // what lies on the ground lies where it is level. The eye is told of soft slopes (the corners' directions are eased), but a step is steep however soft it looks, and there a picture laid on from
+  // above is drawn out: there it ends, and the step is bare rock
+  for (const L of levels) {
+    const sum = new Float64Array(L.n);
+    const ups = new Float64Array(L.n);
+    const least = new Float64Array(L.n).fill(1);
+    for (let i = 0; i < L.T.length; i += 3) {
+      const t = [L.T[i], L.T[i + 1], L.T[i + 2]];
+      const [u, x] = [1, 2].map((k) => [0, 1, 2].map((q) => L.P[t[k] * 3 + q] - L.P[t[0] * 3 + q]));
+      const y = u[2] * x[0] - u[0] * x[2];
+      const s = Math.hypot(u[1] * x[2] - u[2] * x[1], y, u[0] * x[1] - u[1] * x[0]);
+      if (s > 1e-7) for (const v of t) (sum[v] += s), (ups[v] += y), (least[v] = Math.min(least[v], y / s));
+    }
+    for (let v = 0; v < L.n; v++) {
+      if (L.kind[v] || !sum[v]) continue;
+      const lies = Math.max(0, Math.min(1, ((ups[v] / sum[v]) * 0.6 + least[v] * 0.4 - 0.5) / 0.24));
+      L.A[v * 11 + 8] *= lies;
+      if (!(room.look.flow > 0)) L.A[v * 11 + 9] *= lies;
+    }
   }
   // ---- as the headset wants them: twenty bytes a corner, one level after the other
   const raws = levels.map((L) => {

@@ -11,7 +11,7 @@ import fast_simplification as fs
 import xatlas
 from PIL import Image
 from scipy import ndimage
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
@@ -69,7 +69,9 @@ def load(n):
     _, inv = np.unique(np.round(P / ext * 40000).astype(np.int64), axis=0, return_inverse=True)
     inv = inv.reshape(-1); G = inv[F]
     ok = (G[:, 0] != G[:, 1]) & (G[:, 1] != G[:, 2]) & (G[:, 0] != G[:, 2])
-    im = {k: np.asarray(Image.open(f"{W}/kit/m/{n}/{next(i['uri'] for i in g['images'] if s in i['uri'])}").convert('RGB')) for k, s in (('d', '_diff'), ('n', '_nor'), ('a', '_arm'))}
+    im = {k: np.asarray(Image.open(f"{W}/kit/m/{n}/{next(i['uri'] for i in g['images'] if s in i['uri'])}").convert('RGB')) for k, s in (('d', '_diff'), ('n', '_nor'), ('a', '_arm' if any('_arm' in i['uri'] for i in g['images']) else '_rough'))}
+    if not any('_arm' in i['uri'] for i in g['images']):  # (roughness alone: how closed in a place is, nobody measured)
+        im['a'] = np.stack([np.full_like(im['a'][..., 0], 235), im['a'][..., 0], im['a'][..., 0] * 0], -1)
     return P, N, U, F[ok], G[ok], im
 
 
@@ -124,6 +126,16 @@ def unit(v):
     return v / (np.linalg.norm(v, axis=-1, keepdims=True) + 1e-12)
 
 
+def smooth(q, t, n):
+    """the shape without its roughness: only to cut it up into few pieces. (colours are asked for place by place, so nothing of this shows in them)"""
+    i, j = np.r_[t[:, 0], t[:, 1], t[:, 2]], np.r_[t[:, 1], t[:, 2], t[:, 0]]
+    M = coo_matrix((np.ones(len(i) * 2), (np.r_[i, j], np.r_[j, i])), shape=(len(q),) * 2).tocsr(); M.data[:] = 1
+    M = diags(1 / np.maximum(np.asarray(M.sum(1)).ravel(), 1)) @ M
+    for _ in range(n):
+        q = .4 * q + .6 * (M @ q)
+    return q
+
+
 def look(im, uv):
     """a picture at many places, between its points"""
     h, w = im.shape[:2]
@@ -154,7 +166,7 @@ def layer(name):
             w = np.zeros(n, np.int64); w[u] = np.arange(len(u))
             wp = Q[f.reshape(-1)[first]]
             q, t = fs.simplify(wp.astype(np.float32), w[g_].astype(np.int32), max(0., 1 - want / len(f)), agg=4)
-            q = np.asarray(q, np.float64); t = np.asarray(t, np.int64)
+            q = np.asarray(q, np.float64); t = np.asarray(t, np.int64); t = t[np.unique(np.sort(t, 1), axis=0, return_index=True)[1]]
             fn = np.cross(Q[f[:, 1]] - Q[f[:, 0]], Q[f[:, 2]] - Q[f[:, 0]])
             # which way the pictures lie on every triangle
             e1, e2 = Q[f[:, 1]] - Q[f[:, 0]], Q[f[:, 2]] - Q[f[:, 0]]; d1, d2 = U[f[:, 1]] - U[f[:, 0]], U[f[:, 2]] - U[f[:, 0]]
@@ -162,17 +174,15 @@ def layer(name):
             T = (e1 * d2[:, 1:] - e2 * d1[:, 1:]) / r; B = -(e2 * d1[:, :1] - e1 * d2[:, :1]) / r
             low.append((f'{scan}_{j or 0}', q, t, ext)); hi.append((Q, N, U, f, unit(fn), T, B, im))
             print(' ', low[-1][0], len(f), '->', len(t), f'{ext:.2f} m', flush=True)
-    A = xatlas.Atlas()
-    for _, q, t, _ in low:
-        A.add_mesh(q.astype(np.float32), t.astype(np.uint32))
-    co = xatlas.ChartOptions(); co.max_cost = 6.0; co.normal_deviation_weight = 1.0; co.max_iterations = 3; co.normal_seam_weight = 1.0
+    soft = [smooth(q, t, 4 if len(t) > 1600 else 1) for _, q, t, _ in low]
+    co = xatlas.ChartOptions(); co.max_cost = 8.0; co.normal_deviation_weight = 1.0; co.max_iterations = 3; co.normal_seam_weight = 1.0
     po = xatlas.PackOptions(); po.resolution = SIZE; po.padding = 10; po.bilinear = True; po.blockAlign = True; po.bruteForce = False
     # (as large as fits on one picture)
-    sc = np.sqrt(SIZE * SIZE * .62 / sum((np.linalg.norm(np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]), axis=1).sum() / 2) for _, q, t, _ in low))
+    sc = np.sqrt(SIZE * SIZE * .62 / sum((np.linalg.norm(np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]]), axis=1).sum() / 2) for q, (_, _, t, _) in zip(soft, low)))
     while True:
         po.texels_per_unit = float(sc)
         A = xatlas.Atlas()
-        for _, q, t, _ in low:
+        for q, (_, _, t, _) in zip(soft, low):
             A.add_mesh(q.astype(np.float32), t.astype(np.uint32))
         A.generate(co, po)
         if A.atlas_count == 1 and max(A.width, A.height) <= SIZE:

@@ -2,13 +2,19 @@
  * PITCH - cave.js: the cave as the game knows it. One number per point of space, the distance to the rock, answers every question of touch and sight:
  * where feet stand, what the hook bites, what the Mason crawls on, whether it can see you. The rooms' looks (mesh + baked light) come and go; this stays.
  */
-/** one of bake.py's files: a head (JSON) and typed arrays */
-export async function unpack(url) {
+/** a file, unpacked */
+export async function bytes(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   let buf = await r.arrayBuffer();
   const b = new Uint8Array(buf, 0, 2);
   if (b[0] === 0x1f && b[1] === 0x8b) buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return buf;
+}
+
+/** one of bake.py's files: a head (JSON) and typed arrays */
+export async function unpack(url) {
+  const buf = await bytes(url);
   const n = new Uint32Array(buf, 0, 1)[0];
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const at = (k, T) => new T(buf, 4 + n + head.at[k][0], head.at[k][1] / T.BYTES_PER_ELEMENT);

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """PITCH - bake.py: the cave as files the game loads.   python3 tools/pitch/bake.py WORK [room ids | sdf | nav ...]   (WORK/rocks.npz from rocks.py)
-Writes public/pitch/data: <room>.bin.gz (what one room looks like: one vertex buffer, index lists by cells of 7 m, baked light and occlusion, things in it),
-field.bin.gz (distance to the rock, all rooms: collision, rope, the Mason, sound) and nav.bin.gz (where the Mason can crawl)."""
+Writes tools/pitch/raw/<room>.bin.gz (what one room looks like: one vertex buffer, index lists by cells of 7 m, baked light and occlusion, things in it),
+raw/field.bin.gz (distance to the rock, all rooms: solid.py puts the scanned rocks into it, for collision, rope, the Mason, sound) and public/pitch/data/nav.bin.gz (where the Mason can
+crawl; after solid.py)."""
 import gzip, json, os, sys, time
 import numpy as np
 import pyfqmr
@@ -274,7 +275,7 @@ def scan(R, nm, lod):
     return SCANS[nm, lod]
 
 
-def build(i, only_field=False):
+def build(i, only_field=False, only_where=False):
     room = ROOMS[i]
     look = room['look']
     rng = np.random.default_rng(100 + i)
@@ -321,7 +322,7 @@ def build(i, only_field=False):
     spires = [s for s in names if 'moss_set' in s]
     cenT = P0[T0].mean(1); nT = np.cross(P0[T0[:, 1]] - P0[T0[:, 0]], P0[T0[:, 2]] - P0[T0[:, 0]]); nT /= np.linalg.norm(nT, axis=1, keepdims=True) + 1e-12
     fl, wl, ce = (nT[:, 1] > .72), (np.abs(nT[:, 1]) < .4), (nT[:, 1] < -.6)
-    placed = []
+    placed, spots = [], []
     k = room['rocks']
 
     def put(name, lod, size, mask, want, sink, room_for, gap):
@@ -341,7 +342,8 @@ def build(i, only_field=False):
             wall = np.linalg.norm(front) > .15
             up = nT[t] if wall or not fl[t] else np.array([0, 1.0, 0]) + rng.normal(0, .12, 3)
             M = turn(front if wall else np.array([0, 1.0, 0]) + rng.normal(0, .25, 3), up, rng)
-            q = q @ M.T * s * (1 + rng.normal(0, .07, 3))
+            st = s * (1 + rng.normal(0, .07, 3))
+            q = q @ M.T * st
             half = (q @ (up / np.linalg.norm(up))).max()
             c = cenT[t] + up / np.linalg.norm(up) * half * (1 - 2 * sink)
             if any(np.linalg.norm(c - e) < (s + z) * gap for e, z in placed):
@@ -351,6 +353,7 @@ def build(i, only_field=False):
                 continue
             placed.append((c, s))
             parts.append((q, f, 1, None))
+            spots.append((nm, lod, M * st[:, None], c))
             got += 1
 
     scree = noise(cenT, .42, 5.0) + .5 * noise(cenT, 1.1) > .02  # rubble lies in heaps
@@ -362,6 +365,8 @@ def build(i, only_field=False):
         put(boulders, 3, (.04, .12), fl, int(round(120 * k ** .5)), .25, .2, .12)
         put(boulders, 1, (.6, 1.7), wl | ce, int(round(16 * k)), .55, 1.2, .4)
     say('  rocks', len(placed))
+    if only_where:  # which scan stands where, and how it is turned: kit.mjs puts the whole scan there
+        return np.savez_compressed(f'{W}/where_{room["id"]}.npz', name=np.array([s[0] for s in spots]), lod=np.array([s[1] for s in spots]), M=np.array([s[2] for s in spots]).reshape(-1, 3, 3), c=np.array([s[3] for s in spots]).reshape(-1, 3))
     base = g
     g2 = g.copy()
     for q, f, _, _ in parts:
@@ -693,7 +698,7 @@ def write(name, head, blobs):
     h += b' ' * (-len(h) % 4)
     raw = np.uint32(len(h)).tobytes() + h + b''.join(o)
     z = gzip.compress(raw, 9, mtime=0)
-    open(os.path.join(OUT, name + '.bin.gz'), 'wb').write(z)
+    open(os.path.join(OUT if name == 'nav' else os.path.join(HERE, 'raw'), name + '.bin.gz'), 'wb').write(z)
     say(f'  {name}.bin.gz {len(z) / 1e6:.2f} MB ({len(raw) / 1e6:.2f})')
 
 
@@ -703,7 +708,7 @@ def fields(only_after=False):
     off = []
     at = 0
     if only_after:
-        b = gzip.open(os.path.join(OUT, 'field.bin.gz')).read()
+        b = gzip.open(os.path.join(HERE, 'raw/field.bin.gz')).read()
         n = int(np.frombuffer(b[:4], '<u4')[0])
         was = json.loads(b[4:4 + n])
         head['rooms'] = [r for r in was['rooms'] if not r.get('after')]
@@ -727,13 +732,20 @@ def fields(only_after=False):
 KEPT = {}
 
 
+def whole():
+    """the cave as the game has it: mended, and with all its rocks (solid.py)"""
+    b = gzip.open(os.path.join(OUT, 'field.bin.gz')).read(); n = int(np.frombuffer(b[:4], '<u4')[0]); h = json.loads(b[4:4 + n])
+    for r in h['rooms']:
+        q = np.frombuffer(b, np.int8, int(np.prod(r['n'])), 4 + n + h['at']['d'][0] + r['at']).reshape(r['n'])
+        KEPT[r['id']] = (np.sign(q) * (q / 127.) ** 2 * 8).astype(np.float32), np.array(r['lo'])
+
+
 def field_at(P):
     """the finished distance (rocks and dripstone in it) at any points: what the game sees (src/cave.js, dist)"""
     o = np.full(len(P), 1e9)
     for r in ROOMS:
         if r['id'] not in KEPT:
-            z = np.load(f'{W}/field_{r["id"]}.npz')
-            KEPT[r['id']] = z['d'], z['lo']
+            whole()
         d, lo = KEPT[r['id']]
         hi = lo + (np.array(d.shape) - 1) * HF
         m = (np.minimum(P - lo, hi - P).min(1) >= 0)
@@ -749,8 +761,8 @@ def nav():
     """places a head can ride, HUG over the rock, 2 m apart, and the free ways between them"""
     pts, nrm = [], []
     for i, r in enumerate(WAY):
-        z = np.load(f'{W}/field_{r["id"]}.npz')
-        d, lo = z['d'], z['lo']
+        KEPT or whole()
+        d, lo = KEPT[r['id']]
         P, T, _, _ = marching_cubes(d, HUG, spacing=(HF, HF, HF))
         P = P + lo
         keep = F.owners(C, P) == i
@@ -832,5 +844,7 @@ for w in what:
         fields(w == 'field+')
     elif w == 'nav':
         nav()
+    elif w.startswith('where:'):
+        build([r['id'] for r in ROOMS].index(w[6:]), only_where=True)
     else:
         build([r['id'] for r in ROOMS].index(w))

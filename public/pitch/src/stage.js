@@ -1,8 +1,9 @@
 /** PITCH - stage.js: everything you see, put together: the rooms near you, the lamp, the air, the lens. */
 import * as THREE from 'three';
 import { Cave, unpack } from './cave.js';
-import { Rooms } from './rooms.js';
-import { loadStone, rockMaterial, crystalMaterial, shared } from './rock.js';
+import { Rooms, frusta } from './lots.js';
+import { loadKit } from './kit.js';
+import { loadStone, looks, shared } from './rock.js';
 import { Lamp, Embers, Flares } from './lamp.js';
 import { Post } from './post.js';
 import { sky, Dust, Drips, glowWorms, Things } from './dressing.js';
@@ -15,9 +16,9 @@ const AT = new THREE.Vector3();
 export const OLD = '../abyssal-tether-3d/';
 
 export const TIERS = {
-  low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34 },
-  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, mirror: 0.5, grain: true, fine: true },
-  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, mirror: 0.6, grain: true, fine: true, glass: true, full: true },
+  low: { name: 'low', px: 0.75e6, msaa: 0, shadow: 768, ao: 0, air: 0, water: 14, dust: 160, far: 34, near: 5 },
+  medium: { name: 'medium', px: 1.3e6, msaa: 2, shadow: 1024, ao: 8, air: 12, water: 22, dust: 320, far: 48, near: 9, mirror: 0.5, grain: true, fine: true },
+  high: { name: 'high', px: 2.4e6, msaa: 4, shadow: 2048, ao: 12, air: 20, water: 34, dust: 520, far: 70, near: 14, mirror: 0.6, grain: true, fine: true, glass: true, full: true },
   // for a headset (src/vr/): one pass, two eyes
   vr: { name: 'vr', vr: true, shadow: 1024, mist: 5, dust: 130, far: 34, near: 5.2, most: 380e3 },
   vrpc: { name: 'vrpc', vr: true, shadow: 2048, mist: 10, dust: 260, far: 60, near: 14, most: 2e6, fine: true, full: true },
@@ -53,7 +54,7 @@ export class Stage {
       };
     }
     this.scene.add((this.sky = sky()));
-    this.things = new Things('assets/prop/', this.tier.full ? null : 'data/vr/things.bin.gz');
+    this.things = new Things('assets/prop/', this.tier.full ? null : 'data/rooms/things.bin.gz');
     this.exposure = 1;
     this.amb = [0, 0, 0];
     this.time = 0;
@@ -62,24 +63,20 @@ export class Stage {
 
   async load(step) {
     this.cave = await Cave.load('data/');
-    this.fall = new Fall(await unpack('data/fall.bin.gz'), this.cave, this.kit ? 'vr' : 'flat', this.kit ? !this.tier.full : this.tier.name === 'low', this.dust.u);
+    this.fall = new Fall(await unpack('data/fall.bin.gz'), this.cave, !!this.kit, this.kit ? !this.tier.full : this.tier.name === 'low', this.dust.u);
     this.fall.fill();
     this.scene.add(this.fall.o);
     step?.(0.15);
-    this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.45));
+    this.stone = await loadStone(this.renderer, 'assets/tex/', `${OLD}vendor/three/`, (k) => step?.(0.15 + k * 0.25));
     if (this.kit) return this.kit.load(this, step);
-    if (this.tier.fine) setTimeout(() => this.stone.finer().catch((e) => console.warn('[pitch] fine stone', e.message)), 1200); // (the small ones are good to start with)
-    const crystal = crystalMaterial(this.tier);
-    this.mats = new Map();
-    this.rooms = new Rooms(
-      this.scene, this.cave, 'data/',
-      (room) => {
-        if (!this.mats.has(room.id)) this.mats.set(room.id, rockMaterial(this.stone, room, this.tier, this.cave.rooms));
-        return this.mats.get(room.id);
-      },
-      crystal,
-      (room, head, file, group) => this.dress(room, head, file, group),
-    );
+    const look = looks(this.stone, this.cave, this.tier);
+    this.rooms = new Rooms(this.scene, this.cave, 'data/', look, (room, head, file, group) => this.dress(room, head, file, group));
+    this.rooms.kit = await loadKit(this.renderer, `${OLD}vendor/three/`);
+    step?.(0.6);
+    if (this.tier.fine) setTimeout(() => this.rooms.kit.finer().catch((e) => console.warn('[pitch] fine stone', e.message)), 1200); // (the small ones are good to start with)
+    this.rooms.near = this.tier.near;
+    this.rooms.stay();
+    this.see = []; // (what the camera sees, for lots.js)
     setTimeout(() => this.ready().catch((e) => console.warn('[pitch] things', e.message)), 2500);
   }
 
@@ -161,6 +158,7 @@ export class Stage {
     this.renderer.info.reset();
     this.mood(dt);
     this.rooms.keep(this.here);
+    if (!this.kit) this.rooms.frusta = this.post.pool && this.tier.mirror ? [] : frusta([[c.projectionMatrix, c.matrixWorld]], this.see); // (what a pool shows is seen from below it: then all there is)
     this.rooms.cull(c.position, this.cave.rooms[this.here]?.id === 'hall' ? Math.max(58, this.tier.far) : this.tier.far); // (the last hall is wide, and for a moment one sees all of it)
     const near = mason?.body.visible && mason.distance < 40;
     this.lamp.update(dt, this.aim || c, this.cave, 0, this.time, near ? mason.body.head : null);

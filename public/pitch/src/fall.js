@@ -10,13 +10,13 @@ import { LIT, NOISE2, lampU, waterfall } from './dressing.js';
 const HZ = 40;
 
 export class Fall {
-  /** file: data/fall.bin.gz; few: for a headset or a telephone; u: what the dust in the air is drawn with */
-  constructor(file, cave, kind, few, u) {
+  /** file: data/fall.bin.gz; vr: in a headset; few: there, or on a telephone; u: what the dust in the air is drawn with */
+  constructor(file, cave, vr, few, u) {
     const { head } = file;
     this.lip = head.lip;
-    this.vr = kind === 'vr'; // (no exposure to hold it back there)
-    const g = file.at(`${kind}Ground`, Float32Array);
-    this.run = new Runoff(head.n, head.cell, head.x0, head.z0, g, file.at(`${kind}Water`, Float32Array));
+    this.vr = vr; // (no exposure to hold it back there)
+    const g = file.at('ground', Float32Array);
+    this.run = new Runoff(head.n, head.cell, head.x0, head.z0, g, file.at('water', Float32Array));
     const n = few ? 760 : 2400;
     this.fall = new Parcels(n, this.lip, (x, y, z) => cave.dist(x, y, z), this.run);
     this.foot = this.lip.y - this.fall.deep;

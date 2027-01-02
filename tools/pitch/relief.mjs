@@ -216,6 +216,30 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
       }
     }
   }
+  // the ground is not a cloth: what is narrower than a step is combed out of it, and no corner goes further than a hand is long
+  {
+    const way = normals(p, T, n);
+    const from = Float32Array.from(p.subarray(0, n * 3));
+    const s = new Float32Array(n * 3);
+    const c = new Uint16Array(n);
+    for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) c[T[i + k]] += 2;
+    for (let round = 0; round < 48; round++) {
+      s.fill(0);
+      for (let i = 0; i < T.length; i += 3)
+        for (let j = 0; j < 3; j++) {
+          const [a, b, d] = [T[i + j] * 3, T[i + ((j + 1) % 3)] * 3, T[i + ((j + 2) % 3)] * 3];
+          for (let k = 0; k < 3; k++) s[a + k] += p[b + k] + p[d + k];
+        }
+      for (let v = 0; v < n; v++) {
+        if (lk[v] || !c[v] || kd[v] !== 0) continue;
+        const g = Math.max(smooth(q[v * 11 + 8], 0.1, 0.4), smooth(way[v * 3 + 1], 0.35, 0.6));
+        if (g < 0.05) continue;
+        const to = [0, 1, 2].map((k) => p[v * 3 + k] + (s[v * 3 + k] / c[v] - p[v * 3 + k]) * 0.5 * g - from[v * 3 + k]);
+        const k1 = Math.min(1, 0.14 / (Math.hypot(...to) + 1e-9));
+        for (let k = 0; k < 3; k++) p[v * 3 + k] = from[v * 3 + k] + to[k] * k1;
+      }
+    }
+  }
   const was = normals(p, T, n);
   const to = Float32Array.from(p.subarray(0, n * 3));
   const S = spans;
@@ -263,6 +287,8 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
     const g = close(look.floor) * 1.6 + 0.034 * noise(at[0] * 0.9, at[1] * 0.9, at[2] * 0.9) + 0.024 * noise(at[0] * 2.3 + 7, at[1] * 2.3, at[2] * 2.3) + 0.014 * noise(at[0] * 5.9, at[1] * 5.9 + 3, at[2] * 5.9);
     h += floor * (g - h);
     if (!(look.flow > 0) && ex > 0.3) h += smooth(ex, 0.3, 0.7) * (1 - floor) * smooth(nn[1], 0.1, 0.6) * (close(look.extra) * 1.4 - h);
+    // walls and roof stand back: before them stand real rocks (cover.py), and this is the dark between those
+    h += (1 - smooth(nn[1], 0.5, 0.75)) * (1 - flow) * (0.25 * h - 0.14 - h);
     h = Math.max(-0.16, Math.min(0.12, h)) * out.mass[v];
     // (a thin shelf would be turned inside out, and a crack closed: no more than a third of what is there, on this side and on that)
     if (kd[v] === 0 && Math.abs(h) > 0.015) {
