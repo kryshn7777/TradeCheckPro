@@ -82,6 +82,31 @@ function things() {
   write('things', head, { i: Uint32Array.from(all) });
 }
 
+/**
+ * the ground without its small gaps: where there is ground on all sides of a place within a step's width, there is ground. (First as far as it reaches, GAP further on every side, then back
+ * again by as much.) A dip or a step of a few hands in the gravel is gravel as well; a wall stays a wall. of(v): how much there is at a corner
+ */
+const GAP = 0.35;
+function closed(L, of) {
+  const near = new Map();
+  const cell = (v, d = [0, 0, 0]) => [0, 1, 2].map((a) => Math.floor(L.P[v * 3 + a] / GAP) + d[a]).join();
+  const skin = [];
+  for (let v = 0; v < L.n; v++) if (!L.kind[v]) skin.push(v), near.has(cell(v)) ? near.get(cell(v)).push(v) : near.set(cell(v), [v]);
+  const pass = (f, best, over) => {
+    const o = new Float32Array(L.n);
+    for (const v of skin) {
+      let x = f[v];
+      for (let n = 0; n < 27 && x !== best; n++)
+        for (const w of near.get(cell(v, [(n % 3) - 1, (((n / 3) | 0) % 3) - 1, ((n / 9) | 0) - 1])) || [])
+          if (over(f[w], x) && Math.hypot(L.P[w * 3] - L.P[v * 3], L.P[w * 3 + 1] - L.P[v * 3 + 1], L.P[w * 3 + 2] - L.P[v * 3 + 2]) < GAP) x = f[w];
+      o[v] = x;
+    }
+    return o;
+  };
+  const f = Float32Array.from({ length: L.n }, (_, v) => (L.kind[v] ? 0 : Math.min(1, of(v))));
+  return pass(pass(f, 1, (a, b) => a > b), 0, (a, b) => a < b);
+}
+
 const asked = process.argv.slice(2).filter((a) => a[0] !== '-');
 const only = process.argv.includes('--seen');
 if (!asked.length || asked.includes('things')) things();
@@ -315,8 +340,8 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     M.from = Uint32Array.from(f.id, (t) => which[t]); // (which triangle of the finer level each one was)
     levels.push(M);
   }
-  // what lies on the ground lies where it is level. The eye is told of soft slopes (the corners' directions are eased), but a step is steep however soft it looks, and there a picture laid on from
-  // above is drawn out: there it ends, and the step is bare rock
+  // what lies on the ground lies where it is level. The eye is told of soft slopes (the corners' directions are eased), but a step is steep however soft it looks: no loose stone lies there. The ground
+  // itself goes on over it (L.soil), a small bank of it, laid on from the side (ground() in vr/look.js): bare rock there, a hand high, was a smear in the middle of the gravel
   for (const L of levels) {
     const sum = new Float64Array(L.n);
     const ups = new Float64Array(L.n);
@@ -328,11 +353,17 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
       const s = Math.hypot(u[1] * x[2] - u[2] * x[1], y, u[0] * x[1] - u[1] * x[0]);
       if (s > 1e-7) for (const v of t) (sum[v] += s), (ups[v] += y), (least[v] = Math.min(least[v], y / s));
     }
+    const flow = room.look.flow > 0;
+    L.soil = closed(L, (v) => Math.max(L.A[v * 11 + 8], flow ? 0 : L.A[v * 11 + 9] * Math.max(0, Math.min(1, (L.A[v * 11 + 1] - 0.6) / 0.25))));
     for (let v = 0; v < L.n; v++) {
-      if (L.kind[v] || !sum[v]) continue;
+      if (L.kind[v] || !sum[v]) {
+        L.soil[v] = L.A[v * 11 + 8];
+        continue;
+      }
       const lies = Math.max(0, Math.min(1, ((ups[v] / sum[v]) * 0.6 + least[v] * 0.4 - 0.5) / 0.24));
+      if (!flow) L.A[v * 11 + 9] *= lies;
       L.A[v * 11 + 8] *= lies;
-      if (!(room.look.flow > 0)) L.A[v * 11 + 9] *= lies;
+      L.soil[v] = Math.max(L.A[v * 11 + 8], L.soil[v] * (1 - L.A[v * 11 + 9])); // (under loose stones they are what one sees)
     }
   }
   // ---- as the headset wants them: twenty bytes a corner, one level after the other
@@ -374,6 +405,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     for (const v of c.lod[0]) for (let a = 0; a < 3; a++) (c.lo[a] = Math.min(c.lo[a], levels[0].P[v * 3 + a] + mid[a])), (c.hi[a] = Math.max(c.hi[a], levels[0].P[v * 3 + a] + mid[a]));
   }
   const loose = scatter({ min: head.min, max: head.max, raw: raws[0], index: levels[0].T, ranges: [[0, levels[0].T.length]], round: room.look.floor === 4, deep: room.water?.y, dist: (x, y, z) => cave.dist(x, y, z), seed: room.index + 1, clear: [wake[room.index]] });
+  levels.forEach((L, k) => L.soil.forEach((x, v) => (raws[k][v * 20 + 17] = Math.round(Math.max(0, Math.min(1, x)) * 255))));
   const home = new Map();
   for (const s of loose.list) {
     let best = 0;

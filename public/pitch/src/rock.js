@@ -224,7 +224,7 @@ vec3 nrm(sampler2DArray m, float l, float s, out vec2 ra){
 }
 vec4 lay(float l, float s){
   vec4 f = gLie < .98 ? col(tDC, l, s) : vec4(0);
-  if (gLie > .02){ vec4 a = textureGrad(tDC, vec3(sA.p * s, l), sA.x * s, sA.y * s); sQ = 0.; if (sW > .01){ vec4 b = textureGrad(tDC, vec3(sB.p * s, l), sB.x * s, sB.y * s); sQ = smoothstep(-.13, .13, sW - .5 + (b.a - a.a) * sW); a = mix(a, b, sQ); } f = mix(f, a, gLie); }
+  if (gLie > .02){ vec4 a = textureGrad(tDC, vec3(sA.p * s, l), sA.x * s, sA.y * s); sQ = 0.; if (sW > .01){ vec4 b = textureGrad(tDC, vec3(sB.p * s, l), sB.x * s, sB.y * s); sQ = smoothstep(-.13, .13, sW - .5 + (b.a - a.a) * 2. * sW * (1. - sW)); a = mix(a, b, sQ); } f = mix(f, a, gLie); }
   return f;
 }
 vec3 layN(float l, float s, out vec2 ra){
@@ -246,7 +246,7 @@ vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
 #ifdef KIT
 float cal = 0.; gN = normalize(turned(vQ, texture(tKN, vUv).xyz * 2. - 1.004)); c.rgb = scan(gp, far, bump, ra, relief) * tint;
 #else
-two(vW, normalize(gN + .35 * fN));
+two(vW, normalize(gN + (fl > .02 ? 3. : .35) * fN)); // (the ground goes on over a small step: there it is laid on as the step really lies, not as soft as it looks)
 #ifdef FLOW
 float cal = drip > .5 ? 1. : step(.02, ex) * .5 + step(.93, ex) * .5;
 #else
@@ -266,7 +266,7 @@ else if (cal < .98){
 #ifdef FLOW
 if (drip < .5 && loose == 0.) cal = smoothstep(.34, .60, ex + (n31(vW * vec3(9., 1.4, 9.)) * .6 + n31(vW * vec3(31., 6., 31.)) * .4 - .5) * .42 - (relief - .5) * .3) * (1. - smoothstep(.45, .8, fl));
 #endif
-if ((fl > .02 || ex > .02) && drip < .5){ gLie = smoothstep(.62, .80, gN.y); if (gLie > .02) spots(dx, dy); }
+if ((fl > .02 || ex > .02) && drip < .5){ gLie = smoothstep(.62, .80, min(gN.y, fN.y + .04)); if (gLie > .02) spots(dx, dy); }
 if (fl > .02 && drip < .5){ // what lies on it
   vec4 f = lay(LF, SF); float t = smoothstep(.30, .70, fl + (f.a - relief) * .55);
   if (t > .02){ float big = .74 + .52 * n31(vW * .6 + 7.); c = mix(c, f * vec4(vec3(big), 1.), t); bump = mix(bump, layN(LF, SF, r1) * 1.25, t); ra = mix(ra, r1, t); relief = mix(relief, f.a, t); cal *= 1. - t; }
@@ -289,7 +289,8 @@ if (cal > .02){ // what water has left there
 }
 c.rgb *= .84 + .30 * vSlow.x;
 // water: a film where bake.py says so, thicker in the low places; it runs
-float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
+// (it runs where the rock is steep and stands where it is level. One goes over into the other softly, and by how the rock lies as a whole: each of its small bumps has a slope of its own)
+float run = mix(n31(vec3(vW.x * 4.3, vW.y * .5, vW.z * 4.3)), n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16, vW.z * 4.3)), smoothstep(.85, .55, abs(normalize(vN).y)));
 gWet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - gSoft * smoothstep(.72, .56, run)); // (down the flowstone in threads)
 float under = smoothstep(.05, -.12, vW.y - uWater);
 gWet = max(gWet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9));

@@ -165,9 +165,14 @@ Way side(vec3 a){ // (a: one of the six sides)
   return w;
 }
 Way turned(Way w, float i){ float a = i * 2.4, c = cos(a), s = sin(a); Way o; o.p = mat2(c, s, -s, c) * w.p + vec2(i * 3.17, i * 1.73); o.T = w.T * c + w.B * s; o.B = w.B * c - w.T * s; return o; }
-void ground(){ float i = vSlow.x * 5. + vSlow.z * 2., f = fract(i); i = floor(i); Way w = side(vec3(0., 1., 0.)); FA = turned(w, i); wF = smoothstep(.34, .66, f); if (wF > 0.) FB = turned(w, i + 1.); else FB = FA; }
+vec3 gM; float gBank = 0.; // how the rock really lies there (gN is eased); how much of the ground lies on a step: there it is laid on from the side
+void ground(){
+  float i = vSlow.x * 5. + vSlow.z * 2., f = fract(i); i = floor(i); Way w = side(vec3(0., 1., 0.)); vec3 m = gM;
+  if (m.y > .84){ FA = turned(w, i); wF = smoothstep(.34, .66, f); if (wF > 0.) FB = turned(w, i + 1.); else FB = FA; return; }
+  FA = turned(w, i + step(.5, f)); FB = turned(side(abs(m.x) > abs(m.z) ? vec3(m.x < 0. ? -1. : 1., 0., 0.) : vec3(0., 0., m.z < 0. ? -1. : 1.)), i); wF = gBank = smoothstep(.84, .62, m.y);
+}
 /** of two pictures w into each other: the higher stone wins, so the seam runs round the stones and not through them */
-float over(float a, float b, float w){ return smoothstep(-.13, .13, w - .5 + (b - a) * w); }
+float over(float a, float b, float w){ return smoothstep(-.13, .13, w - .5 + (b - a) * 2. * w * (1. - w)); }
 #define SOFT 1.35 // (a picture point a little wider than a point on the glass: finer than that it does not get sharper, it only sparkles)
 #ifdef LITE
 #define PIC(t, w, l, s, big) textureLod(t, vec3((w).p * (s), l), gLod + log2((s) * (big)))
@@ -216,15 +221,16 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   // one picture point for one point on the glass, between what it is along and across the slope
   gLod = log2(far * uPix / sqrt(max(abs(dot(V, gN)), .12))) + .1;
   mediump vec3 bump = vec3(0); mediump vec4 c = vec4(0); mediump vec2 ra = vec2(.8, 1.), r1;
-  float drip = step(1.5, vK.x), loose = vK.x > .008 && vK.x < .9 ? vK.x * 2.9 : 0., lie = smoothstep(.66, .86, gN.y), fl = vMix.y * lie, ex = vMix.z, top = vMix.z * smoothstep(.74, .92, gN.y), seam = abs(vK.z), relief = .5, soft = 0., q0, q1;
+  float drip = step(1.5, vK.x), loose = vK.x > .008 && vK.x < .9 ? vK.x * 2.9 : 0., fl = vMix.y * smoothstep(.15, .45, gN.y), ex = vMix.z, top = vMix.z * smoothstep(.74, .92, gN.y), seam = abs(vK.z), relief = .5, soft = 0., q0, q1;
   vec3 tint = mix(uTint, vK.z > 0. ? uTintB : uTintA, seam);
   #ifdef KIT
   c.rgb = scan(gp, far, bump, ra, relief) * tint; loose = 0.;
   #else
+  gM = normalize(cross(dx, dy)); gM *= dot(gM, gN) < 0. ? -1. : 1.;
   if (loose == 0. && drip < .5 && max(fl, top) > .03) ground();
   // (depth is seen in the torch's light only, and given up where that ends)
   if (uRich > 1.5 && far < DEEP && drip < .5 && loose == 0. && lit > NIGHT * 2.){
-    float on_ = (1. - smoothstep(DEEP * .5, DEEP, far)) * uEase.x * smoothstep(NIGHT * 2., NIGHT * 5., lit);
+    float on_ = (1. - smoothstep(DEEP * .5, DEEP, far)) * uEase.x * smoothstep(NIGHT * 2., NIGHT * 5., lit) * (1. - gBank);
     if (fl > .42) sink(FA, FB, V, uClo.y, uCloS.y, uHigh.y * on_ * smoothstep(.42, .75, fl), far);
     #ifndef FLOW
     else if (top > .55) sink(FA, FB, V, uClo.z, uCloS.z, uHigh.z * on_ * smoothstep(.55, .8, top), far);
@@ -239,7 +245,7 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   } else if (cal < .98 && fl < .975){ // (under a full floor there is nothing to see of the wall)
     c.rgb = rock(gp, far, vMix.x, vK.z, bump, ra, relief);
     // close by, the scans' own small marks on it, where they lie flat: as they turn away from a picture it fades, and never draws out
-    float near = (1. - smoothstep(4., 10., far)) * uKs.x; vec3 an = smoothstep(.62, .86, abs(gN));
+    float near = (1. - smoothstep(4., 10., far)) * uKs.x; vec3 an = smoothstep(.62, .86, min(abs(gN), abs(gM)));
     for (int i = 0; i < 3; i++) if (an[i] * near > .02){
       vec3 ax = vec3(0); ax[i] = gN[i] < 0. ? -1. : 1.; Way w = side(ax); float k = an[i] * near; mediump vec4 d = PIC(tDC, w, uClo.x, uCloS.x, 1024.), e = PIC(tDN, w, uClo.x, uCloS.x, 1024.);
       c.rgb *= mix(vec3(1.), clamp(d.rgb / (uMeD + .01), .35, 1.9), k); bump += (w.T * (e.x * 2. - 1.) + w.B * (e.y * 2. - 1.)) * k * 1.3; ra.x = mix(ra.x, e.z, .4 * k); ra.y *= mix(1., .5 + .5 * smoothstep(.08, .5, d.a), k); relief += (d.a - .5) * .5 * k;
@@ -283,7 +289,8 @@ vec3 stone(vec3 V, float far, vec3 dx, vec3 dy, vec3 T, vec3 l, float lit){
   }
   #endif
   c.rgb *= .84 + .30 * vSlow.x;
-  float run = n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16 * step(abs(gN.y), .7), vW.z * 4.3));
+  // (it runs where the rock is steep and stands where it is level. One goes over into the other softly, and by how the rock lies as a whole: each of its small bumps has a slope of its own)
+  float run = mix(n31(vec3(vW.x * 4.3, vW.y * .5, vW.z * 4.3)), n31(vec3(vW.x * 4.3, vW.y * .5 + uTime * .16, vW.z * 4.3)), smoothstep(.85, .55, abs(normalize(vN).y)));
   float wet = clamp(vMix.w * 1.1 * uWetK - .14 + (run - .5) * .8 - (relief - .5) * .8, 0., 1.) * (1. - soft * smoothstep(.72, .56, run)), under = smoothstep(.05, -.12, vW.y - uWater);
   wet = max(wet, max(under, smoothstep(.55, 0., vW.y - uWater) * .9)); wet = smoothstep(.2, .7, wet);
   float cav = ra.y, rough = clamp(mix(max(ra.x, .6), mix(.24 + ra.x * .3, .42 + ra.x * .3, soft), wet), .2, 1.), kw = wet * (1. - .6 * soft);
