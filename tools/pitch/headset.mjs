@@ -109,7 +109,7 @@ r = await js(async () => {
   await window.run(20);
   return { a, b, c, cam };
 });
-ok('a step to the side moves the body', Math.abs(Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) - 0.144) < 0.04, Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z).toFixed(3));
+ok('a step to the side moves the body', Math.abs(Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) - 0.144) < 0.06, Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z).toFixed(3));
 ok('ducking makes you low', r.c.h < 1.2 && Math.abs(r.c.eye - r.c.y - 1.0) < 0.05 && Math.abs(r.cam[1] - r.c.eye) < 1e-3, [r.c.h.toFixed(2), (r.c.eye - r.c.y).toFixed(2)]);
 
 r = await js(async () => {

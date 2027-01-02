@@ -30,7 +30,7 @@ def unit(v):
 
 
 # ---- the kit
-LAYERS = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms']
+LAYERS = ['b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms']
 SHAPES = []
 for l in LAYERS:
     if not os.path.exists(f'{W}/kit/{l}.npz'):
@@ -194,7 +194,7 @@ def among(names):
     return [i for i, s in enumerate(SHAPES) if any(s['name'].startswith(n) for n in names)]
 
 
-BLOCK = among(['boulder_01', 'namaqualand_boulder_0', 'rock_moss_set', 'rock_07', 'rock_09'])
+BLOCK = among(['namaqualand_boulder_0', 'rock_moss_set', 'rock_07', 'rock_09'])
 SLAB = among(['rock_face', 'namaqualand_cliff', 'mountainside'])
 SMALL = among(['rock_moss_set', 'namaqualand_rocks', 'rock_07', 'rock_09', 'stone_01', 'namaqualand_boulder_0'])
 # what is tried, in this order: shapes, size in metres, how far it may stand out, how much bare skin it must hide (of its size squared), how many vain tries before the next

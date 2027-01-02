@@ -5,7 +5,7 @@ import json, os, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 TEX = ['marble_cliff_05', 'marble_cliff_06', 'dark_rock_02', 'marble_cliff_04', 'marble_rock_01', 'rock_face_03', 'lichen_rock', 'rocky_trail', 'ganges_river_pebbles', 'mossy_rock', 'gray_rocks']
-ROCKS = ['boulder_01', 'rock_07', 'rock_09', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_04', 'namaqualand_boulder_05', 'namaqualand_boulder_06',
+ROCKS = ['rock_07', 'rock_09', 'namaqualand_boulder_02', 'namaqualand_boulder_03', 'namaqualand_boulder_04', 'namaqualand_boulder_05', 'namaqualand_boulder_06',
          'rock_face_01', 'rock_face_02', 'namaqualand_cliff_01', 'namaqualand_cliff_02', 'mountainside', 'stone_01', 'rock_moss_set_01', 'namaqualand_rocks_01', 'moon_rock_01', 'moon_rock_05']
 PROPS = ['Lantern_01', 'fern_02', 'metal_jerrycan', 'old_military_crate', 'vintage_radio_transceiver', 'rubber_boots', 'medical_box', 'vintage_flashlight', 'modified_thermos', 'folding_wooden_stool',
          'picke_dirty_01', 'garden_gloves_01', 'pot_enamel_01']

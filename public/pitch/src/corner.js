@@ -44,7 +44,14 @@ vec3 scan(highp vec3 gp, float far, out vec3 b, out mediump vec2 ra, out float h
   vec3 col = own * mix(vec3(grey), rel, .62); h = clamp(.25 + grey * .3, 0., 1.);
   // where it goes into the wall: dark, and full of what has run down
   float out_ = smoothstep(-.02, .13, vOut); b = lie;
-  float near = 1. - smoothstep(1.2, 4.5, far); if (near > .01){ mediump vec4 f = grit(gp + .37, 11.), e = grit(gp.zxy + .7, 37.); b -= (f.gba * .22 + e.gba * .26) * near; col *= mix(1., (.78 + .44 * UP(f.r)) * (.80 + .40 * UP(e.r)), near); }
+  // and close by what no photograph of a whole rock can show: how it is broken, its hair cracks, its grain. The noise goes through the rock, so it fits at every edge
+  float near = 1. - smoothstep(2.5, 7., far), at = 1. - smoothstep(1.2, 4., far);
+  if (near > .01){
+    mediump vec4 f0 = grit(gp + 3.1, 1.3), k = chip(gp.yzx + (f0.gba) * .09 + .21, 2.1), f = grit(gp + .37, 9.1), e = at > .01 ? grit(gp.zxy + .7, 29.) : vec4(.5, 0., 0., 0.); f.r = UP(f.r); e.r = UP(e.r);
+    float crack = (1. - smoothstep(.01, .05, k.r + (f.r - .5) * .05)) * smoothstep(.52, .70, f0.r * .6 + vSlow.w * .5);
+    b -= (k.gba * .26 + f.gba * .42) * near + e.gba * .46 * at; h = clamp(h + ((k.r - .3) * .2 + (f.r - .5) * .25 - crack * .3) * near, 0., 1.);
+    col *= mix(1., (.90 + .3 * k.r) * (.66 + .68 * f.r) * (1. - .6 * crack), near) * mix(1., .68 + .64 * e.r, at);
+  }
   float dust = smoothstep(.45, .95, gN.y + (h - .5) * .5) * .55; dust = max(dust, (1. - out_) * .5); col = mix(col, uMeF * (.5 + .5 * grey), dust);
   col *= mix(.42, 1., out_); ra = vec2(n.a * .5 + .42, c.a * mix(.45, 1., out_)); return col;
 }

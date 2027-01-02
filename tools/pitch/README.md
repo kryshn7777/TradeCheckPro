@@ -10,10 +10,11 @@ every menu here has one that leads back.
   bodies, most are only eyes. The last card leads to the shop that stands in `src/store.js`; without one it has no button. Nobody walks to these two rooms (`after: 1` in `cave.py`).
 - **Who was here before** (`src/places.js`, only numbers and words): four small camps besides the Lost Camp, a note in that one which you read by your torch (`src/note.js`), and 33 places where a
   battery can lie. One of every three is taken, by chance, so no two runs are alike and none is unfair: 11 batteries, never more than 80 m apart.
-- **Built of real rocks** (`src/kit.js`; `kit.py`, `kit.mjs`, `cover.py`): 32 rocks that were scanned whole, each with its own photograph wrapped round it as it was taken, are the walls, the roof and what
+- **Built of real rocks** (`src/kit.js`; `kit.py`, `kit.mjs`, `cover.py`): 31 rocks that were scanned whole, each with its own photograph wrapped round it as it was taken, are the walls, the roof and what
   has come off them. About 38,000 of them lie in the cave, each turned its own way and of its own size, the large ones first, pushed into the wall until only as much stands out as should. All rocks of a room
   are one draw call; each has three levels of detail that melt into one another. The screen and the headset have the very same rooms and rocks.
-- **The old skin is only in the gaps** (`light.mjs`, `relief.mjs`): one bent surface, stepped back behind the rocks. What nobody can see from anywhere is left out.
+- **The old skin is only in the gaps** (`light.mjs`, `relief.mjs`, `sink.py`): one bent surface, stepped back behind the rocks, and a hand's width deeper
+  wherever it would come through one. What nobody can see from anywhere is left out.
 - **Who sees what is known beforehand** (`sight.py`): the air is cut into cells of about two metres, and for each it is written down which rocks and which pieces of the skin there are to be seen from
   it. That is about one in six, so most of the cave need not even be looked at.
 - **What you see is what you touch** (`solid.py`): the same rocks are in the distance field that feet, hands, hook, light and the Mason ask.
@@ -90,7 +91,7 @@ The same page is a VR game (`src/vr/`). On a headset's own browser it opens that
 | The shapes of the loose stones | `python3 tools/pitch/shapes.py WORK` |
 | The rooms as the game has them, after that | `python3 tools/pitch/heights.py WORK`, `npm i --no-save meshoptimizer`, then `WORK=... node tools/pitch/light.mjs [rooms] [things]` |
 | The scanned rocks of the kit | `python3 tools/pitch/kit.py WORK`, then `WORK=... KTX2_TOOLS=... node tools/pitch/kit.mjs` |
-| Lay the rocks, after the rooms | `bake.py WORK where:ROOM` for each room, `cover.py WORK [rooms]` (`--again`: only mend what is there), `sight.py WORK seen`, `light.mjs --seen ROOM` for each, `sight.py WORK write`, `solid.py WORK`, `bake.py WORK nav` |
+| Lay the rocks, after the rooms | `bake.py WORK where:ROOM` for each room, `cover.py WORK [rooms]` (`--again`: only mend what is there), `light.mjs --plain ROOM` for each, `sink.py WORK`, `sight.py WORK seen`, `light.mjs --seen ROOM` for each, `sight.py WORK write`, `solid.py WORK`, `bake.py WORK nav` |
 | Look for what is folded, drawn out or open | `python3 tools/pitch/faults.py WORK [rooms]` |
 | The colours of the scans again | `node tools/pitch/tones.mjs` |
 | The floor under the waterfall again, after that | `node tools/pitch/fall.mjs` |

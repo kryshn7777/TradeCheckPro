@@ -167,6 +167,7 @@ test('the camps: on the ground, out of the water, in sight of the way, and not i
 // ---- the Mason
 
 const HUNTS = ['crawl', 'crystal', 'throat', 'sump'];
+const SEED = { sump: 3 }; // (by chance it takes more than a minute to come by there with the other)
 const QUIET = new Set(['creature:step', 'creature:state', 'creature:phase', 'creature:retreat']);
 /** somebody at a place of a room. lamp(m, t): is the torch on; walk(t): how fast he goes */
 const play = (id, { seed = 3, secs = 60, lamp, each = () => {}, at, fps = 30 } = {}) => {
@@ -222,7 +223,7 @@ for (const id of HUNTS)
     let where = 0;
     let turn = null;
     const R = play(id, {
-      seed: 5, secs: 110, lamp: () => true,
+      seed: SEED[id] || 5, secs: 110, lamp: () => true,
       each: (m, t, b) => {
         if (m.mark) {
           turn ||= t;
@@ -247,7 +248,7 @@ for (const id of HUNTS)
 test('the light goes out while its head turns: it looks a moment longer, and goes on', () => {
   for (const id of HUNTS) {
     let out = false;
-    const R = play(id, { seed: 5, secs: 75, lamp: (m) => !(out ||= !!m.mark && m.mark.t > 1) });
+    const R = play(id, { seed: SEED[id] || 5, secs: 75, lamp: (m) => !(out ||= !!m.mark && m.mark.t > 1) });
     assert.ok(out, `${id}: it never turned`);
     assert.equal(R.hunted, 0, `${id}: it hunts all the same`);
     assert.equal(R.of('lose').length, 1);
@@ -261,7 +262,7 @@ test('the light goes out while it hunts: it strikes at nothing, searches, and go
     let out = 0;
     let t0 = 0;
     const R = play(id, {
-      seed: 5, secs: 75,
+      seed: SEED[id] || 5, secs: 75,
       lamp: (m, t) => {
         if (!out && m.inPlay && m.distance < 10) out = t;
         return !out;

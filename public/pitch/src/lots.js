@@ -11,7 +11,7 @@ const M = new THREE.Matrix4();
 const F = new THREE.Frustum();
 
 const BAND = [0.8, 1.6, 2.4, 4.2]; // where levels of detail turn into one another: times `near`
-export const WIDE = 7; // metres: no cell is wider (light.mjs says how wide they are; test.mjs asks)
+export const WIDE = 7.5; // metres: no cell is wider (light.mjs says how wide they are; test.mjs asks)
 const GROW = 1.2; // seconds until a room that has just been loaded is all there
 
 /** many ranges of one index buffer, drawn in one go (three.js draws anything that says it is a BatchedMesh this way; our shaders need nothing else of it) */
@@ -59,6 +59,7 @@ class Lots extends Ranges {
     this.sun = { s: new Int32Array(n), c: new Int32Array(n), n: 0 };
     this.order = this.cells.slice();
     this.grow = material.uniforms.uGrow;
+    this.dark = 26; // metres: what is further from the lamp throws no shadow
   }
 
   /**
@@ -95,7 +96,7 @@ class Lots extends Ranges {
       S.center.copy(c.c);
       S.radius = c.r;
       const d = Math.hypot(c.c.x - x[12], c.c.y - x[13], c.c.z - x[14]) - c.r;
-      if (d > 26 || !F.intersectsSphere(S)) continue;
+      if (d > this.dark || !F.intersectsSphere(S)) continue;
       // (the shadow is that of the very rock one sees, on its way to the next level too: a coarser one would lie beside it, in teeth)
       this.put(l, c.at[c.lod < 0 ? 2 : c.lod]);
     }
@@ -142,6 +143,7 @@ export class Rooms {
     this.ease = [1, 1]; // the looked-into ground, the grain: how much of them there is (they come and go slowly)
     this.rich = 2;
     this.most = Infinity; // triangles of stone for one eye
+    this.dark = [26, 26, 0]; // how far from the lamp the skin and the rocks still throw a shadow; 1: the nearest rocks do so with their second level of detail (a headset: that is half of all triangles there)
     this.slim = 1;
     this.sum = 0;
   }
@@ -184,12 +186,14 @@ export class Rooms {
         const m = new Lots(g, this.look[cr ? 'crystal' : 'rock'](room, lo, size), c, `${head.id}:${cr}`);
         m.customDepthMaterial = this.look.depth(lo, size);
         m.castShadow = true;
+        m.dark = this.dark[0];
         m.renderOrder = -2;
         group.add(m);
         slot.lots.push(m);
       }
       if (rocks?.n) {
         slot.kit = new Kit(this.kit.geo, rocks, this.look.kit(room, this.kit), this.look.kitDepth, `${head.id}:kit`);
+        [, slot.kit.dark, slot.kit.coarse] = this.dark;
         slot.kit.renderOrder = -3; // (before the skin behind them: most of that is then never painted)
         group.add(slot.kit);
       }

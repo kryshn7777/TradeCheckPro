@@ -1,4 +1,4 @@
-/** PITCH - skin.mjs: a room, unpacked, full detail, for faults.py: node tools/pitch/skin.mjs <room> <file>  ->  a triangle: what it is (0 skin, 1 dripstone, 2 crystal, 3 loose stones; and eight times its cell), corners, directions; 19 x f32 */
+/** PITCH - skin.mjs: a room, unpacked, full detail, for faults.py: node tools/pitch/skin.mjs <room> <file>  ->  a triangle: what it is (0 skin, 1 dripstone, 2 crystal, 3 loose stones; and eight times its cell), corners, directions, and how much of the ground's picture lies at each corner; 22 x f32 */
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { readPack } from './node-cave.mjs';

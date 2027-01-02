@@ -13,7 +13,7 @@ import { pack } from './blobs.mjs';
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch');
 const WORK = process.env.WORK;
-const LAYERS = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms']; // (cover.py has the same)
+const LAYERS = ['b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms']; // (cover.py has the same)
 const SHARE = [1, 0.27, 0.075]; // of the triangles
 const what = process.argv.slice(2);
 

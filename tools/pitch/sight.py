@@ -34,7 +34,7 @@ def cells(i):
     t = cKDTree(P)
     for n in range(len(u)):
         mid = (u[n] + .5) * size; q = P[t.query_ball_point(mid, size / 2 + more, p=np.inf)]; far = np.full(len(q), 1e9); j = int(np.argmax(np.abs(q - mid).max(1))); o = []
-        for _ in range(min(SPOTS, len(q))):  # (the next one where it is furthest from those there are)
+        for _ in range(min(SPOTS if MODE == 'write' else SPOTS // 2, len(q))):  # (the next one where it is furthest from those there are)
             o.append(j); far = np.minimum(far, ((q - q[j]) ** 2).sum(1)); j = int(far.argmax())
         spots.append(q[o])
     return size, u, spots
@@ -42,7 +42,10 @@ def cells(i):
 
 skins = {}
 def skin(r):
-    if r not in skins:
+    if r not in skins and MODE == 'seen' and os.path.exists(f'{W}/sink_{r}.bin'):  # (every corner of it: light.mjs, sink.py)
+        from sink import plain
+        P, _, T, kind = plain(r, W); P = P + np.fromfile(f'{W}/sink_{r}.bin', '<f4').reshape(-1, 3); skins[r] = kind[T[:, 0]] & 3, P[T], None, np.zeros(len(T), int), None
+    elif r not in skins:
         skins[r] = F.skin(r)
     return skins[r]
 

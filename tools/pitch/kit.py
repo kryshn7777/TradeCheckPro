@@ -19,7 +19,7 @@ W = sys.argv[1]
 SIZE = 2048
 # layer: [(scan, which of its stones, triangles near)]
 LAYERS = {
-    'b1': [('boulder_01', [0], 1800)], 'b2': [('namaqualand_boulder_02', [0], 2200)], 'b3': [('namaqualand_boulder_03', [0], 1300)], 'b4': [('namaqualand_boulder_04', [0], 1300)],
+    'b2': [('namaqualand_boulder_02', [0], 2200)], 'b3': [('namaqualand_boulder_03', [0], 1300)], 'b4': [('namaqualand_boulder_04', [0], 1300)],
     'b5': [('namaqualand_boulder_05', [0], 1300)], 'b6': [('namaqualand_boulder_06', [0], 1500)],
     'm1': [('rock_moss_set_01', [0, 1, 2, 3, 4, 5], 900)], 'm2': [('rock_moss_set_02', [0, 1, 2, 3, 4, 5], 900)],
     'sm': [('namaqualand_rocks_01', [0, 1, 2, 3], 500), ('moon_rock_01', [0], 500), ('moon_rock_05', [0], 500), ('rock_07', [0], 600), ('rock_09', [0], 600), ('stone_01', [0], 600)],

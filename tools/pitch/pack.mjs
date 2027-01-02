@@ -44,16 +44,13 @@ function follow(file, seen) {
 /** the whole game in one folder that needs nothing from outside */
 export function gather(to, kind, cfg) {
   fs.rmSync(to, { recursive: true, force: true });
-  const rooms = new Set(files(path.join(GAME, 'data/vr')));
   for (const f of files(GAME)) {
     if (/\.(py|md|map)$/.test(f)) continue;
-    if (kind === 'steam' && f.startsWith('data/vr/')) continue; // (made for a headset)
-    if (kind === 'meta' && f.startsWith('data/') && !f.startsWith('data/vr/') && rooms.has(f.slice(5))) continue; // (made for a screen)
     if (kind === 'meta' && /^assets\/tex\/.*_[cn]2\.ktx2$/.test(f)) continue; // (the big pictures, which a headset by itself does not take)
     if (/\.(js|html|css)$/.test(f)) put(path.join(to, f), near(fs.readFileSync(path.join(GAME, f), 'utf8')));
     else copy(path.join(GAME, f), path.join(to, f));
   }
-  const code = follow(path.join(GAME, 'src/vr/load-worker.js'), follow(path.join(GAME, 'src/vr/headset.js'), follow(path.join(GAME, 'src/main.js'), new Set())));
+  const code = follow(path.join(GAME, 'src/load-worker.js'), follow(path.join(GAME, 'src/vr/headset.js'), follow(path.join(GAME, 'src/main.js'), new Set())));
   const lent = new Set([...code].filter((f) => f.startsWith(OLD)).map((f) => path.relative(OLD, f).replaceAll('\\', '/')));
   for (const f of LENT) if (fs.existsSync(path.join(OLD, f))) lent.add(f);
   const voice = /const VOICE = \[([^\]]+)\]/.exec(fs.readFileSync(path.join(GAME, 'src/sound.js'), 'utf8'))[1];

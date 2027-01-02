@@ -8,7 +8,7 @@ import { unpack, bytes } from './cave.js';
 import { pictures } from './rock.js';
 import { COLS, FAR2, WIDE } from './corner.js';
 
-export const LAYERS = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms'];
+export const LAYERS = ['b2', 'b3', 'b4', 'b5', 'b6', 'm1', 'm2', 'sm', 'f1', 'f2', 'c1', 'c2', 'ms'];
 const EACH = 48; // bytes a rock (cover.py, write)
 const S = new THREE.Sphere();
 
@@ -143,11 +143,13 @@ export const Rocks = (Ranges) => class extends Ranges {
     this.sun = { s: new Int32Array(rocks.n || 1), c: new Int32Array(rocks.n || 1), n: 0, t: lists[1] };
     this.castShadow = true;
     this.frustumCulled = false;
+    this.dark = 26;
+    this.coarse = 0;
   }
 
-  one(l, r) {
-    const [s, c] = r.lod[r.at];
-    l.t.image.data[l.n] = r.i * 4 + r.at;
+  one(l, r, at = r.at) {
+    const [s, c] = r.lod[at];
+    l.t.image.data[l.n] = r.i * 4 + at;
     l.s[l.n] = s * 4;
     l.c[l.n++] = c;
     l.sum += c / 3;
@@ -182,10 +184,10 @@ export const Rocks = (Ranges) => class extends Ranges {
     l.n = l.sum = 0;
     for (const r of this.rocks) {
       if (this.seen && !this.seen(r.i)) continue; // (the lamp is where the eyes are: what they cannot see it does not shine on, and throws no shadow)
-      if (r.r < 0.05 || Math.hypot(r.x - x[12], r.y - x[13], r.z - x[14]) - r.r > 26) continue;
+      if (r.r < 0.05 || Math.hypot(r.x - x[12], r.y - x[13], r.z - x[14]) - r.r > this.dark) continue;
       S.center.set(r.x, r.y, r.z);
       S.radius = r.r;
-      if (F.intersectsSphere(S)) this.one(l, r);
+      if (F.intersectsSphere(S)) this.one(l, r, Math.max(r.at, this.coarse));
     }
     l.t.needsUpdate = true;
     this.list(l);

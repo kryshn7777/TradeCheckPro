@@ -28,6 +28,7 @@ export const kit = {
     if (tier.fine) setTimeout(() => stage.rooms.kit.finer().catch((e) => console.warn('[pitch] fine stone', e.message)), 1200); // (the small ones are good to start with)
     stage.rooms.near = tier.near;
     stage.rooms.most = tier.most;
+    if (tier.dark) stage.rooms.dark = tier.dark;
     stage.rooms.show = tier.show;
     stage.rooms.stay();
     // everything heavy before the headset goes on: nothing may stall while someone wears it
