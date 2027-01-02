@@ -142,7 +142,7 @@ r = await js(async () => {
     const d = [Math.cos(a * 0.9) * 0.5, 0.85, Math.sin(a * 0.9) * 0.5];
     const l = Math.hypot(...d);
     const t = c.ray(h[0], h[1], h[2], d[0] / l, d[1] / l, d[2] / l, 24, 0.02);
-    if (t < 22 && t > 3) to = d.map((v, i) => h[i] + (v / l) * t);
+    if (t < 11 && t > 3) to = d.map((v, i) => h[i] + (v / l) * t);
   }
   window.hand('left', h, to);
   await window.run(4);
@@ -187,6 +187,69 @@ ok('the hook bites where the launcher points', r.bite && Math.hypot(...r.bite.ma
 ok('A pulls you up the rope, B lets it out', r.up < r.len - 1 && r.rise > 0.8 && r.down > r.up + 0.8, [r.len, r.up, r.down].map((v) => +v?.toFixed(2)));
 ok('a hand on the rope hauls you up', r.on && r.after < r.before - 0.2, [r.before, r.after].map((v) => +v?.toFixed(2)));
 ok('the trigger lets go; the controllers could be felt', r.free && r.pulses > 2, r.pulses);
+
+// ---- pressed for a moment it throws near, held it throws far. And it smokes, the more the harder
+r = await js(async () => {
+  const { game: g } = window.PITCH;
+  const c = g.cave;
+  const p = g.player;
+  const X = window.__xr;
+  await window.run(120);
+  let to = null;
+  const room = g.check;
+  let h;
+  for (const k of [2, 8, 1, 6]) {
+    g.reset(k);
+    await window.run(40);
+    h = [p.x - 0.1, p.eyeY - 0.3, p.z];
+    for (let a = 0; a < 220 && !to; a++) {
+      const y = -0.2 + (a % 11) * 0.11;
+      const s = Math.sqrt(1 - y * y);
+      const d = [Math.cos(a * 0.37) * s, y, Math.sin(a * 0.37) * s];
+      const t = c.ray(...h, ...d, 31, 0.02);
+      if (t > 18 && t < 29) to = d.map((v, i) => h[i] + v * t);
+    }
+    if (to) break;
+  }
+  if (!to) return { to };
+  window.hand('left', h, to);
+  await window.run(4);
+  const u = g.head.mark.material.uniforms;
+  const weak = u.uIn.value;
+  let n = 0;
+  const put = g.smoke.put;
+  g.smoke.put = (...a) => (n++, put.apply(g.smoke, a));
+  const puffs = () => n;
+  const n0 = puffs();
+  await window.press('left', 0);
+  const n1 = puffs();
+  await window.run(8);
+  const near = !!p.hook?.hit || !!p.rope;
+  await window.run(160);
+  const gone = !p.hook && !p.rope;
+  window.hand('left', h, to);
+  await window.run(3);
+  const pulses = X.pulses.length;
+  X.press('left', 0, 1);
+  await window.run(100);
+  const full = [p.power, u.uK.value, u.uIn.value];
+  const felt = X.pulses.length - pulses;
+  const n2 = puffs(); // (a little got out past the valve)
+  X.press('left', 0, 0);
+  await window.run(6);
+  const n3 = puffs();
+  await window.run(60);
+  const far = p.rope?.len;
+  delete g.smoke.put;
+  await window.press('left', 0);
+  await window.run(30);
+  g.reset(room);
+  await window.run(20);
+  return { to, weak, near, gone, full, felt, far, smoke: [n1 - n0, n3 - n2] };
+});
+ok('a short press does not reach a far wall, and the ring says so; the hook comes back', r.to && !r.weak && !r.near && r.gone, r);
+ok('held, it does: the ring fills, the hand feels it', r.to && r.full.every((v) => v === 1) && r.felt > 10 && r.far > 15, r);
+ok('it smokes, and more the harder it is pulled', r.to && r.smoke[0] > 1 && r.smoke[1] > r.smoke[0] * 1.8, r.smoke);
 
 // ---- hands on the rock
 r = await js(async () => {
@@ -260,6 +323,35 @@ ok('X throws a flare', r.used === 1 && r.lit === 1);
 ok('the torch trigger is its switch', r.lamp && !r.off);
 ok('Y opens the menu, "Go on" closes it', r.a.state === 'pause' && r.a.sheet && r.b === 'play', r);
 
+// ---- fingers: round the launcher, and open when they have nothing to hold
+r = await js(async () => {
+  const { game: g, THREE } = window.PITCH;
+  const H = g.hands;
+  const tips = (a) => {
+    let m = null;
+    a.traverse((o) => o.isSkinnedMesh && /^Arm_/.test(o.name) && !/LOD/.test(o.name) && (m ||= o));
+    H.o.updateMatrixWorld(true);
+    m.skeleton.update();
+    const v = new THREE.Vector3();
+    let z = 9;
+    for (let i = 0; i < m.geometry.attributes.position.count; i++) z = Math.min(z, m.getVertexPosition(i, v).z);
+    return z;
+  };
+  const out = [];
+  for (const i of [0, 1]) {
+    const a = [H.left, H.right][i];
+    const shut = tips(a);
+    const { Open, Grip } = H.mix[i].act;
+    Open.setEffectiveWeight(1);
+    Grip.setEffectiveWeight(0.001);
+    H.mix[i].update(0.01);
+    out.push(+(shut - tips(a)).toFixed(3));
+  }
+  await window.run(2);
+  return out;
+});
+ok('the fingers of both hands close', r.every((v) => v > 0.03), r);
+
 // ---- the torch's battery
 r = await js(async () => {
   const { game: g, stage: s } = window.PITCH;
@@ -277,23 +369,88 @@ r = await js(async () => {
   const dark = C.changing > 0 && s.lamp.now;
   await window.run(110);
   const fresh = [s.lamp.now, s.lamp.light.color.b];
-  // one lies within reach of a hand
-  g.spares.fresh(); // (this very one may have been picked up on the way)
+  const { cell } = C;
+  // one lies within reach of a hand: that alone is nothing. Close your hand on it, and it is in it; open it, and it is in your pocket
+  const X = window.__xr;
   const was = SPOTS[0].slice();
-  const h = g.head.right.p;
-  SPOTS[0].splice(0, 3, h.x + 0.05, h.y - 0.1, h.z);
-  g.spares.gone.delete(0);
-  const n = C.spares.length;
-  g.spares.t = 0;
+  const take = async (kind, side, then) => {
+    const h = g.head[side].p;
+    const B = g.cellOf(kind);
+    B.spares = [];
+    SPOTS[0].splice(0, 3, h.x + 0.05, h.y - 0.1, h.z);
+    g.spares.what = g.spares.what.map(() => null);
+    g.spares.what[0] = kind;
+    g.spares.t = 0;
+    await window.run(4);
+    const lies = [g.head.lies, B.spares.length];
+    X.press(side, 1, 1);
+    await window.run(8);
+    const i = side === 'left' ? 0 : 1;
+    const held = [g.head[side].has?.kind, g.spares.what[0], g.hands.thing[kind][i].visible, B.spares.length];
+    await then?.();
+    X.press(side, 1, 0);
+    await window.run(3);
+    return { lies, held, got: B.spares.length, none: !g.head[side].has && !g.hands.thing[kind][i].visible, changing: B.changing > 0, gun: g.hands.gun.left.visible };
+  };
+  const right = await take('torch', 'right');
+  const left = await take('suit', 'left');
+  // ... and straight to where it belongs: the suit has it at your chest
+  const H = g.suit;
+  const chest = () => {
+    const c = s.camera;
+    const y = new window.PITCH.THREE.Euler().setFromQuaternion(c.quaternion, 'YXZ').y;
+    const at = [c.position.x - Math.sin(y) * 0.1, c.position.y - 0.36, c.position.z - Math.cos(y) * 0.1];
+    window.hand('left', at, [at[0] - Math.sin(y), at[1] - 0.1, at[2] - Math.cos(y)]);
+  };
+  const L = X.sources.left.gripSpace;
+  const back = [L.p.slice(), L.q.slice()];
+  H.fail();
   await window.run(3);
-  const got = C.spares.length - n;
+  const into = await take('suit', 'left', async () => (chest(), await window.run(3)));
+  await window.run(150);
+  const on = H.cell;
+  // a hand on your chest, and a spare in your pocket
+  H.fail();
+  H.spares = [1];
+  X.pose('left', ...back);
+  await window.run(300);
+  const warm = H.heat;
+  const seen = [g.head.eye.h.m.visible, !!g.head.wrist.heat];
+  chest();
+  await window.run(3);
+  await window.press('left', 1);
+  const two = H.changing > 0;
+  await window.run(520); // (the picture stays a moment longer, so that you see yourself go cold)
+  const cold = [H.heat, H.cell, g.head.eye.h.m.visible];
+  X.pose('left', ...back);
   SPOTS[0].splice(0, 4, ...was);
   g.spares.fresh();
   await window.run(2);
-  return { weak, dark, fresh, lamp, on: s.lamp.on, key: key !== g.head.wrist.key, got, cell: C.cell };
+  return { weak, dark, fresh, lamp, on: s.lamp.on, key: key !== g.head.wrist.key, cell, right, left, into, worn: on, warm, seen, two, cold };
 });
 ok('a weak battery gives little, yellow light; the trigger held puts in a new one', r.weak[0] < 0.6 && r.weak[1] < r.fresh[1] * 0.75 && r.dark !== false && r.dark < 0.1 && r.fresh[0] > 0.9 && r.on && r.cell > 0.98 && r.key, r);
-ok('a battery is picked up by reaching for it', r.got === 1, r);
+const took = (q, k) => q.lies[0] === 0 && q.lies[1] === 0 && q.held[0] === k && q.held[1] === null && q.held[2] && q.held[3] === 0 && q.none && q.gun;
+ok('a battery is picked up by hand: reach, close your hand, open it: in your pocket', took(r.right, 'torch') && r.right.got === 1 && took(r.left, 'suit') && r.left.got === 1, [r.right, r.left]);
+ok('let go of at your chest it goes into the suit', took(r.into, 'suit') && r.into.changing && r.worn > 0.95, [r.into, r.worn]);
+ok('the suit out: your warmth comes through; a hand on your chest puts in a new battery, and you are cold again', r.warm === 1 && r.seen[0] && r.seen[1] && r.two && r.cold[0] === 0 && r.cold[1] > 0.95 && !r.cold[2], [r.warm, r.seen, r.two, r.cold]);
+
+// ---- the eye: how much it has noticed, before you and never in your way
+r = await js(async () => {
+  const { game: g, stage: s, THREE } = window.PITCH;
+  const E = g.head.eye;
+  const say = async (k, on, sees) => {
+    const f = g.felt;
+    g.felt = () => E.tell(k, on, sees);
+    await window.run(60);
+    g.felt = f;
+    const v = E.o.position.clone().project(s.camera);
+    return [E.o.visible, +E.u.uK.value.toFixed(2), new THREE.Color().copy(E.u.uC.value).getHexString(), +v.y.toFixed(2)];
+  };
+  const out = [await say(0, false, false), await say(0.3, true, false), await say(0.7, true, false), await say(1, true, true)];
+  await window.run(90);
+  return { out, after: E.o.visible };
+});
+ok('the eye opens as it notices you: bone, amber, red; and is gone when it is', !r.out[0][0] && r.out.slice(1).every((q) => q[0]) && new Set(r.out.slice(1).map((q) => q[2])).size === 3 && !r.after, r);
 
 // ---- a fall that kills, and waking up
 r = await js(async () => {
@@ -390,7 +547,7 @@ r = await js(async () => {
   }
   g.head.feel = feel;
   let stones = 0;
-  for (let i = 0; i < 8 && !stones; i++) g.crumble(0.8, 2, 9), (stones = g.debris.live);
+  for (let i = 0; i < 8 && !stones; i++) g.crumble(0.8, 2, 9), (stones = g.debris.stones.filter((q) => q.r).length);
   // (let it come near first, a few steps at a time)
   const B = g.blood;
   g.newMason(); // (the old one has just eaten; and the address of this page keeps it away)

@@ -3,14 +3,14 @@ export class Input {
   constructor(canvas, ui) {
     this.canvas = canvas;
     this.keys = new Set();
-    this.mouse = { l: false, r: false };
+    this.mouse = { l: false, r: false }; // (held)
     this.look = [0, 0];
     this.once = new Set(); // pressed since the last frame
     this.sens = 1;
     this.touch = { x: 0, y: 0, on: new Set() };
     this.active = false;
     this.kind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
-    const map = { KeyF: 'lamp', KeyG: 'flare', KeyQ: 'flare', Space: 'jump', Escape: 'pause', KeyP: 'pause', KeyR: 'cell', KeyB: 'cell' };
+    const map = { KeyF: 'lamp', KeyG: 'flare', KeyQ: 'flare', Space: 'jump', Escape: 'pause', KeyP: 'pause', KeyR: 'cell', KeyB: 'cell', KeyT: 'suit', KeyE: 'take' };
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
@@ -24,10 +24,19 @@ export class Input {
     canvas.addEventListener('mousedown', (e) => {
       if (!this.active || this.kind === 'touch') return;
       if (!document.pointerLockElement) return void this.lock();
-      if (e.button === 0) this.once.add('hook');
-      if (e.button === 2) this.mouse.r = true;
+      if (e.button === 0) {
+        this.once.add('hook');
+        this.mouse.l = true;
+      }
+      if (e.button === 2) {
+        this.once.add('take');
+        this.mouse.r = true;
+      }
     });
-    addEventListener('mouseup', (e) => e.button === 2 && (this.mouse.r = false));
+    addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.mouse.l = false;
+      if (e.button === 2) this.mouse.r = false;
+    });
     addEventListener('mousemove', (e) => {
       if (!document.pointerLockElement) return;
       // (some browsers send one wild jump after the pointer is caught)
@@ -66,7 +75,8 @@ export class Input {
           this.touch.on.add(k);
           b.classList.add('on');
           b._id = t.identifier;
-          if (['hook', 'jump', 'flare', 'lamp', 'cell', 'pause'].includes(k)) this.once.add(k);
+          if (['hook', 'jump', 'flare', 'lamp', 'cell', 'suit', 'pause'].includes(k)) this.once.add(k);
+          if (k === 'grip') this.once.add('take');
         } else if (t.clientX < innerWidth * 0.42 && !stick) {
           stick = { id: t.identifier, x: t.clientX, y: t.clientY };
           ui.stick(stick.x, stick.y, 0, 0);
@@ -133,6 +143,9 @@ export class Input {
     hit(2, 'flare');
     hit(3, 'lamp');
     hit(8, 'cell');
+    hit(12, 'cell');
+    hit(13, 'suit');
+    hit(6, 'take');
     hit(9, 'pause');
     this.pb = b;
     const x = dz(p.axes[0]);
@@ -146,6 +159,7 @@ export class Input {
     o.down ||= b[1];
     o.crouch ||= b[1];
     o.grip ||= b[6];
+    o.pull ||= b[7];
     this.look[0] += dz(p.axes[2]) * Math.abs(dz(p.axes[2])) * dt * 3.4;
     this.look[1] += dz(p.axes[3]) * Math.abs(dz(p.axes[3])) * dt * 2.4;
     if (b.some(Boolean) || x || y) this.kind = 'pad';
@@ -162,12 +176,13 @@ export class Input {
       crouch: k('KeyC') || T.on.has('down'),
       up: k('Space') || T.on.has('jump'),
       down: k('KeyC') || T.on.has('down'),
+      pull: this.mouse.l || T.on.has('hook'), // (the launcher's trigger, held)
       grip: this.mouse.r || k('KeyE') || T.on.has('grip'),
     };
     this.gamepad(o, dt);
     o.fx = Math.max(-1, Math.min(1, o.fx));
     o.fz = Math.max(-1, Math.min(1, o.fz));
-    for (const w of ['jump', 'hook', 'flare', 'lamp', 'cell', 'pause']) o[w] = this.once.has(w);
+    for (const w of ['jump', 'hook', 'flare', 'lamp', 'cell', 'suit', 'take', 'pause']) o[w] = this.once.has(w);
     this.once.clear();
     o.look = [this.look[0] * this.sens, this.look[1] * this.sens];
     this.look = [0, 0];

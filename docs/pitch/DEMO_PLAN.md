@@ -2,9 +2,9 @@
 
 Pitch as a free demo for Steam (PC) and the Meta store (VR).
 
-**Built:** the torch's battery and a Mason that notices you only by your light; the camps, the batteries placed by chance, the first line and the note; the end, with the river, the hall and the last card;
+**Built:** the torch's battery and the suit's, both picked up by hand, and a Mason that notices you only by your light and by your warmth; the heat picture, the eye that says how much it has noticed;
+the launcher that throws further the longer you hold it; the camps, the batteries placed by chance, the first line and the note; the end, with the river, the hall and the last card;
 the repairs; the packages for both shops (`docs/pitch/STORES.md`). How it works: `tools/pitch/README.md`.
-**Left out for now:** the suit and its heat vision. They stand below as they were planned.
 **Still to do, and only the owner can:** the names, pages, domain and key that the shops want, a try on a real Windows PC and on a real Quest, and the shops' pictures and trailer.
 
 **The idea in one line:** your suit hides you, your torch guides you, and both run out.
@@ -13,12 +13,12 @@ the repairs; the packages for both shops (`docs/pitch/STORES.md`). How it works:
 
 | | Torch | Thermal suit |
 | --- | --- | --- |
-| Lasts (first guess) | 4 minutes | 5 minutes |
+| Lasts | 170 s | 240 s |
 | Running low | flickers, turns yellow | beeps, its lights flicker, you hear your own breath |
 | Empty | dark, but for flares and the faint light of the suit | the Mason sees your heat, and comes |
 | The battery in the world | small, a white light that blinks | bigger, a green light that blinks |
 
-- You carry two spares of each. To change one takes two seconds; in VR you push it in with your hand.
+- You carry three spares for the torch and two for the suit. To change one takes a second and a half; in VR you do it with your hand.
 - **Suit on:** the Mason crawls past you. It hears loud noise and notices a torch that shines on it.
 - **Suit low:** its head turns towards you.
 - **Suit empty:** it sees you from far away. You get away with a new battery and by getting out of its sight, or through a hole that is too narrow for it.
@@ -47,4 +47,4 @@ the repairs; the packages for both shops (`docs/pitch/STORES.md`). How it works:
 6. You play it on the website
 7. Packaging: a Windows app for Steam, an app for the Meta store
 
-(1, without the suit, 3, 4, 5 and 7 are done.)
+(All but 6 are done.)

@@ -11,10 +11,12 @@ const M = new THREE.Matrix4();
 const E = new THREE.Euler(0, 0, 0, 'YXZ');
 
 export const KEYS = [
-  ['Launcher trigger', 'throw the hook, let go'],
+  ['Launcher trigger', 'hook; hold: further; let go'],
   ['Left stick', 'walk; press it to run'],
   ['Right stick', 'turn; up and down the rope'],
   ['Grip, at a wall', 'hold on to rock and climb'],
+  ['Grip, at a battery', 'take it; let go: pocket'],
+  ['Grip, at your chest', 'new battery for the suit'],
   ['Torch grip, at the rope', 'haul yourself up'],
   ['A / B', 'jump, up / crouch, down'],
   ['X', 'throw a flare'],
@@ -342,12 +344,18 @@ export class Wrist {
     this.key = '';
   }
 
+  /** c: how you look to it (suit.js); on: is there something to see */
+  see(c, on) {
+    this.heat = on ? c : null;
+  }
+
   show(p, depth, flares, dt, cell) {
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.15;
-    const key = `${Math.max(0, Math.round(depth))}|${flares}|${Math.round(p.health / 4)}|${Math.round((p.wind / 9) * 24)}|${cell ? `${Math.ceil(cell.cell * 24)}${cell.spares.map((c) => Math.ceil(c * 4)).join('')}${cell.changing > 0}` : ''}`;
-    if (key === this.key) return;
+    const { suit } = this;
+    const key = `${Math.max(0, Math.round(depth))}|${flares}|${Math.round(p.health / 4)}|${Math.round((p.wind / 9) * 24)}|${cell ? `${Math.ceil(cell.cell * 24)}${cell.spares.map((c) => Math.ceil(c * 4)).join('')}${cell.changing > 0}` : ''}|${suit ? `${Math.ceil(suit.cell * 24)}${suit.spares.map((c) => Math.ceil(c * 4)).join('')}${suit.changing > 0}` : ''}`;
+    if (key === this.key && !this.heat) return;
     this.key = key;
     const { g, t } = this.s;
     g.fillStyle = '#0b0a08';
@@ -356,7 +364,8 @@ export class Wrist {
     g.lineWidth = 6;
     g.strokeRect(3, 3, 250, 170);
     g.fillStyle = INK;
-    g.font = `400 78px ${SERIF}`;
+    if (this.heat) g.drawImage(this.heat, 0, 2, 92, 104, 14, 8, 76, 86);
+    g.font = `400 ${this.heat ? 48 : 78}px ${SERIF}`;
     g.textAlign = 'right';
     g.fillText(key.split('|')[0], 168, 84);
     g.font = `400 34px ${SERIF}`;
@@ -377,23 +386,114 @@ export class Wrist {
     };
     bar(126, p.health / 100, RED);
     bar(148, p.wind / 9, p.wind < 2.7 ? RED : INK);
-    if (cell) {
-      // the torch's battery, and the ones in your pocket
-      const k = cell.changing > 0 ? 0 : cell.cell;
-      const c = k < 0.25 ? RED : INK;
+    // the torch's battery and the suit's, and beside each the ones in your pocket
+    const pack = (x, w, q, full, gap) => {
+      const k = q.changing > 0 ? 0 : q.cell;
+      const c = k < 0.25 ? RED : full;
       g.strokeStyle = c;
       g.lineWidth = 2.5;
-      g.strokeRect(21, 99, 62, 17);
+      g.strokeRect(x, 99, w, 17);
       g.fillStyle = c;
-      g.fillRect(85, 104, 4, 7);
-      g.fillRect(24, 102, 56 * k, 11);
-      cell.spares.forEach((v, i) => {
+      g.fillRect(x + w + 2, 104, 4, 7);
+      g.fillRect(x + 3, 102, (w - 6) * k, 11);
+      q.spares.forEach((v, i) => {
+        const at = x + w + gap + i * 13;
         g.fillStyle = '#2a251e';
-        g.fillRect(100 + i * 15, 99, 9, 17);
-        g.fillStyle = DIM;
-        g.fillRect(100 + i * 15, 116 - 17 * v, 9, 17 * v);
+        g.fillRect(at, 99, 8, 17);
+        g.fillStyle = full === INK ? DIM : full;
+        g.fillRect(at, 116 - 17 * v, 8, 17 * v);
       });
-    }
+    };
+    if (cell) pack(21, 56, cell, INK, 11);
+    if (suit) pack(146, 50, suit, '#7fd695', 11);
     t.needsUpdate = true;
+  }
+}
+
+/** the eye: how much it has noticed of you. It hangs in the air, high, and comes along slowly, as the words do */
+export class Eye {
+  constructor(scene) {
+    this.u = { uK: { value: 0 }, uA: { value: 0 }, uC: { value: new THREE.Color() } };
+    const m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: this.u,
+      vertexShader: 'varying vec2 p; void main(){ p = (uv * 2. - 1.) * vec2(4., 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: `varying vec2 p; uniform float uK, uA; uniform vec3 uC;
+      void main(){ float e = fwidth(p.y) * 1.2, x = p.x / .95, b = max(0., 1. - x * x), h = uK < .02 ? 0. : (.05 + .70 * uK) * b, in_ = step(abs(x), 1.); // an eye is two arcs
+        float y = uK < .02 ? p.y + .12 * b : abs(p.y) - h, line = smoothstep(.055 + e, .055, abs(y)) * in_, open = smoothstep(e, -e, abs(p.y) - h) * in_;
+        float r = length(p), iris = smoothstep(.36 + e, .36, r) * open, slit = smoothstep(.07 + e, .07, abs(p.x)) * smoothstep(.34, .28, abs(p.y));
+        float ax = abs(p.x), side = smoothstep(.05 + e, .05, abs(p.y)) * step(1.35, ax) * step(ax, 3.9), full = side * step(ax, 1.35 + 2.55 * uK);
+        float a = max(max(line, iris), max(side * .22, full)), dark = smoothstep(1.5, .2, length(p * vec2(.32, 1.25))) * .5 * (1. - a), k = a + dark; // (a shadow behind it: it is to be read on light rock as well)
+        if (k < .004) discard; gl_FragColor = vec4(uC * (1. - iris * slit * (1. - line)) * a / k, k * uA);
+        #include <colorspace_fragment>
+      }`,
+    });
+    m.userData.eye = true; // (its colours are the ones on the screen: look.js, toEye)
+    this.o = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.11), m);
+    this.o.renderOrder = 941;
+    this.o.frustumCulled = false;
+    this.o.visible = false;
+    scene.add(this.o);
+    // beside it, as long as your suit lets warmth out: how you look to it
+    this.h = sheet(184, 276, 0.0011);
+    this.h.m.renderOrder = 940;
+    this.h.m.frustumCulled = false;
+    scene.add(this.h.m);
+    this.hot = 0;
+    this.ht = 0;
+    this.yaw = 0;
+    this.to = 0;
+  }
+
+  /** c: the picture (suit.js); k: how much gets out */
+  see(c, on, k) {
+    this.heat = on ? { c, k } : null;
+  }
+
+  tell(k, on, sees) {
+    this.k = k;
+    this.sees = sees;
+    this.to = on || k > 0 ? 1 : 0;
+  }
+
+  frame(dt, eye) {
+    const u = this.u;
+    u.uA.value += Math.max(-dt * 1.6, Math.min(dt * 3, this.to - u.uA.value));
+    this.o.visible = u.uA.value > 0.01;
+    E.setFromQuaternion(eye.quaternion);
+    const d = Math.atan2(Math.sin(E.y - this.yaw), Math.cos(E.y - this.yaw));
+    const far = Math.max(0, Math.abs(d) - 0.12);
+    this.hot += Math.max(-dt * 2, Math.min(dt * 3, (this.heat ? 1 : 0) - this.hot));
+    this.yaw = Math.max(u.uA.value, this.hot) <= 0.02 ? E.y : this.yaw + Math.sign(d) * far * (1 - Math.exp(-dt * 7));
+    const { m } = this.h;
+    m.visible = this.hot > 0.01;
+    if (m.visible) {
+      m.material.opacity = this.hot * 0.92;
+      m.position.copy(eye.position).add(V.set(-0.5, 0.3, -1.42).applyAxisAngle(W.set(0, 1, 0), this.yaw));
+      m.rotation.set(0.2, this.yaw + 0.33, 0, 'YXZ');
+      if (this.heat && (this.ht -= dt) <= 0) {
+        this.ht = 0.12;
+        const { g, t } = this.h;
+        g.fillStyle = '#05060e';
+        g.fillRect(0, 0, 184, 276);
+        g.drawImage(this.heat.c, 0, 0, 184, 232);
+        g.font = '18px ui-monospace, Menlo, Consolas, monospace';
+        g.fillStyle = '#d8d3c8';
+        g.textAlign = 'left';
+        g.fillText('HEAT LOSS', 10, 260);
+        g.textAlign = 'right';
+        g.fillText(`${Math.round(this.heat.k * 100)} %`, 174, 260);
+        t.needsUpdate = true;
+      }
+    }
+    if (!this.o.visible) return;
+    u.uK.value = this.k ?? 0;
+    u.uC.value.set(this.k >= 0.98 ? '#ff4630' : this.k > 0.48 ? '#e8a23c' : INK);
+    this.beat = this.sees ? (this.beat || 0) + dt : 0;
+    this.o.scale.setScalar(1 + 0.1 * Math.max(0, Math.sin(this.beat * 8.4)));
+    this.o.position.copy(eye.position).add(V.set(0, 0.47, -1.5).applyAxisAngle(W.set(0, 1, 0), this.yaw));
+    this.o.rotation.set(0.28, this.yaw, 0, 'YXZ');
   }
 }

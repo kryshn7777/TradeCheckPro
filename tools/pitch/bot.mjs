@@ -16,7 +16,7 @@ export function* robot(c, way, p, P, { from = 0, minutes = 25, log = () => {} } 
   let k = 0;
   if (from) k = W.reduce((b, w, i) => (Math.hypot(w[0] - g0[0], w[1] - g0[1], w[2] - g0[2]) < Math.hypot(W[b][0] - g0[0], W[b][1] - g0[1], W[b][2] - g0[2]) ? i : b), 0);
   const i = { fx: 0, fz: 0 };
-  const R = { ok: false, deaths: 0, hurts: 0, hooks: 0, t: 0, rooms: {}, stuck: [], minHealth: 100 };
+  const R = { ok: false, deaths: 0, hurts: 0, hooks: 0, hard: 0, pulled: 0, t: 0, rooms: {}, stuck: [], minHealth: 100 };
   let seen = 0; // time since progress
   let cool = 0;
   let safe = { x: p.x, y: p.y, z: p.z, k };
@@ -29,7 +29,7 @@ export function* robot(c, way, p, P, { from = 0, minutes = 25, log = () => {} } 
     return l < 0.1 || c.ray(p.x, p.y + 1.1, p.z, x / l, y / l, z / l, l, 0.05) >= l;
   };
   /** the best place to hook: seen from here, above the way ahead */
-  const anchor = (T, high) => {
+  const anchor = (T, high, most = P.reach) => {
     let best = null;
     const back = Math.atan2(-(T[0] - p.x), -(T[2] - p.z));
     for (let a = 0; a < 16; a++)
@@ -37,10 +37,10 @@ export function* robot(c, way, p, P, { from = 0, minutes = 25, log = () => {} } 
         p.yaw = back + (a / 16) * Math.PI * 2;
         p.pitch = e;
         const h = p.aim();
-        if (!h || h.d < 1.6) continue;
+        if (!h || h.d < 1.6 || h.d > most) continue;
         const up = h.y - p.y - 1;
         const s = Math.hypot(h.x - T[0], h.z - T[2]) * 1.2 + (high ? -Math.min(up, 12) * 0.5 : Math.abs(up - 4) * 0.25) + h.d * 0.05;
-        if (up > 0.7 && (!best || s < best.s)) best = { s, yaw: p.yaw, pitch: e, up };
+        if (up > 0.7 && (!best || s < best.s)) best = { s, yaw: p.yaw, pitch: e, up, need: h.need };
       }
     return best;
   };
@@ -85,25 +85,30 @@ export function* robot(c, way, p, P, { from = 0, minutes = 25, log = () => {} } 
       else if (rise > 0.5) i.up = true;
       if (p.rope && (P.ropeMax - p.rope.len < 0.4 || (seen > 6 && p.rope.t > 5))) {
         // at its end, or it hangs badly: a new hook from here
-        const a = under < 3 ? null : anchor(T, rise > 0);
+        const a = under < 3 ? null : anchor(T, rise > 0, P.near); // (hanging in the air there is no time to draw it)
         p.letGo();
         if (a) {
           p.yaw = a.yaw;
           p.pitch = a.pitch;
-          p.fire();
+          p.fire(a.need);
           R.hooks++;
+          R.pulled = Math.max(R.pulled, a.need);
+          if (a.need > 0) R.hard++;
           cool = 0.45;
         }
       }
     } else if (!p.hook && cool <= 0) {
       const falls = !p.ground && p.vy < -6 && under > 2.5;
       if (falls || (p.ground && ((drop > 3.4 && rise < -1.5) || rise > 1.2 || seen > 5))) {
-        const a = anchor(T, rise > 0);
+        const a = anchor(T, rise > 0, falls ? P.near : P.reach); // (no time to draw it, while falling)
         if (a) {
           p.yaw = a.yaw;
           p.pitch = a.pitch;
-          p.fire();
+          p.fire(a.need);
           R.hooks++;
+          R.pulled = Math.max(R.pulled, a.need);
+          if (a.need > 0) R.hard++;
+          R.t += a.need > 0 ? P.tap + P.draw * a.need : 0;
           cool = 0.45;
           if (seen > 5) seen = 3;
         }

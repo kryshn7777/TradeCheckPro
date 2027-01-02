@@ -93,6 +93,7 @@ export class End {
   dying(dt, p, S, t) {
     this.torch = t < 1.5 ? sputter(t, 1.5) + 0.5 * (t < 0.12) : 0;
     this.once('click', 0, () => S.play('gun_click', { at: S.by(0.25, -0.35, 0.35), gain: -14, rate: 1.6 }));
+    this.once('suit', 0.8, () => S.tone([[620, 0.16], [465, 0.16], [310, 0.4]], 0.07)); // (and the suit with it)
     this.once('last', 1.45, () => S.play('gun_click', { at: S.by(0.25, -0.35, 0.35), gain: -18, rate: 2.2 }));
     const q = this.g.cave.goal;
     if (t > 1.7 && (t > 7 || Math.hypot(p.x - q[0], p.z - q[2]) < COMES)) this.comes_(p, S);

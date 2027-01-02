@@ -9,7 +9,8 @@ every menu here has one that leads back.
   where eyes open in the dark, one pair after the other. Both falls happen behind closed eyes and nothing ever turns your head, for those who wear a headset. `crowd.mjs` makes the others: some have
   bodies, most are only eyes. The last card leads to the shop that stands in `src/store.js`; without one it has no button. Nobody walks to these two rooms (`after: 1` in `cave.py`).
 - **Who was here before** (`src/places.js`, only numbers and words): four small camps besides the Lost Camp, a note in that one which you read by your torch (`src/note.js`), and 33 places where a
-  battery can lie. One of every three is taken, by chance, so no two runs are alike and none is unfair: 11 batteries, never more than 80 m apart.
+  battery can lie. One of every three is taken, by chance, so no two runs are alike and none is unfair: 11 batteries for the torch, never more than 80 m apart, and from the
+  Glow on one for the suit beside each (`suits()`).
 - **Built of real rocks** (`src/kit.js`; `kit.py`, `kit.mjs`, `cover.py`): 31 rocks that were scanned whole, each with its own photograph wrapped round it as it was taken, are the walls, the roof and what
   has come off them. About 38,000 of them lie in the cave, each turned its own way and of its own size, the large ones first, pushed into the wall until only as much stands out as should. All rocks of a room
   are one draw call; each has three levels of detail that melt into one another. The screen and the headset have the very same rooms and rocks.
@@ -32,11 +33,19 @@ every menu here has one that leads back.
   (`GORE` in `src/rock.js`), and what a hollow cannot hold runs on downhill.
 - **It lives by your light** (`src/mason-mind.js`): with the torch off the Mason goes its way along the walls and does not notice you, however near it comes. A lit torch nearby makes it
   stop and turn its head towards you; put the light out in time and it goes on, otherwise it hunts for as long as there is light, and searches a few seconds after that.
+- **The suit hides your warmth** (`src/suit.js`): 240 s a battery, two spares. In its last quarter some warmth gets out, and the Mason turns its head and wonders; when it is out, all of it, and
+  the Mason comes for you in the dark as well, from 32 m. The first time it goes out by itself, in the Crystal Chamber; until then it cannot run dry. A small heat camera shows how you look to it.
+  T changes the battery (in a headset: a hand on your chest, and squeeze).
+- **An eye says how much it has noticed** (`wary` in `mason-mind.js`, `eye()` in `src/ui.js`, `Eye` in `vr/panel.js`): shut, half open and amber when its head turns, wide and red when it has you.
+- **The launcher is drawn** (`trigger()` in `src/player.js`): pressed for a moment it throws 13 m, held for 1.2 s 32 m; what it does not reach comes back. The ring round the dot fills, and a mark on it
+  says how far is far enough. It smokes as hard as it was drawn (`src/smoke.js`), lit by the torch and, for a moment, by the shot.
+- **Batteries are taken by hand**: on a screen look down at one and press E (`src/grab.js`); the left hand puts the launcher away, reaches out and brings it to your pocket. In a headset reach for it and
+  squeeze; let go, and it is in your pocket, or held to the torch or to your chest, in there.
 - **It climbs on its own legs** (`src/mason-legs.js`): all 36 look for a hold of their own in the rock as they swing forward. A hold has to be within reach of that leg's bones, face the
   claw, and have rock around it rather than a gap; the claw goes some seven centimetres in and stays where it is until the leg lifts again. One of a pair holds on while the other
   steps. The body hangs on the legs that stand: it is pulled along in heaves, sags away from the wall and leans with them. Step sounds and falling grit come from where a claw strikes.
 - **The torch runs on batteries** (`src/battery.js`): 170 s each, weaker and yellow in the last quarter. You carry three spares at most; R changes one (in a headset: hold the torch hand's
-  trigger), and for a second and a half you stand in the dark. Eleven lie in the cave, each with a small light that blinks (`src/spares.js`).
+  trigger), and for a second and a half you stand in the dark. Each one that lies in the cave has a small light that blinks (`src/spares.js`), white for the torch, green for the suit.
 - **Afraid to lift the torch** (`src/mason-fear.js`): what the Mason does because you look at it. Found by the light it stops dead and only its eyes move; as long as you
   hold the light on it, it stays and shows you things with its hands; look away and it comes. Now and then the torch fails, and when it is back the Mason is nearer or in
   another pose. Its head leans as yours does, half a second late. Cramps run down its body and burst. `src/mason-jaws.js` grows spikes on its big mandibles, two small ones out of its chin, and puts

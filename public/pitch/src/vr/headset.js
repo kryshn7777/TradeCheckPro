@@ -1,14 +1,15 @@
 /**
  * PITCH - vr/headset.js: you, in the cave. Your head is your head and your hands are your hands: the launcher in one, the torch in the other.
- *   launcher trigger  throw the hook where the launcher points, let go        torch trigger  lamp on, off
+ *   launcher trigger  throw the hook where the launcher points, let go; held, it throws further        torch trigger  lamp on, off
  *   either grip       hold on to rock: then the hand stays and you move       torch grip on your own rope: haul yourself up it
+ *   either grip       at a battery: take it; let go, and it is in your pocket (or in the torch, or in the suit, if you let go of it there)     at your chest: a new one for the suit
  *   left stick        walk (where you look); pressed: run                     right stick    turn; up, down: along the rope
  *   A  jump, up the rope     B  crouch, let out rope     X  flare     Y  menu
  * The view is never moved but by you, by your feet, by the rope and by falling.
  */
 import * as THREE from 'three';
 import { P } from '../player.js';
-import { Panel, Note, Wrist } from './panel.js';
+import { Panel, Note, Wrist, Eye } from './panel.js';
 
 const V = new THREE.Vector3();
 const W = new THREE.Vector3();
@@ -31,6 +32,8 @@ class Hand {
     this.p = new THREE.Vector3();
     this.q = new THREE.Quaternion();
     this.at = null; // the place on the rock it holds
+    this.has = null; // the battery in it: { kind, from, t }
+    this.near = -1; // ... and the one it could have
     this.rope = false;
     this.was = [];
     this.b = [];
@@ -108,6 +111,8 @@ export class Headset {
     this.s.post.bright = this.set.bright;
     this.panel = new Panel(this.s.scene, this.kit);
     this.note = new Note(this.s.scene);
+    this.eye = new Eye(this.s.scene);
+    this.lies = -1; // a battery within reach
     this.wrist = new Wrist();
     this.mark = this.aimMark();
     this.s.scene.add(this.mark);
@@ -160,7 +165,8 @@ export class Headset {
     this.s.eyes = null;
     this.s.rooms.soft = false;
     this.panel.close();
-    this.note.o.visible = this.mark.visible = false;
+    this.note.o.visible = this.mark.visible = this.eye.o.visible = this.eye.h.m.visible = false;
+    this.drop();
     this.black.now = this.black.to = this.white.now = this.white.to = 0;
     for (const h of this.hands) h.at = null;
     this.g.came_out();
@@ -306,12 +312,72 @@ export class Headset {
     this.long = B.down(0) ? (this.long || 0) + dt : 0;
     o.cell = this.long > 0.55 && this.long - dt <= 0.55;
     o.hook = T.hit(0);
+    o.pull = T.live && T.b[0] > 0.3;
     // the launcher points for itself
     V.set(0, 0, -1).applyQuaternion(T.q);
     W.set(0, 0.074, -0.17).applyQuaternion(T.q).add(T.p);
     p.hand = T.live ? this.free(W, { dx: V.x, dy: V.y, dz: V.z }) : null;
+    this.things(dt, p, o);
     this.climb(dt, p, o);
     return o;
+  }
+
+  /** what lies there, and what you have in your hands */
+  things(dt, p, o) {
+    const g = this.g;
+    const S = g.sound;
+    this.lies = g.spares.hot = -1;
+    for (const h of this.hands) {
+      const was = h.near;
+      h.near = -1;
+      if (h.has) {
+        h.has.t += dt;
+        if (h.live && h.down(1) && p.health > 0) continue;
+        // let go: into the torch, into the suit, or into your pocket
+        const { kind } = h.has;
+        h.has = null;
+        const there = kind === 'suit' ? this.chest(h.p) : h !== this.torch && h.p.distanceTo(this.torch.p) < 0.2;
+        g.got(kind);
+        if (there) g.cellOf(kind).swap();
+        h.pulse(0.35, 30);
+        continue;
+      }
+      if (!h.live || p.health <= 0 || h.at || h.rope) continue;
+      const i = g.spares.by(h.p, V.set(0, 0, -1).applyQuaternion(h.q));
+      if (i >= 0) {
+        h.near = this.lies = g.spares.hot = i;
+        if (was !== i) h.pulse(0.18, 18);
+        if (!h.hit(1)) continue;
+        const kind = g.spares.what[i];
+        if (!g.cellOf(kind).room) {
+          h.pulse(0.1, 15);
+          continue;
+        }
+        const [x, y, z] = g.spares.where(i);
+        h.has = { kind: g.spares.take(i), from: new THREE.Vector3(x, y + 0.02, z), t: 0 };
+        h.near = this.lies = -1;
+        h.pulse(0.65, 55);
+        S.play('battery', { at: h.p, gain: -2, rate: kind === 'suit' ? 0.8 : 1 });
+        S.play('pebbles', { at: h.has.from, gain: -17 });
+      } else if (h.hit(1) && g.suit.could && this.chest(h.p)) {
+        o.suit = h.busy = true;
+        h.pulse(0.6, 60);
+      }
+    }
+  }
+
+  /** a hand on your chest? */
+  chest(at) {
+    const c = this.s.camera;
+    E.setFromQuaternion(c.quaternion);
+    V.set(0, -0.36, -0.1).applyAxisAngle(UP, E.y).add(c.position);
+    return V.distanceTo(at) < 0.23;
+  }
+
+  /** nothing in your hands any more */
+  drop() {
+    for (const h of this.hands) h.has = null;
+    this.lies = -1;
   }
 
   /** a point held out in front may be inside the rock: then the last place before it */
@@ -345,8 +411,9 @@ export class Headset {
   climb(dt, p, o) {
     const S = this.g.sound;
     for (const h of this.hands) {
-      const g = h.down(1);
-      if (h.hit(1) && h.live && p.health > 0) {
+      if (!h.down(1)) h.busy = false;
+      const g = h.down(1) && !h.has && !h.busy;
+      if (g && h.hit(1) && h.live && p.health > 0) {
         const d = this.g.cave.dist(h.p.x, h.p.y, h.p.z);
         if (h === this.torch && p.rope && this.onRope(h.p, p)) {
           h.rope = true;
@@ -423,10 +490,23 @@ export class Headset {
 
   /** the launcher's mark: a ring on the rock where the hook would bite */
   aimMark() {
-    const m = new THREE.Mesh(
-      new THREE.RingGeometry(0.72, 1, 28),
-      new THREE.MeshBasicMaterial({ color: 0xece4d6, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false, toneMapped: false }),
-    );
+    const q = new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { uK: { value: 0 }, uNeed: { value: 0 }, uIn: { value: 1 }, uOn: { value: 1 } },
+      vertexShader: 'varying vec2 p; void main(){ p = (uv * 2. - 1.) * 2.1; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      // a ring: thin and weak where the hook would not get to. Round it, while you pull, how hard; and a mark: so hard it has to be
+      fragmentShader: `varying vec2 p; uniform float uK, uNeed, uIn, uOn;
+      void main(){ float r = length(p), e = fwidth(r), a = fract(atan(p.x, p.y) / 6.28319 + 1.), w = mix(.07, .14, uIn), ring = smoothstep(w + e, w, abs(r - .86)) * mix(.45, .85, uIn) * uOn;
+        float on = step(.001, uK), pull = smoothstep(.09 + e, .09, abs(r - 1.55)) * on, full = pull * step(a, uK), d = abs(a - uNeed); d = min(d, 1. - d) * r * 6.28; float tick = smoothstep(.09 + e, .09, d) * step(1.25, r) * step(r, 1.95) * on * step(.01, uNeed);
+        float k = max(max(ring, pull * .25), max(full, tick)), dark = max(smoothstep(.34, .05, abs(r - .86)) * mix(.3, .6, uIn) * uOn, smoothstep(.36, .05, abs(r - 1.55)) * on * .6) * (1. - k), a2 = k + dark; // (a shadow under it: it has to be seen on light rock too)
+        if (a2 < .01) discard; gl_FragColor = vec4(mix(vec3(.90, .84, .73), vec3(.85, .36, .05), tick) * k / a2, a2);
+        #include <colorspace_fragment>
+      }`,
+    });
+    q.userData.eye = true;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), q);
     m.renderOrder = 20;
     m.visible = false;
     return m;
@@ -437,7 +517,10 @@ export class Headset {
   feel(e) {
     const T = this.thrower;
     const both = (k, ms) => (this.left.pulse(k, ms), this.right.pulse(k, ms));
-    if (e.t === 'throw') T.pulse(0.7, 45);
+    if (e.t === 'throw') T.pulse(0.45 + 0.55 * e.k, 45 + 75 * e.k);
+    else if (e.t === 'draw') T.pulse(0.15, 15);
+    else if (e.t === 'full') T.pulse(0.6, 45);
+    else if (e.t === 'suit') both(0.3 + 0.6 * e.k, 60 + 160 * e.k);
     else if (e.t === 'bite') T.pulse(0.9, 70);
     else if (e.t === 'letgo') T.pulse(0.25, 20);
     else if (e.t === 'catch') T.pulse(Math.min(1, 0.3 + e.v / 14), 90);
@@ -470,13 +553,25 @@ export class Headset {
     v.uNarrow.value = this.narrow;
     const play = g.state === 'play';
     // the ring on the rock
-    const a = play && !p.rope && !p.hook && this.thrower.live && !this.thrower.at ? g.aimed : null;
+    const free = play && !p.rope && !p.hook && this.thrower.live && !this.thrower.at;
+    const k = p.power ?? 0;
+    let a = free ? g.aimed : null;
+    const u = this.mark.material.uniforms;
+    u.uOn.value = a ? 1 : 0;
+    if (!a && free && k > 0 && p.hand) a = { x: p.hand.x + p.hand.dx * 7, y: p.hand.y + p.hand.dy * 7, z: p.hand.z + p.hand.dz * 7, need: 0 }; // (nothing there to bite: you still see how hard you pull)
     this.mark.visible = !!a;
+    if (k > 0 && (this.pullT = (this.pullT || 0) - dt) <= 0) {
+      this.pullT = 0.05;
+      this.thrower.pulse(0.05 + 0.3 * k * k, 30);
+    }
     if (a) {
+      u.uK.value = k;
+      u.uNeed.value = a.need;
+      u.uIn.value = a.need <= k + 1e-3 ? 1 : 0;
       this.mark.position.set(a.x, a.y, a.z);
       const c = this.s.camera.position;
       const d = this.mark.position.distanceTo(c);
-      this.mark.scale.setScalar(0.0085 * d + 0.006);
+      this.mark.scale.setScalar((0.0092 + 0.006 * (this.wide = (this.wide || 0) + ((k > 0 ? 1 : 0) - (this.wide || 0)) * (1 - Math.exp(-dt * 14)))) * d + 0.006);
       this.mark.position.addScaledVector(V.subVectors(c, this.mark.position).normalize(), 0.03);
       this.mark.quaternion.copy(this.s.camera.quaternion);
     }
@@ -493,6 +588,7 @@ export class Headset {
     }
     this.wrist.show(p, g.cave.spawn[1] - p.y, g.flares, dt, g.cell);
     this.note.frame(dt, this.s.camera);
+    this.eye.frame(dt, this.s.camera);
     this.panel.frame(dt, this.hands, this.set.hook === 'left' ? this.right : this.left);
   }
 

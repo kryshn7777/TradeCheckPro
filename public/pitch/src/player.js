@@ -4,7 +4,7 @@
  */
 export const P = {
   r: 0.32, tall: 1.72, low: 1.0, eye: 0.14, walk: 3.3, run: 5.0, sneak: 1.5, jump: 4.7, g: 13.5, air: 5.5,
-  reach: 25, ropeMax: 34, up: 3.6, down: 5.2, swing: 7.5, hand: 1.18, grip: 0.8, climb: 1.75, breath: 9, fallFree: 10.5, fallHurt: 8.5,
+  near: 13, reach: 32, tap: 0.14, draw: 1.05, ropeMax: 36, up: 3.6, down: 5.2, swing: 7.5, hand: 1.18, grip: 0.8, climb: 1.75, breath: 9, fallFree: 10.5, fallHurt: 8.5,
 };
 const N = { x: 0, y: 0, z: 0 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -25,12 +25,14 @@ export class Player {
     this.late = 0; // s of grace left after the feet lost the rock
     this.gn = { x: 0, y: 1, z: 0 };
     this.rope = null; // { pts: [hook, bend, ...] each {x,y,z}, len }
-    this.hook = null; // on its way: { x,y,z, dx,dy,dz, t, max }
+    this.hook = null; // on its way: { ox,oy,oz, dx,dy,dz, t, max, v, hit, back (it found nothing and is pulled in again) }
+    this.power = null; // the launcher's trigger is held: 0..1, how hard it will throw
     this.hold = false;
     this.swim = 0;
     this.step = 0;
     this.sinceHurt = 99;
-    this.events = [];
+    this.events = []; // what happened in the last update, and what was done to it just before
+    this.told = 0;
     this.calls = 0;
     this.hand = null; // in a headset: where the launcher is and points { x,y,z, dx,dy,dz }
   }
@@ -48,7 +50,7 @@ export class Player {
     this.vx = this.vy = this.vz = 0;
     this.yaw = yaw;
     this.pitch = 0;
-    this.rope = this.hook = null;
+    this.rope = this.hook = this.power = null;
     this.hold = false;
     this.wind = P.breath;
     for (let i = 0; i < 8; i++) this.collide(0);
@@ -75,28 +77,53 @@ export class Player {
     this.sinceHurt = 0;
     this.emit('hurt', { n, why, dir });
     if (this.health <= 0) {
-      this.rope = this.hook = null;
+      this.rope = this.hook = this.power = null;
       this.emit('dead', { why });
     }
   }
 
-  /** what the hook would bite: { x, y, z, d } or null */
+  /** how far it throws (m), pulled so hard (0..1) */
+  range(k = this.power ?? 0) {
+    return P.near + (P.reach - P.near) * k;
+  }
+
+  /** what the hook would bite: { x, y, z, d, need: how hard one has to pull for it, 0..1 } or null */
   aim() {
     const h = this.hand;
     const d = h ? { x: h.dx, y: h.dy, z: h.dz } : this.dir();
     const [x, y, z] = h ? [h.x, h.y, h.z] : [this.x, this.eyeY, this.z];
     const t = this.cave.ray(x, y, z, d.x, d.y, d.z, P.reach, 0.02);
-    return t === Infinity ? null : { x: x + d.x * t, y: y + d.y * t, z: z + d.z * t, d: t };
+    return t === Infinity ? null : { x: x + d.x * t, y: y + d.y * t, z: z + d.z * t, d: t, need: clamp((t - P.near) / (P.reach - P.near), 0, 1) };
   }
 
-  fire() {
+  /** the trigger, once in every picture. Pressed: it lets go of the rope, or begins to draw; the longer it is held, the further it throws when it is let go */
+  trigger(press, held, dt) {
+    if (this.health <= 0) return void (this.power = null);
+    if (press) {
+      if (this.rope || (this.hook && !this.hook.back)) return this.letGo(true);
+      this.hook = null;
+      this.power = this.drawn = 0;
+      this.emit('draw');
+    } else if (this.power === null) return;
+    if (!held) return this.fire(this.power);
+    const was = this.power;
+    this.drawn += dt;
+    this.power = clamp((this.drawn - P.tap) / P.draw, 0, 1);
+    if (this.power === 1 && was < 1) this.emit('full');
+  }
+
+  /** k: how hard, 0..1 */
+  fire(k = 1) {
+    this.power = null;
     if (this.health <= 0) return;
-    if (this.rope || this.hook) return this.letGo(true);
+    if (this.rope || (this.hook && !this.hook.back)) return this.letGo(true);
     const h = this.hand;
     const d = h ? { x: h.dx, y: h.dy, z: h.dz } : this.dir();
-    const a = this.aim();
-    this.hook = { ox: h ? h.x : this.x, oy: h ? h.y : this.eyeY - 0.25, oz: h ? h.z : this.z, dx: d.x, dy: d.y, dz: d.z, t: 0, hit: a, max: a ? a.d : P.reach };
-    this.emit('throw');
+    const far = this.range(k);
+    const at = this.aim();
+    const a = at && at.d <= far + 0.05 ? at : null;
+    this.hook = { ox: h ? h.x : this.x, oy: h ? h.y : this.eyeY - 0.25, oz: h ? h.z : this.z, dx: d.x, dy: d.y, dz: d.z, t: 0, hit: a, max: a ? a.d : far, v: 46 + 46 * k };
+    this.emit('throw', { k });
   }
 
   letGo(loud) {
@@ -217,12 +244,13 @@ export class Player {
 
   /** i: { fx, fz (-1..1, forward and right), run, crouch, jump (pressed), up, down (held: 0..1), grip (held) }; a headset adds tall (how high you stand) and hang (a hand on the rock: how fast it pulls you, m/s) */
   update(dt, i) {
-    this.events.length = 0;
+    this.events.splice(0, this.told); // (what came from outside since then is still to be heard)
     this.sinceHurt += dt;
     this.hurt = Math.max(0, this.hurt - dt * 0.55);
     if (this.health > 0 && this.sinceHurt > 7) this.health = Math.min(100, this.health + dt * 3.2);
     const n = Math.max(1, Math.ceil(dt / 0.009));
     for (let k = 0; k < n; k++) this.tick(dt / n, i, k === 0);
+    this.told = this.events.length;
     // the eye comes after the body, softly: steps are not felt as blows
     const e = this.y + this.h - P.eye;
     this.eyeY += (e - this.eyeY) * (1 - Math.exp(-dt * (Math.abs(e - this.eyeY) > 0.5 || !this.ground ? 40 : 16)));
@@ -254,15 +282,19 @@ export class Player {
     // the hook on its way
     if (this.hook) {
       const h = this.hook;
-      h.t += dt * 62;
-      if (h.t >= h.max) {
+      h.t += dt * (h.back ? -Math.max(34, h.max * 2.6) : h.v);
+      if (h.back && h.t <= 0) this.hook = null;
+      if (!h.back && h.t >= h.max) {
         if (h.hit) {
           const a = h.hit;
           c.normal(a.x, a.y, a.z, N);
           this.rope = { pts: [{ x: a.x + N.x * 0.05, y: a.y + N.y * 0.05, z: a.z + N.z * 0.05, nx: N.x, ny: N.y, nz: N.z }], len: Math.min(P.ropeMax, Math.hypot(a.x - this.x, a.y - this.y - P.hand, a.z - this.z) + 0.05), t: 0 };
           this.emit('bite', { x: a.x, y: a.y, z: a.z });
-        } else this.emit('miss');
-        this.hook = null;
+          this.hook = null;
+        } else {
+          h.back = true; // (nothing there: it drops, and the line pulls it in)
+          this.emit('miss');
+        }
       }
     }
 

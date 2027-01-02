@@ -1,10 +1,11 @@
 /** PITCH - the checks of light and dark: the torch's batteries, where the spare ones lie, and what the Mason does about a light. node tools/pitch/dark.mjs (no browser) */
 import assert from 'node:assert/strict';
 import { Battery, LIFE, POCKET, SWAP, gives } from '../../public/pitch/src/battery.js';
+import { Suit, SUIT } from '../../public/pitch/src/suit.js';
 import { CaveNav } from '../../public/pitch/src/mason-sim.js';
 import { Mason, MIND } from '../../public/pitch/src/mason-mind.js';
 import { loadCave, loadNav } from './node-cave.mjs';
-import { SPOTS, CAMPS, NOTE, few } from '../../public/pitch/src/places.js';
+import { SPOTS, CAMPS, NOTE, few, suits } from '../../public/pitch/src/places.js';
 
 const c = loadCave();
 const net = loadNav();
@@ -94,6 +95,43 @@ test('you carry a few, and are never left without any light for good', () => {
   assert.ok(b.cell > 0.8);
 });
 
+test('the suit holds your warmth in; low, some of it gets out; empty, all of it, and a new one hides you again', () => {
+  const s = new Suit(() => 0.5);
+  for (let i = 0; i < 60 * 1200; i++) s.update(1 / 60);
+  assert.ok(Math.abs(s.cell - SUIT.floor) < 0.01 && s.heat === 0 && !s.events.length, 'it runs low before you know what it is');
+  s.fail();
+  assert.deepEqual(s.events.splice(0), ['empty']);
+  let t = 0;
+  while (s.heat < 1 && t < 20) {
+    s.update(1 / 60);
+    t += 1 / 60;
+  }
+  assert.ok(Math.abs(t - SUIT.out) < 0.1, `all of you is to be felt after ${t.toFixed(1)} s`);
+  for (let i = 0; i < 60 * 30; i++) s.update(1 / 60);
+  assert.equal(s.cell, 0, 'it comes back by itself');
+  assert.ok(s.swap());
+  t = 0;
+  while (s.heat > 0 && t < 20) {
+    s.update(1 / 60);
+    t += 1 / 60;
+  }
+  assert.ok(t < SWAP + SUIT.hide + 0.2 && s.cell > 0.95 && !s.spares.length, `${t}`);
+  // and this one has an end
+  t = 0;
+  let low = 0;
+  while (s.cell > 0) {
+    s.update(1 / 60);
+    t += 1 / 60;
+    if (s.cell < SUIT.low) low = Math.max(low, s.cell > 0.001 ? s.heat : 0);
+    else assert.equal(s.heat, 0);
+  }
+  assert.ok(Math.abs(t - SUIT.life) < 4 && low > 0.35 && low < 0.5, `${t} s, ${low}`);
+  s.fail();
+  s.wake();
+  assert.ok(s.cell > 0.8 && s.heat === 0, 'you wake up in the warm');
+  return `${(SUIT.life / 60).toFixed(0)} min`;
+});
+
 test('the batteries others left: on dry flat stone, in sight of the way, never far to the next', () => {
   const N = {};
   const W = net.way;
@@ -137,6 +175,18 @@ test('the batteries others left: on dry flat stone, in sight of the way, never f
     for (let i = 1; i < rooms.length; i++) assert.ok(rooms[i] - rooms[i - 1] <= 2, `none between ${at[now[i - 1]]} and ${at[now[i]]}`);
   }
   assert.equal(seen.size, SPOTS.length, 'some place never has one');
+  // ... and the suit's: one beside each from the grotto on, never in the same place as a torch's; after the first time it fails always another before this one is empty
+  let gap = 0;
+  const on = long[s(SPOTS.findIndex((q, i) => at[i] === 'crystal'))];
+  for (let n = 0; n < 300; n++) {
+    const now = few();
+    const mine = suits(now);
+    assert.equal(mine.length, 6);
+    assert.ok(mine.every((k) => !now.includes(k) && now.some((q) => Math.floor(q / 3) === Math.floor(k / 3))));
+    const way = [on, ...mine.map((k) => long[s(k)]).filter((l) => l > on), long.at(-1)];
+    for (let i = 1; i < way.length; i++) gap = Math.max(gap, way[i] - way[i - 1]);
+  }
+  assert.ok(gap < SUIT.life * 0.6, `${gap.toFixed(0)} m without one for the suit`);
   const all = ((SPOTS.length / 3 + 2) * LIFE) / 60;
   assert.ok(all > 30 && all < 55);
   assert.ok(worst < LIFE * 0.75, `${worst.toFixed(0)} m without one`);
@@ -319,6 +369,62 @@ test('a flare is brighter than you: it turns to that, looks at it, and goes on',
   assert.ok(at && near < 6, `${near.toFixed(1)} m from it`);
   assert.equal(R.hunted, 0);
   assert.ok(R.of('sniff').length);
+});
+
+test('the suit is out, and no light: it feels you from further away than it would see a torch, turns, and comes', () => {
+  const notes = [];
+  for (const id of HUNTS) {
+    let where = 0;
+    const R = play(id, {
+      seed: SEED[id] || 5, secs: 110, lamp: (m) => ((m.light = false), (m.heat = 1), true),
+      each: (m) => {
+        if (m.mark) where ||= m.distance;
+        return !m.caughtPlayer && !m._withdraw;
+      },
+    });
+    assert.ok(R.of('turn').length && R.of('hunt').length, `${id}: it does not feel you`);
+    notes.push(where.toFixed(0));
+  }
+  assert.ok(Math.max(...notes) > MIND.near, notes.join(', '));
+  return `${notes.join(', ')} m away`;
+});
+
+test('the suit runs low: its head begins to turn, it looks, and goes on; a torch now, and it comes', () => {
+  for (const torch of [false, true]) {
+    let turned = 0;
+    const R = play('throat', {
+      seed: 5, secs: 60,
+      lamp: (m, t) => {
+        if (m.mark) turned ||= t;
+        m.light = torch && turned > 0 && t > turned + 1.2;
+        m.heat = 0.3;
+        return m.light;
+      },
+      each: (m) => !m.inPlay,
+    });
+    assert.ok(turned, 'it minds nothing');
+    assert.equal(R.of('hunt').length, +torch, torch ? 'it does not mind the torch' : 'it hunts a little warmth');
+    if (!torch) assert.ok(R.of('lose').length >= 1);
+  }
+});
+
+test('the eye on your screen says what it knows: shut, half when it turns, wide open when it comes, and it takes a while to forget', () => {
+  const seen = { calm: 0, turn: [1, 0], hunt: 0, after: 1 };
+  let hunted = 0;
+  let out = 0;
+  play('throat', {
+    seed: 5, secs: 75, lamp: (m, t) => !(out ||= m.inPlay && m.wary > 0.99 && t),
+    each: (m, t) => {
+      assert.ok(m.wary >= 0 && m.wary <= 1);
+      if (m.calm && !m.sure && !hunted) seen.calm = Math.max(seen.calm, m.wary);
+      if (m.mark?.t > 0.4) seen.turn = [Math.min(seen.turn[0], m.wary), Math.max(seen.turn[1], m.wary)];
+      if (m.inPlay) ((hunted ||= t), (seen.hunt = Math.max(seen.hunt, m.wary)));
+      if (out && t > out + 1 && m.parade) seen.after = Math.min(seen.after, m.wary);
+    },
+  });
+  assert.ok(seen.calm < 0.45 && seen.turn[0] > 0.45 && seen.turn[1] > 0.9 && seen.hunt === 1 && seen.after === 0, JSON.stringify(seen));
+  const R = play('crystal', { secs: 60, lamp: () => false, each: (m) => assert.equal(m.wary, 0) });
+  assert.ok(R.near < 30);
 });
 
 test('where it does not live it does not come, torch or no torch', () => {

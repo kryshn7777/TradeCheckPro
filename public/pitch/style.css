@@ -7,12 +7,30 @@ html, body { margin: 0; height: 100%; background: #050505; overflow: hidden; ove
 .hud.on { opacity: 1; }
 .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgb(236 228 214 / .45); transition: width .12s, height .12s, margin .12s, background .12s; }
 .dot.reach { width: 14px; height: 14px; margin: -7px; background: transparent; box-shadow: 0 0 0 1.5px rgb(236 228 214 / .75), 0 0 3px 1.5px rgb(0 0 0 / .35); }
+.dot.far { width: 12px; height: 12px; margin: -6px; background: transparent; box-shadow: 0 0 0 1px rgb(236 228 214 / .32); }
 .dot.roped { opacity: .35; }
+.pull { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px; opacity: 0; transition: opacity .18s; filter: drop-shadow(0 0 2px rgb(0 0 0 / .8)); }
+.pull.on { opacity: 1; transition-duration: .05s; }
+.pull circle { fill: none; stroke: #fff; stroke-width: 3.5; transform: rotate(-90deg); transform-origin: center; } .pull .u { stroke: rgb(0 0 0 / .5); stroke-width: 8; } .pull .t { stroke: rgb(236 228 214 / .25); } .pull .k { stroke-dasharray: 169.6; }
+.pull path { stroke: #e8a23c; stroke-width: 3; }
+.pull.full .k { stroke-width: 5; }
+.eye { position: absolute; left: 50%; top: calc(max(18px, env(safe-area-inset-top)) + 16px); width: 260px; margin-left: -130px; display: flex; align-items: center; justify-content: center; gap: 9px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 0 4px #000); --k: 0; --c: var(--ink); }
+.eye.on { opacity: .92; }
+.eye svg { width: 62px; height: 29px; overflow: visible; flex: none; }
+.eye .lid { fill: none; stroke: var(--c); stroke-width: 2.2; stroke-linecap: round; }
+.eye .iris { fill: var(--c); } .eye .slit { stroke: #050505; stroke-width: 3.4; stroke-linecap: round; }
+.eye i { height: 2.5px; flex: 1; border-radius: 2px; background: linear-gradient(90deg, var(--c) calc(var(--k) * 100%), rgb(236 228 214 / .18) 0); } .eye i:first-child { transform: scaleX(-1); }
+.eye.sees { animation: sees .75s ease-in-out infinite; }
+@keyframes sees { 50% { transform: scale(1.09); opacity: 1; } }
+.heat { position: absolute; left: max(22px, env(safe-area-inset-left)); top: calc(max(18px, env(safe-area-inset-top)) + 32px); width: 129px; opacity: 0; transition: opacity .5s; border: 1px solid rgb(236 234 228 / .3); background: #05060e; }
+.heat.on { opacity: .95; }
+.heat canvas { display: block; width: 100%; height: auto; }
+.heat b { display: flex; justify-content: space-between; padding: 5px 7px; font: 11px/1 ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; letter-spacing: .03em; color: rgb(236 234 228 / .8); }
 .rec { position: absolute; left: max(22px, env(safe-area-inset-left)); top: max(18px, env(safe-area-inset-top)); display: none; align-items: center; gap: 8px; color: rgb(236 234 228 / .74); font: 13px/1 ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; letter-spacing: .04em; text-shadow: 0 0 3px #000; }
 .rec.on { display: flex; } .rec b { font-weight: 400; font-variant-numeric: tabular-nums; } .rec span { margin-left: 8px; opacity: .8; }
 .rec i { width: 9px; height: 9px; border-radius: 50%; background: #d5382a; animation: rec 1.6s steps(1) infinite; }
 @keyframes rec { 55% { opacity: .15; } }
-@media (prefers-reduced-motion: reduce) { .rec i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rec i, .eye.sees { animation: none; } }
 .arc { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; opacity: 0; transition: opacity .3s; }
 .arc.on { opacity: .85; }
 .arc circle { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 113; transform: rotate(-90deg); transform-origin: center; }
@@ -31,6 +49,8 @@ html, body { margin: 0; height: 100%; background: #050505; overflow: hidden; ove
 .cell.low b { border-color: var(--red); animation: low 1.1s ease-in-out infinite; } .cell.low i { background: var(--red); }
 @keyframes low { 50% { opacity: .45; } }
 .cell span { display: flex; gap: 4px; }
+.cell em { min-width: 38px; font-style: normal; font-size: 13px; line-height: 1; color: var(--dim); text-shadow: 0 0 5px #000; }
+.cell.suit { bottom: 114px; }
 .cell s { width: 6px; height: 14px; border-radius: 1.5px; background: linear-gradient(0deg, var(--dim) calc(var(--k) * 100%), rgb(236 228 214 / .16) 0); box-shadow: 0 0 4px #000; }
 .place { position: absolute; left: 0; right: 0; top: 24%; text-align: center; opacity: 0; text-shadow: 0 0 14px #000; }
 .place b { display: block; font-size: clamp(28px, 5vw, 46px); font-weight: 400; letter-spacing: .01em; }
@@ -76,7 +96,8 @@ dt { color: var(--ink); } dd { margin: 0; color: var(--dim); }
 .stick { position: absolute; left: -58px; top: -58px; width: 116px; height: 116px; border-radius: 50%; border: 1.5px solid rgb(236 228 214 / .3); opacity: 0; }
 .stick i { position: absolute; left: 33px; top: 33px; width: 48px; height: 48px; border-radius: 50%; background: rgb(236 228 214 / .28); }
 .is-touch .depth { right: auto; left: 20px; bottom: 16px; } .is-touch .flares { right: auto; left: 22px; bottom: 58px; }
-.is-touch .cell { right: auto; left: 22px; bottom: 88px; flex-direction: row; }
+.is-touch .cell { right: auto; left: 22px; bottom: 88px; flex-direction: row; } .is-touch .cell.suit { bottom: 110px; }
 .touch .l6 { right: 20px; bottom: 298px; display: none; } .touch.need .l6 { display: block; }
+.touch .l7 { right: 84px; bottom: 262px; display: none; } .touch.cold .l7 { display: block; }
 .is-touch .hint { bottom: auto; top: 15%; font-size: 16px; }
-@media (max-height: 460px) { .card { padding-block: 14px; } h1 { font-size: 48px; } .sub { margin-bottom: 12px; font-size: 16px; } dl { font-size: 14px; } .touch .l1 { bottom: 224px; right: 96px; } .touch .l2 { bottom: 190px; right: 156px; } }
+@media (max-height: 460px) { .heat { width: 84px; } .heat b { font-size: 8px; padding: 3px 4px; } .touch .l7 { right: 216px; bottom: 20px; } .touch .l6 { right: 216px; bottom: 84px; } .card { padding-block: 14px; } h1 { font-size: 48px; } .sub { margin-bottom: 12px; font-size: 16px; } dl { font-size: 14px; } .touch .l1 { bottom: 224px; right: 96px; } .touch .l2 { bottom: 190px; right: 156px; } }

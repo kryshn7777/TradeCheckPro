@@ -217,6 +217,7 @@ export class Sound {
     // the draught: two of them, going round you, never at the same pace
     loop('wind', white, 'bandpass', 420, 1.6, 1, there({ wet: 0.25 }));
     loop('draught', white, 'bandpass', 760, 2.2, 0.7, there());
+    loop('gas', white, 'bandpass', 900, 2.6); // the launcher, drawn
     loop('rush', white, 'bandpass', 900, 0.5, 1, there()); // past your ears
     // the waterfall: the water on its way, and where it strikes
     loop('fall', white, 'bandpass', 2100, 0.5, 0.9, there({ wet: 0.5 }));
@@ -297,6 +298,29 @@ export class Sound {
     }
     q.since = 0;
     q.d = h.d;
+  }
+
+  /** what the suit says: notes of [Hz, s], one after the other; 0 Hz: a pause */
+  tone(notes, k) {
+    const c = this.ctx;
+    if (!c) return;
+    let t = c.currentTime + 0.01;
+    for (const [f, s] of notes) {
+      if (f) {
+        const o = c.createOscillator();
+        const e = c.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        e.gain.setValueAtTime(0, t);
+        e.gain.linearRampToValueAtTime(k, t + 0.008);
+        e.gain.setValueAtTime(k, t + Math.max(0.01, s - 0.03));
+        e.gain.linearRampToValueAtTime(0, t + s);
+        o.connect(e).connect(this.out);
+        o.start(t);
+        o.stop(t + s + 0.02);
+      }
+      t += s;
+    }
   }
 
   /** your heart, k: how hard. Not a recording: two low knocks */
