@@ -11,14 +11,15 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 D = os.environ.get('DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/pitch/data')
-ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump']
+at = lambda name: f'{D}/{name}.bin.gz' if name == 'nav' else os.path.join(os.path.dirname(os.path.abspath(__file__)), 'raw', f'{name}.bin.gz')  # (the rooms as bake.py made them lie beside the tools)
+ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump', 'river', 'hall']
 ISLAND = 3.0  # metres: what is larger is no crumb (one is: the block in the choke, wedged between the walls)
 SHOWS = -.05  # a rim less deep in the rock than this can be seen
 DEEP = .14  # and is drawn on to this
 
 
 def read(name):
-    b = gzip.open(f'{D}/{name}.bin.gz').read()
+    b = gzip.open(at(name)).read()
     n = int(np.frombuffer(b[:4], '<u4')[0])
     h = json.loads(b[4:4 + n])
     return h, {k: bytearray(b[4 + n + a:4 + n + a + l]) for k, (a, l) in h['at'].items()}
@@ -34,7 +35,7 @@ def write(name, head, blobs):
         o.append(b'\0' * pad); off += pad
     h = json.dumps(head, separators=(',', ':')).encode()
     h += b' ' * (-len(h) % 4)
-    with open(f'{D}/{name}.bin.gz', 'wb') as f:
+    with open(at(name), 'wb') as f:
         f.write(gzip.compress(np.uint32(len(h)).tobytes() + h + b''.join(o), 9, mtime=0))
 
 

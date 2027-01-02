@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Stage, OLD, TIERS } from './stage.js';
 import { shared } from './rock.js';
+import { APP } from './store.js';
 import { Player, P, wakes } from './player.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
@@ -17,8 +18,11 @@ import { Hands } from './hands.js';
 import { Blood } from './blood.js';
 import { Debris } from './debris.js';
 import { Shake } from './shake.js';
+import { BodyCam, WIDE, BEND } from './bodycam.js';
 import { Battery, gives, SWAP } from './battery.js';
+import { End, Crowd } from './end.js';
 import { Spares } from './spares.js';
+import { reads, says } from './note.js';
 
 const q = new URLSearchParams(location.search);
 const store = {
@@ -40,8 +44,8 @@ const store = {
 const coarse = matchMedia('(pointer: coarse)').matches;
 // a headset (its own browser, or ?vr on a PC with one): everything is made for two eyes from the start
 const worn = /OculusBrowser|PicoBrowser|Wolvic/i.test(navigator.userAgent);
-const vr = !!navigator.xr && q.get('vr') !== '0' && (q.has('vr') || worn);
-const phone = worn || /Android|Mobile/i.test(navigator.userAgent);
+const vr = !!navigator.xr && q.get('vr') !== '0' && (q.has('vr') || worn || APP === 'meta');
+const phone = worn || APP === 'meta' || /Android|Mobile/i.test(navigator.userAgent);
 const wanted = vr ? (TIERS[q.get('q')]?.vr ? q.get('q') : phone ? 'vr' : 'vrpc') : null;
 const flat = (k) => TIERS[k] && !TIERS[k].vr;
 const tier = wanted || (flat(q.get('q')) ? q.get('q') : flat(store.get('q')) ? store.get('q') : coarse ? 'low' : 'high');
@@ -67,14 +71,17 @@ class Game {
     this.bus = { on() {}, emit: (t, o) => this.heard(t, o) };
     this.time = 0;
     this.shake = new Shake(store.get('shake', matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1));
+    this.cam = vr ? null : new BodyCam(!!store.get('cam', 1)); // (in a headset the view belongs to your neck)
     this.todo = [];
     this.cell = new Battery();
+    this.finale = new End(this);
   }
 
   async boot() {
     const s = this.stage;
-    ui.loading(0.02);
-    await s.load((k) => ui.loading(k * 0.7));
+    const bar = (k) => (ui.loading(k), window.FIRST?.step(k)); // (an app in the headset: the sign one sees there, vr/first.js)
+    bar(0.02);
+    await s.load((k) => bar(k * 0.7));
     this.cave = s.cave;
     this.sound = new Sound(this.cave);
     this.sound.volume = store.get('vol', 0.9);
@@ -88,6 +95,7 @@ class Game {
     this.glow = new Glow();
     this.blood = new Blood(s.scene, this.cave, (x, y, z, r) => this.dripped(x, y, z, r), () => this.dripped());
     s.embers.list.push(this.glow.e);
+    if (this.cam) this.film(this.cam.on);
     const few = vr ? tier === 'vr' : tier === 'low';
     this.debris = new Debris(s.scene, this.cave, few ? { stones: 48, grit: 360, puffs: 44 } : { stones: 120, grit: 900, puffs: 130 }, s.dust.u, (o, v, w) => this.knocked(o, v, w));
     this.wake = wakes(this.cave);
@@ -98,7 +106,7 @@ class Game {
     addEventListener('resize', fit);
     this.reset(0);
     await s.rooms.keep(0);
-    ui.loading(0.9);
+    bar(0.9);
     this.masonReady = loadMason(s.scene, s.renderer, OLD, tier)
       .then((v) => {
         this.view = v;
@@ -117,8 +125,9 @@ class Game {
     this.title();
     window.PITCH.ready = true;
     // (you came here from inside another page in the headset: no need to take it off and press a button)
+    if (vr && (await window.FIRST?.ready)) return void this.head.enter(window.FIRST).catch(() => this.title());
     if (vr) navigator.xr.addEventListener?.('sessiongranted', () => this.head.enter().catch(() => {}));
-    else if (navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => ok && ((this.canVR = true), this.state === 'title' && this.title()), () => {});
+    else if (APP !== 'steam' && navigator.xr?.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then((ok) => ok && ((this.canVR = true), this.state === 'title' && this.title()), () => {});
   }
 
   /** before the headset goes on: everything that moves is here and every material has been drawn once */
@@ -126,6 +135,7 @@ class Game {
     const s = this.stage;
     await this.handsReady;
     ui.loading(0.95);
+    window.FIRST?.step(0.95);
     this.hands.plate = this.head.wrist.o;
     this.hands.arrange(this.head.set.hook);
     kit.toEye(s.scene);
@@ -186,14 +196,17 @@ class Game {
         transparent: true,
         depthWrite: false,
         vertexShader: 'varying vec2 u; void main(){ u = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-        fragmentShader: 'varying vec2 u; void main(){ float r = length(u * vec2(1.25, .8)); float a = exp(-r * r * 3.4); gl_FragColor = vec4(vec3(3.4, 4.4, 5.2) * a, a); }',
+        uniforms: { uK: { value: 1 } },
+        fragmentShader: 'varying vec2 u; uniform float uK; void main(){ float r = length(u * vec2(1.25, .8)); float a = exp(-r * r * 3.4) * uK; gl_FragColor = vec4(vec3(3.4, 4.4, 5.2) * a, a); }',
         side: THREE.DoubleSide,
       }),
     );
     m.position.set(g[0] + 3.4, g[1] + 1.9, g[2] - 1.8);
     m.lookAt(g[0] - 4, g[1] + 0.6, g[2] + 2);
     this.stage.scene.add(m);
-    this.stage.embers.list.push({ p: new THREE.Vector3(g[0] + 2.2, g[1] + 1.8, g[2] - 1.2), c: new THREE.Color(0.75, 0.92, 1), i: 9 });
+    const e = { p: new THREE.Vector3(g[0] + 2.2, g[1] + 1.8, g[2] - 1.2), c: new THREE.Color(0.75, 0.92, 1), i: 9 };
+    this.stage.embers.list.push(e);
+    this.day = { m, e };
   }
 
   newMason() {
@@ -202,6 +215,11 @@ class Game {
   }
 
   reset(room) {
+    if (this.finale.at) {
+      this.finale.off();
+      ui.veil(false);
+      this.sound?.sink(0);
+    }
     const w = this.wake[room];
     const next = this.cave.rooms[room].guide.find((g) => Math.hypot(g[0] - w[0], g[2] - w[2]) > 2) || this.cave.rooms[room + 1]?.guide[0] || this.cave.goal;
     if (!this.mason || room === 0) this.newMason();
@@ -233,17 +251,17 @@ class Game {
   title() {
     this.state = 'title';
     ui.veil(false);
-    const text = 'A hole in the forest, 260 metres deep. The only way out is at the bottom. Something lives on the walls: it is blind, but it does not miss a light.';
+    const text = 'A hole in the forest, 260 metres deep. A team went down and did not come back. Something lives on the walls: it is blind, but it does not miss a light.';
     if (vr && !this.head.on)
       return ui.card({
         title: 'Pitch',
         text,
-        buttons: [['Enter VR', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)], ['Main menu', () => this.leave()]],
+        buttons: [['Enter VR', () => this.wear(), true], ['Play on this screen', () => location.assign(`${location.pathname}?vr=0`)], ...this.out()],
       });
     ui.card({
       title: 'Pitch',
       text,
-      buttons: [['Go down', () => this.play(), true], ...(this.canVR ? [['Play in VR', () => location.assign(`${location.pathname}?vr`)]] : []), ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ['Main menu', () => this.leave()]],
+      buttons: [['Go down', () => this.play(), true], ...(this.canVR ? [['Play in VR', () => location.assign(`${location.pathname}?vr`)]] : []), ...(this.deepest() > 0 ? [[`From ${this.cave.rooms[this.deepest()].name}`, () => (this.reset(this.deepest()), this.play())]] : []), ...this.out()],
       settings: this.settings(),
       keys: true,
     });
@@ -255,12 +273,25 @@ class Game {
 
   /** back to The Lantern, whose main menu leads here */
   leave() {
+    if (APP) {
+      // (an app: this is the main menu)
+      this.state = 'title';
+      this.reset(0);
+      return this.title();
+    }
     this.head?.exit();
     location.assign(new URL('../abyssal-tether-3d/index.html', location.href).href);
   }
 
+  /** the last button of the first sheet: the way out */
+  out() {
+    if (!APP) return [['Main menu', () => this.leave()]];
+    if (this.head?.on) return [['Quit', () => this.head.exit()]];
+    return window.app ? [['Quit', () => window.app.quit()]] : [];
+  }
+
   deepest() {
-    return Math.min(this.cave.rooms.length - 1, store.get('room', 0));
+    return Math.min(this.cave.last, store.get('room', 0));
   }
 
   settings() {
@@ -271,9 +302,20 @@ class Game {
       { name: 'Picture', values: [['low', 'Fast'], ['medium', 'Good'], ['high', 'Best']], get: () => tier, set: (v) => (store.set('q', v), v !== tier && location.assign(`${location.pathname}?q=${v}`)) },
       sound,
       round,
+      { name: 'Body camera', values: [[1, 'On'], [0, 'Off']], get: () => +this.cam.on, set: (v) => (store.set('cam', v), this.film(!!v)) },
       { name: 'Camera shake', min: 0, max: 1, get: () => this.shake.much, set: (v) => store.set('shake', (this.shake.much = v)) },
       { name: 'Look speed', min: 0.3, max: 2.5, get: () => this.input.sens, set: (v) => store.set('sens', (this.input.sens = v)) },
     ];
+  }
+
+  /** filmed by a camera on your chest, or seen with your own eyes (bodycam.js) */
+  film(on) {
+    const s = this.stage;
+    this.cam.on = s.cam = on;
+    s.aim = this.cam.aim;
+    s.post.lens.uniforms.uCam.value.set(+on, on ? BEND : 0, 1, on && tier !== 'low' ? 0.5 : 0);
+    this.fov = on ? WIDE.on : WIDE.off;
+    ui.film(on);
   }
 
   play() {
@@ -282,6 +324,7 @@ class Game {
     this.input.active = true;
     this.input.once.clear();
     if (!this.head?.on) this.input.lock();
+    if (!this.run.t && this.check === 0) this.note = { text: 'A team went down. You were sent to bring them back.', t: 6.5 };
     ui.play();
   }
 
@@ -310,21 +353,64 @@ class Game {
     }, 2300);
   }
 
+  // ---- how it ends (end.js)
+
+  /** the last stretch begins: no more hints, no numbers, and nobody hunts you any more */
+  ending() {
+    ui.tell('');
+    ui.alone(true);
+    this.note = null;
+    this.mason.gone();
+    this.stage.lamp.on = true;
+    this.cell.changing = 0;
+    this.meet();
+  }
+
+  /** the others, made ready while there is time */
+  meet() {
+    this.met ||= unpack('data/crowd.bin.gz')
+      .then(async (f) => {
+        const s = this.stage;
+        const m = new THREE.MeshStandardMaterial({ vertexColors: true, color: new THREE.Color(0.25, 0.25, 0.25), roughness: 0.42, metalness: 0 });
+        this.crowd = new Crowd(s.scene, this.cave, f, m);
+        if (kit) kit.toEye(this.crowd.o);
+        this.crowd.o.visible = true;
+        await s.renderer.compileAsync(this.crowd.o, s.camera, s.scene);
+        if (this.finale.at !== 'hall') this.crowd.hide();
+      })
+      .catch((e) => console.warn('[pitch] the others', e));
+    return this.met;
+  }
+
+  dark(on, quick) {
+    ui.veil(on, false, quick);
+  }
+
   end() {
     this.state = 'end';
     this.input.active = false;
     this.input.free();
-    ui.veil(true, true);
     store.set('room', 0);
-    const t = Math.round(this.run.t);
-    setTimeout(() => {
-      this.sound.rest();
-      ui.card({
-        title: 'Daylight',
-        text: `You came out on the other side of the hill, ${Math.floor(t / 60)} min ${t % 60} s after you went in. ${this.run.deaths ? `The cave killed you ${this.run.deaths === 1 ? 'once' : `${this.run.deaths} times`}.` : 'The cave never had you.'}`,
-        buttons: [['Go down again', () => (ui.veil(false), this.reset(0), this.play()), true], ['Main menu', () => this.leave()]],
-      });
-    }, 1500);
+    this.sound.rest();
+    this.sound.sink(0);
+    const c = End.card(this.run, !!this.head?.on);
+    const again = () => {
+      ui.alone(false);
+      this.reset(0);
+      this.play();
+    };
+    ui.card({
+      title: c.title,
+      text: c.text,
+      last: true,
+      buttons: [...(c.url ? [[`Wishlist on ${c.shop}`, () => this.shop(c.url), true]] : []), ['Go down again', again, !c.url], ['Main menu', () => this.leave()]],
+    });
+  }
+
+  shop(url) {
+    if (!this.head?.on) return void window.open(url, '_blank', 'noopener');
+    this.head.exit();
+    location.assign(url);
   }
 
   /** the Mason's side of things: what it does, and how that sounds */
@@ -477,6 +563,7 @@ class Game {
     const p = this.player;
     const i = this.head?.on ? this.head.wishes(dt) : this.input.read(dt);
     if (i.pause && (this.state === 'play' || !this.head)) return this.pause();
+    if (this.state === 'play' && this.finale.at) return this.last(dt, i);
     if (this.state === 'play') {
       this.run.t += dt;
       p.look(i.look[0], i.look[1]);
@@ -526,10 +613,25 @@ class Game {
         store.set('room', Math.max(room, store.get('room', 0)));
       }
     }
-    const g = this.cave.goal;
-    if (Math.hypot(p.x - g[0], p.y - g[1], p.z - g[2]) < 2.6) return this.end();
+    if (room === this.cave.last) {
+      this.meet();
+      if (this.finale.asks(p)) return;
+    }
     this.scenes(room);
     this.hints(room, i);
+  }
+
+  /** the last minutes: you look about, and walk where there is something to walk on */
+  last(dt, i) {
+    const F = this.finale;
+    const p = this.player;
+    p.look(i.look[0], i.look[1]);
+    if (!F.holds) {
+      if (p.rope) p.fire();
+      p.update(dt, { fx: i.fx * 0.7, fz: i.fz * 0.7, tall: i.tall, crouch: i.crouch });
+    }
+    F.step(dt, i);
+    this.sounds(dt, i);
   }
 
   /** the torch and its batteries */
@@ -630,6 +732,7 @@ class Game {
       if (this.hid > 2) learn('dark');
     }
     if (this.note && (this.note.t -= this.dt) > 0) return ui.tell(this.note.text);
+    if (id === 'camp' && !m.inPlay && this.lit && reads({ x: p.x, y: p.eyeY, z: p.z }, p.dir(DIR), this.cave)) return ui.tell(says);
     const swap = k('R', 'Battery', 'Torch trigger');
     if (C.cell < 0.2 && !C.changing && !(m.inPlay && m.distance < 15)) {
       if (C.could && !(C.cell > 0.05 && know('cell'))) return ui.tell(t === 2 ? `The torch is going out. Hold the ${swap} for a new battery.` : `The torch is going out. ${swap} puts in a new battery.`);
@@ -659,6 +762,7 @@ class Game {
       if (this.head?.on) this.head.feel(e);
       const deep = e.t === 'step' || e.t === 'land' ? this.stage.fall.depth(p.x, p.y, p.z) : 0;
       if (deep) this.stage.fall.tread(p.x, p.y, p.z);
+      if (e.t === 'step') this.cam?.step(Math.hypot(p.vx, p.vz));
       if (e.t === 'step') (this.stepN = Math.min(6, (this.stepN || 0) + 1)), (this.stepT = 0);
       if (e.t === 'step') S.play(e.wet || deep > 0.012 || p.swim > 0.05 ? 'step_wet' : ['choke', 'mouth', 'crawl', 'camp'].includes(here) ? 'step_grit' : 'step_stone', { at: S.by((this.foot = -(this.foot || 1)) * 0.42, -1.3, 0.15), gain: -9 + e.v * 1.1, wet: 1.3 });
       else if (e.t === 'land') {
@@ -754,10 +858,11 @@ class Game {
     }
     S.set('fall', Math.min(0.2, 0.8 / (3 + wd * wd * 0.11)), 1500 + 1800 / (1 + wd * 0.2));
     S.set('foot', Math.min(0.55, 2.6 / (3 + fd * fd * 0.07)), 500 + 900 / (1 + fd * 0.1));
-    this.about(dt, S);
+    if (this.finale.at) this.finale.water_(S, here);
+    else this.about(dt, S);
     const m = this.mason;
     S.quiet = 1 - 0.6 * (this.fear?.hush || 0); // (it holds its breath; it never goes dead: that sounds like a fault)
-    S.set('low', m.about ? Math.min(0.9, 7 / (2 + m.distance)) * (m.calm ? 0.7 : 1) : 0);
+    if (!this.finale.at) S.set('low', m.about ? Math.min(0.9, 7 / (2 + m.distance)) * (m.calm ? 0.7 : 1) : 0);
     (this.crawl ||= new Crawl(S)).update(dt, m, (m.inPlay || !!m.parade) && !(this.fear?.frozen > 0), this.fear?.holds);
   }
 
@@ -896,12 +1001,13 @@ class Game {
     const c = this.stage.camera;
     c.position.set(p.x, p.eyeY, p.z);
     c.rotation.set(p.pitch, p.yaw, 0);
-    const f = 74 + Math.min(9, Math.max(0, Math.hypot(p.vx, p.vy, p.vz) - 8) * 0.8);
+    const f = (this.cam?.on ? WIDE.on : WIDE.off) + Math.min(9, Math.max(0, Math.hypot(p.vx, p.vy, p.vz) - 8) * 0.8);
     this.fov += (f - this.fov) * 0.06;
     if (Math.abs(c.fov - this.fov) > 0.05) {
       c.fov = this.fov;
       c.updateProjectionMatrix();
     }
+    this.cam?.lay(c, p, this.state === 'pause' ? 0 : dt, this.shake.much);
     this.shake.lay(c);
   }
 
@@ -934,12 +1040,12 @@ class Game {
       const b = this.body();
       p.dir(DIR);
       m.setGaze(DIR.x, DIR.y, DIR.z);
-      m.setSight(true, this.lit, false);
+      m.setSight(true, this.lit && !this.finale.at, false);
       m.glare = s.lamp.on ? gives(this.cell.cell) : 1;
       m.beam = this.fear?.lit > 0.5;
       m.immune = this.immune > 0;
       this.afraid(dt, m, p);
-      if (this.view && !this.fear?.holds) m.update(dt, b, this.time); // (in your light it stops)
+      if (this.view && (this.finale.at ? m.parade : !this.fear?.holds)) m.update(dt, b, this.time); // (in your light it stops)
       m.caughtPlayer = false;
       if (this.fed) {
         this.fed = false;
@@ -958,9 +1064,11 @@ class Game {
     this.glow.update(m);
     shared.uShy.value.set(m.x, m.y, m.z, m.body.visible ? 1 : 0);
     // near it, the lamp fails
-    const near = m.about && this.state === 'play' ? Math.max(0, 1 - m.distance / (m.calm ? 19 : 11)) : 0;
-    s.lamp.fed = this.cell.power;
-    s.lamp.warm = this.cell.warm;
+    const near = m.about && this.state === 'play' && !this.finale.at ? Math.max(0, 1 - m.distance / (m.calm ? 19 : 11)) : 0;
+    const F = this.finale;
+    const fed = F.at ? F.torch : this.cell.power;
+    s.lamp.fed = fed;
+    s.lamp.warm = F.at ? (F.at === 'hall' ? 0 : 0.8) : this.cell.warm;
     this.spares.update(dt, s.camera.position, this.time);
     this.debris.update(dt, this.time, s.camera.position);
     s.you = this.state === 'play' ? p : null;
@@ -968,7 +1076,7 @@ class Game {
     if (this.fear && this.state === 'play') s.lamp.level *= this.fear.lamp;
     const L = s.post.lens.uniforms;
     L.uHurt.value = Math.min(1, p.hurt + Math.max(0, 0.5 - p.health / 90) * (0.75 + 0.25 * Math.sin(this.time * 5)));
-    const shines = s.lamp.on && this.cell.power > 0.04;
+    const shines = s.lamp.on && fed > 0.04;
     this.hands.change = Math.sin(Math.PI * Math.min(1, this.cell.changing / SWAP)) ** 0.6;
     if (on) {
       this.hands.hold(dt, this.head, p, this.state !== 'end', shines);
@@ -979,13 +1087,14 @@ class Game {
         s.lamp.hand = null;
         kit.frusta([[s.camera.projectionMatrix, s.camera.matrixWorld]], s.rooms.frusta);
         s.post.pixels.value = 2 / (s.camera.projectionMatrix.elements[5] * s.renderer.domElement.height);
-      } else this.hands.update(dt, s.camera, p, this.state === 'play', shines);
+      } else this.hands.update(dt, s.aim || s.camera, p, this.state === 'play', shines, s.camera);
     }
     this.rope.update(dt, p, s.camera, s.amb, this.hands.o.visible ? this.hands.muzzle : null);
     if (on) this.head.frame(dt);
     if (vr) s.post.torchGlow.value.set(s.lamp.pos.x, s.lamp.pos.y, s.lamp.pos.z, s.lamp.now > 0.1 && on ? 2.4 * Math.max(0.04, V.subVectors(s.camera.position, s.lamp.pos).normalize().dot(s.lamp.dir)) : 0);
     s.frame(dt, m);
-    if (this.state === 'play') ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
+    if (this.state === 'play' && !F.at) ui.frame(p, (this.aimT = (this.aimT || 0) + 1) % 3 ? this.aimed : (this.aimed = p.aim()), this.cave.spawn[1] - p.y, this.flares, this.cell);
+    if (this.cam?.on && this.state === 'play') ui.filmed(this.run.t, this.cam.mark(s.camera));
   }
 
   /** keep it fluent: fewer pixels before fewer frames */

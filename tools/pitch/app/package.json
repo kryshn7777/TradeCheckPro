@@ -1,0 +1,7 @@
+{
+  "name": "pitch-app",
+  "private": true,
+  "description": "What tools/pitch/pack.mjs needs to make the Windows app. Kept apart: the website is built without it.",
+  "pitch": { "electron": "45.8.3" },
+  "devDependencies": { "@electron/packager": "20.3.1" }
+}

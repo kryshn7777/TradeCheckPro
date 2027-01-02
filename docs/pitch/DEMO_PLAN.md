@@ -1,7 +1,11 @@
-# Pitch: the demo (postponed)
+# Pitch: the demo
 
-Pitch as a free demo for Steam (PC) and the Meta store (VR). Built so far: the torch's battery, and a Mason that notices you only by your light (`tools/pitch/README.md`).
-The suit and its heat vision are left out for now. Everything else here is the list for when work on it goes on.
+Pitch as a free demo for Steam (PC) and the Meta store (VR).
+
+**Built:** the torch's battery and a Mason that notices you only by your light; the camps, the batteries placed by chance, the first line and the note; the end, with the river, the hall and the last card;
+the repairs; the packages for both shops (`docs/pitch/STORES.md`). How it works: `tools/pitch/README.md`.
+**Left out for now:** the suit and its heat vision. They stand below as they were planned.
+**Still to do, and only the owner can:** the names, pages, domain and key that the shops want, a try on a real Windows PC and on a real Quest, and the shops' pictures and trailer.
 
 **The idea in one line:** your suit hides you, your torch guides you, and both run out.
 
@@ -43,10 +47,4 @@ The suit and its heat vision are left out for now. Everything else here is the l
 6. You play it on the website
 7. Packaging: a Windows app for Steam, an app for the Meta store
 
-## The stores (look these up again before starting, they change)
-
-- **Steam:** a demo has its own app ID, tied to the full game. The full game needs a public "coming soon" page: allow at least 7 working days for the review, and the page has to be up for
-  at least 2 weeks before a release. Voices and art made with AI have to be declared.
-- **Meta:** takes web games that run in VR, packaged with `@meta-quest/bubblewrap-cli`. They need a web domain of their own (a project page on github.io cannot serve
-  `/.well-known/assetlinks.json`). Hand it in at least 2 weeks early. No clear rule about demos was found.
-- Check that the name "Pitch" is free.
+(1, without the suit, 3, 4, 5 and 7 are done.)

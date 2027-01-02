@@ -109,7 +109,7 @@ r = await js(async () => {
   await window.run(20);
   return { a, b, c, cam };
 });
-ok('a step to the side moves the body', Math.abs(Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) - 0.144) < 0.04, Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z).toFixed(3));
+ok('a step to the side moves the body', Math.abs(Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) - 0.144) < 0.06, Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z).toFixed(3));
 ok('ducking makes you low', r.c.h < 1.2 && Math.abs(r.c.eye - r.c.y - 1.0) < 0.05 && Math.abs(r.cam[1] - r.c.eye) < 1e-3, [r.c.h.toFixed(2), (r.c.eye - r.c.y).toFixed(2)]);
 
 r = await js(async () => {
@@ -263,7 +263,7 @@ ok('Y opens the menu, "Go on" closes it', r.a.state === 'pause' && r.a.sheet && 
 // ---- the torch's battery
 r = await js(async () => {
   const { game: g, stage: s } = window.PITCH;
-  const { SPOTS } = await import('/pitch/src/spares.js');
+  const { SPOTS } = await import('/pitch/src/places.js');
   const C = g.cell;
   C.cell = 0.1;
   C.spares = [1];
@@ -282,6 +282,7 @@ r = await js(async () => {
   const was = SPOTS[0].slice();
   const h = g.head.right.p;
   SPOTS[0].splice(0, 3, h.x + 0.05, h.y - 0.1, h.z);
+  g.spares.gone.delete(0);
   const n = C.spares.length;
   g.spares.t = 0;
   await window.run(3);

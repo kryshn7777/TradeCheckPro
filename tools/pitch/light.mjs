@@ -1,9 +1,11 @@
 /**
- * PITCH - light.mjs: the rooms again, light enough for a headset (public/pitch/data/vr/*.bin.gz). Run after bake.py:
+ * PITCH - light.mjs: the rooms as the game has them, light enough for a headset (public/pitch/data/rooms/*.bin.gz). Run after bake.py:
  *   python3 tools/pitch/heights.py WORK && npm i --no-save meshoptimizer && WORK=... node tools/pitch/light.mjs [room ...]
- * Out of each room's finished mesh: finer where one comes near, with the relief of the scans (relief.mjs); loose stones (stones.js); three levels of detail, each folded out
+ * Out of each room's finished mesh: finer where one comes near, with the relief of the scans (relief.mjs); where the loose stones lie (stones.js); three levels of detail, each folded out
  * of the one before (fold.mjs) and with corners of its own. Every corner of a finer level knows which corner of the coarser one it becomes: the headset (vr/look.js) leads it
  * there as you step back, and by the time a cell of three metres changes over, the two are the same. No cracks, nothing that jumps, nothing to hide. Packed with meshopt's codec.
+ * More than once: after the first time cover.py puts the rocks before it; sink.py (it needs what --plain writes) says where it must lie deeper so as not to come through them; then sight.py looks
+ * what can still be seen of it, and with --seen only that is kept.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,24 +13,24 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { MeshoptSimplifier as S, MeshoptEncoder as E } from 'meshoptimizer';
 import { loadCave } from './node-cave.mjs';
-import { stones, simpler } from '../../public/pitch/src/stones.js';
+import { scatter, note } from '../../public/pitch/src/stones.js';
 import { wakes } from '../../public/pitch/src/player.js';
 import { relief } from './relief.mjs';
 import { fold, pieces } from './fold.mjs';
-import { pack } from './pack.mjs';
+import { pack } from './blobs.mjs';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../public/pitch/data');
-const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump'];
+const ROOMS = ['mouth', 'choke', 'dripstone', 'pitch', 'glow', 'crawl', 'crystal', 'camp', 'throat', 'sump', 'river', 'hall'];
 const CELL = 3; // metres
-const MANY = [400e3, 88e3, 24e3]; // triangles of a room's rock, near / over there / far
+const MANY = [110e3, 40e3, 15e3]; // triangles of a room's skin, near / over there / far: most of it lies behind the scanned rocks (cover.py)
 await Promise.all([S.ready, E.ready]);
 const heights = new Float32Array(Uint8Array.from(fs.readFileSync(path.join(process.env.WORK, 'heights.bin'))).buffer);
-const SPANS = { cliff: [10, 8.14, 5, 9], close: [2, 2.7, 2, 2, 2.16, 3, 1.8] }; // (rock.js: CLIFF_SPAN, CLOSE_SPAN)
-const cave = loadCave();
+const SPANS = { cliff: [10, 8.14, 5, 9], close: [2, 2.7, 2, 2, 2.16, 3, 1.8] }; // (how many metres one picture of each scan covers; heights.py has the same order)
+const cave = loadCave(true);
 const wake = wakes(cave);
 
 function open(id) {
-  const b = zlib.gunzipSync(fs.readFileSync(path.join(DATA, `${id}.bin.gz`)));
+  const b = zlib.gunzipSync(fs.readFileSync(path.join(DATA, '../../../tools/pitch/raw', `${id}.bin.gz`))); // (bake.py's)
   const n = b.readUInt32LE(0);
   const head = JSON.parse(b.subarray(4, 4 + n));
   const at = (k) => b.subarray(4 + n + head.at[k][0], 4 + n + head.at[k][0] + head.at[k][1]);
@@ -37,8 +39,8 @@ function open(id) {
 
 function write(id, head, blobs) {
   const z = pack(head, blobs);
-  fs.mkdirSync(path.join(DATA, 'vr'), { recursive: true });
-  fs.writeFileSync(path.join(DATA, 'vr', `${id}.bin.gz`), z);
+  fs.mkdirSync(path.join(DATA, 'rooms'), { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'rooms', `${id}.bin.gz`), z);
   return z.length;
 }
 
@@ -80,7 +82,33 @@ function things() {
   write('things', head, { i: Uint32Array.from(all) });
 }
 
-const asked = process.argv.slice(2);
+/**
+ * the ground without its small gaps: where there is ground on all sides of a place within a step's width, there is ground. (First as far as it reaches, GAP further on every side, then back
+ * again by as much.) A dip or a step of a few hands in the gravel is gravel as well; a wall stays a wall. of(v): how much there is at a corner
+ */
+const GAP = 0.35;
+function closed(L, of) {
+  const near = new Map();
+  const cell = (v, d = [0, 0, 0]) => [0, 1, 2].map((a) => Math.floor(L.P[v * 3 + a] / GAP) + d[a]).join();
+  const skin = [];
+  for (let v = 0; v < L.n; v++) if (!L.kind[v]) skin.push(v), near.has(cell(v)) ? near.get(cell(v)).push(v) : near.set(cell(v), [v]);
+  const pass = (f, best, over) => {
+    const o = new Float32Array(L.n);
+    for (const v of skin) {
+      let x = f[v];
+      for (let n = 0; n < 27 && x !== best; n++)
+        for (const w of near.get(cell(v, [(n % 3) - 1, (((n / 3) | 0) % 3) - 1, ((n / 9) | 0) - 1])) || [])
+          if (over(f[w], x) && Math.hypot(L.P[w * 3] - L.P[v * 3], L.P[w * 3 + 1] - L.P[v * 3 + 1], L.P[w * 3 + 2] - L.P[v * 3 + 2]) < GAP) x = f[w];
+      o[v] = x;
+    }
+    return o;
+  };
+  const f = Float32Array.from({ length: L.n }, (_, v) => (L.kind[v] ? 0 : Math.min(1, of(v))));
+  return pass(pass(f, 1, (a, b) => a > b), 0, (a, b) => a < b);
+}
+
+const asked = process.argv.slice(2).filter((a) => a[0] !== '-');
+const only = process.argv.includes('--seen');
 if (!asked.length || asked.includes('things')) things();
 for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   const { head, at } = open(id);
@@ -88,7 +116,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   let N = head.verts;
   let raw = Uint8Array.from(at('v'));
   let I = new Uint32Array(Uint8Array.from(at('i')).buffer);
-  const sc = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
+  let sc = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
   let P = new Float32Array(N * 3);
   let A = new Float32Array(N * 11);
   let kind = new Uint8Array(N);
@@ -115,6 +143,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     };
     for (const c of head.chunks)
       for (let i = c[0]; !c[6] && i < c[0] + c[1]; i += 3) {
+        if (kind[I[i]] === 1) continue; // (the boulders: the kit's own stand there, whole. cover.py)
         const t = [own(I[i]), own(I[i + 1]), own(I[i + 2])];
         if (t[0] !== t[1] && t[1] !== t[2] && t[2] !== t[0]) rock.push(...t);
       }
@@ -152,6 +181,35 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   };
   const N0 = N;
   const more = relief({ P, A, kind, seam, thin, T: rock, lock, H: heights, look: room.look, before: cave.rooms[Math.max(0, room.index - 1)].look.b, spans: SPANS, dist: (x, y, z) => cave.dist(x, y, z), fine: (p) => Math.min(0.3, 0.052 + 0.02 * Math.max(0, reach(p) - 2)) });
+  const file = (s) => path.join(process.env.WORK, `${s}_${id}.bin`);
+  if (process.argv.includes('--plain')) {
+    fs.writeFileSync(file('plain'), Buffer.concat([new Uint32Array([more.n, more.T.length / 3]), Float32Array.from(more.P.subarray(0, more.n * 3)), Float32Array.from({ length: more.n * 3 }, (_, i) => more.A[((i / 3) | 0) * 11 + (i % 3)]), Uint32Array.from(more.T), Uint8Array.from({ length: more.n }, (_, v) => more.kind[v] + 4 * more.lock[v])].map((a) => Buffer.from(a.buffer))));
+    continue;
+  }
+  if (fs.existsSync(file('sink'))) {
+    const s = new Float32Array(Uint8Array.from(fs.readFileSync(file('sink'))).buffer);
+    if (s.length !== more.n * 3) throw new Error(`${id}: sink.py knew ${s.length / 3} corners, there are ${more.n}`);
+    for (let v = 0; v < s.length; v++) more.P[v] += s[v];
+  }
+  if (only) {
+    // what nobody can see behind the rocks is left out, but for a hand's width round what one can
+    const s = new Float32Array(Uint8Array.from(fs.readFileSync(path.join(process.env.WORK, `seen_${id}.bin`))).buffer);
+    const G = 0.2;
+    const at = new Set();
+    for (let i = 0; i < s.length; i += 3) {
+      const c = [0, 1, 2].map((a) => Math.round(s[i + a] / G));
+      for (let n = 0; n < 27; n++) at.add(`${c[0] + (n % 3) - 1},${c[1] + (((n / 3) | 0) % 3) - 1},${c[2] + ((n / 9) | 0) - 1}`);
+    }
+    const keep = [];
+    for (let i = 0; i < more.T.length; i += 3) {
+      const t = [more.T[i], more.T[i + 1], more.T[i + 2]];
+      if (more.kind[t[0]] !== 0 || at.has([0, 1, 2].map((a) => Math.round((more.P[t[0] * 3 + a] + more.P[t[1] * 3 + a] + more.P[t[2] * 3 + a]) / 3 / G)).join())) keep.push(...t);
+    }
+    more.T = Uint32Array.from(keep);
+  }
+  // (the relief and what has sunk reach further than the room did: nothing may be cut off at its edge)
+  for (const v of new Set(more.T)) for (let a = 0; a < 3; a++) (head.min[a] = Math.min(head.min[a], more.P[v * 3 + a])), (head.max[a] = Math.max(head.max[a], more.P[v * 3 + a]));
+  sc = [0, 1, 2].map((a) => (head.max[a] - head.min[a]) / 65535);
   // ---- three levels. Each: the corners' places (from the room's middle), their eleven numbers, the two bytes that say what they are, how thin it is there, and the triangles
   const mid = [0, 1, 2].map((a) => (head.min[a] + head.max[a]) / 2);
   const kindOf = more.kind;
@@ -159,7 +217,8 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   const C = new Float64Array(more.n * 3);
   for (let v = 0; v < more.n; v++) for (let a = 0; a < 3; a++) C[v * 3 + a] = more.P[v * 3 + a] - mid[a];
   const near = new Float32Array(more.n);
-  for (let v = 0; v < more.n; v++) near[v] = Math.min(0.034, 0.006 + 0.008 * Math.max(0, reach([more.P[v * 3], more.P[v * 3 + 1], more.P[v * 3 + 2]]) - 2.6));
+  for (let v = 0; v < more.n; v++) near[v] = Math.min(0.05, 0.011 + 0.01 * Math.max(0, reach([more.P[v * 3], more.P[v * 3 + 1], more.P[v * 3 + 2]]) - 2.6));
+  for (let v = 0; v < more.n; v++) if (kindOf[v] === 0 && more.A[v * 11 + 1] < 0.55 && !(room.look.flow > 0 && more.A[v * 11 + 9] > 0.3)) near[v] = 0.05; // (it lies behind rocks)
   const seamed = Uint8Array.from({ length: more.n }, (_, v) => +(more.lock[v] === 1)); // (where the next room begins)
   const say = [];
   const levels = [];
@@ -189,21 +248,22 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   const LEAST = [[70, 240], [48, 90], [20, 40]];
   const OF = [0.022, 0.06, 0.12];
   const THICK = [0.25, 0.4, 0.8]; // (nor may one side of a thin thing come through the other)
-  const less = (b, k) => Math.min(b.size * OF[k], b.thick * THICK[k]);
+  const DRIP = [0.014, 0.045, 0.12]; // (a dripstone stands there smooth and by itself: one sees every corner of its outline)
+  const less = (b, k, kd) => Math.min(b.size * OF[k], b.thick * THICK[k], kd === 2 ? DRIP[k] : 1);
   {
     const part = pieces(more.T, more.n);
     const box = sizes3(more.T, part, kindOf, C);
     let f = fold({
       P: C, A: more.A, T: more.T, fixed: seamed, want: MANY[0],
-      most: (v) => (kindOf[v] ? Math.min(near[v], less(box.get(part[v]), 0)) : near[v]),
+      most: (v) => (kindOf[v] ? Math.min(near[v], less(box.get(part[v]), 0, kindOf[v])) : near[v]),
       least: (p) => ((b) => (b ? Math.min(b.n, LEAST[0][0] + (LEAST[0][1] - LEAST[0][0]) * Math.min(1, b.size)) : 0))(box.get(p)),
     });
     say.push(f.err);
     // (a long shaft has more rock than a headset should carry: then a little more may go, where nobody comes near)
-    for (let more_ = 1.4; f.T.length / 3 > MANY[0] * 1.18 && more_ < 5; more_ *= 1.4) {
+    for (let more_ = 1.4; f.T.length / 3 > MANY[0] * 1.18 && more_ < 2; more_ *= 1.4) {
       const again = pieces(f.T, more.n);
       const size = sizes3(f.T, again, kindOf, C);
-      f = fold({ P: C, A: more.A, T: f.T, fixed: seamed, want: MANY[0] * 1.15, most: (v) => (near[v] < 0.012 ? near[v] : kindOf[v] ? Math.min(near[v] * more_, less(size.get(again[v]), 0)) : near[v] * more_), least: (p) => size.get(p)?.n || 0 });
+      f = fold({ P: C, A: more.A, T: f.T, fixed: seamed, want: MANY[0] * 1.15, most: (v) => (near[v] < 0.0115 ? near[v] : kindOf[v] ? Math.min(near[v] * more_, less(size.get(again[v]), 0, kindOf[v])) : near[v] * more_), least: (p) => size.get(p)?.n || 0 });
       say[0] = more_;
     }
     const no = new Int32Array(more.n).fill(-1);
@@ -213,7 +273,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
       n: used.length,
       P: Float64Array.from({ length: used.length * 3 }, (_, i) => C[used[(i / 3) | 0] * 3 + (i % 3)]),
       A: Float32Array.from({ length: used.length * 11 }, (_, i) => more.A[used[(i / 11) | 0] * 11 + (i % 11)]),
-      kind: Uint8Array.from(used, (v) => kindOf[v]), seam: Float32Array.from(used, (v) => seamOf[v]), thin: Float32Array.from(used, (v) => more.thin[v]), fixed: Uint8Array.from(used, (v) => seamed[v]),
+      kind: Uint8Array.from(used, (v) => kindOf[v]), seam: Float32Array.from(used, (v) => seamOf[v]), up: Float32Array.from(used, (v) => more.up[v]), thin: Float32Array.from(used, (v) => more.thin[v]), fixed: Uint8Array.from(used, (v) => seamed[v]),
       T: Uint32Array.from(f.T, (v) => no[v]),
     });
   }
@@ -237,7 +297,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     }
     const f = fold({
       P: L.P, A: L.A, T, fixed: L.fixed, want: MANY[k],
-      most: (v) => (L.kind[v] ? Math.min([0, 0.09, 0.45][k], less(box.get(part[v]), k)) : [0, 0.09, 0.45][k]),
+      most: (v) => (L.kind[v] ? Math.min([0, 0.09, 0.45][k], less(box.get(part[v]), k, L.kind[v])) : [0, 0.09, 0.45][k]),
       least: (p) => ((b) => (b ? Math.min(b.n * 0.7, LEAST[k][0] + (LEAST[k][1] - LEAST[k][0]) * Math.min(1, b.size)) : 0))(box.get(p)),
     });
     say.push(f.err);
@@ -247,7 +307,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     const into = Int32Array.from({ length: L.n }, (_, v) => (L.kind[v] === 1 && box.get(part[v])?.deep >= 0 ? box.get(part[v]).deep : f.to[v]));
     for (let v = 0; v < L.n; v++) if (no[into[v]] < 0) (no[into[v]] = used.length), used.push(into[v]);
     L.to = Int32Array.from(into, (v) => no[v]);
-    const M = { n: used.length, P: new Float64Array(used.length * 3), A: new Float32Array(used.length * 11), kind: Uint8Array.from(used, (v) => L.kind[v]), seam: new Float32Array(used.length), thin: new Float32Array(used.length), fixed: Uint8Array.from(used, (v) => L.fixed[v]) };
+    const M = { n: used.length, P: new Float64Array(used.length * 3), A: new Float32Array(used.length * 11), kind: Uint8Array.from(used, (v) => L.kind[v]), seam: new Float32Array(used.length), thin: new Float32Array(used.length), up: new Float32Array(used.length), fixed: Uint8Array.from(used, (v) => L.fixed[v]) };
     const w = new Float64Array(L.n);
     for (let i = 0; i < L.T.length; i += 3) {
       const [a, b, c] = [L.T[i] * 3, L.T[i + 1] * 3, L.T[i + 2] * 3];
@@ -264,6 +324,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
       for (let q = 0; q < 11; q++) M.A[t * 11 + q] += L.A[v * 11 + q] * w[v];
       M.seam[t] += L.seam[v] * w[v];
       M.thin[t] += L.thin[v] * w[v];
+      M.up[t] += L.up[v] * w[v];
     }
     used.forEach((v, t) => {
       for (let a = 0; a < 3; a++) M.P[t * 3 + a] = L.P[v * 3 + a];
@@ -271,6 +332,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
       for (let q = 0; q < 11; q++) M.A[t * 11 + q] = s ? M.A[t * 11 + q] * s : L.A[v * 11 + q];
       M.seam[t] = s ? M.seam[t] * s : L.seam[v];
       M.thin[t] = s ? M.thin[t] * s : L.thin[v];
+      M.up[t] = s ? M.up[t] * s : L.up[v];
       const l = Math.hypot(M.A[t * 11], M.A[t * 11 + 1], M.A[t * 11 + 2]) || 1;
       for (let q = 0; q < 3; q++) M.A[t * 11 + q] /= l;
     });
@@ -278,8 +340,33 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     M.from = Uint32Array.from(f.id, (t) => which[t]); // (which triangle of the finer level each one was)
     levels.push(M);
   }
-
-  // ---- as the headset wants them: twenty bytes a corner, one level after the other, the loose stones with them
+  // what lies on the ground lies where it is level. The eye is told of soft slopes (the corners' directions are eased), but a step is steep however soft it looks: no loose stone lies there. The ground
+  // itself goes on over it (L.soil), a small bank of it, laid on from the side (ground() in vr/look.js): bare rock there, a hand high, was a smear in the middle of the gravel
+  for (const L of levels) {
+    const sum = new Float64Array(L.n);
+    const ups = new Float64Array(L.n);
+    const least = new Float64Array(L.n).fill(1);
+    for (let i = 0; i < L.T.length; i += 3) {
+      const t = [L.T[i], L.T[i + 1], L.T[i + 2]];
+      const [u, x] = [1, 2].map((k) => [0, 1, 2].map((q) => L.P[t[k] * 3 + q] - L.P[t[0] * 3 + q]));
+      const y = u[2] * x[0] - u[0] * x[2];
+      const s = Math.hypot(u[1] * x[2] - u[2] * x[1], y, u[0] * x[1] - u[1] * x[0]);
+      if (s > 1e-7) for (const v of t) (sum[v] += s), (ups[v] += y), (least[v] = Math.min(least[v], y / s));
+    }
+    const flow = room.look.flow > 0;
+    L.soil = closed(L, (v) => Math.max(L.A[v * 11 + 8], flow ? 0 : L.A[v * 11 + 9] * Math.max(0, Math.min(1, (L.A[v * 11 + 1] - 0.6) / 0.25))));
+    for (let v = 0; v < L.n; v++) {
+      if (L.kind[v] || !sum[v]) {
+        L.soil[v] = L.A[v * 11 + 8];
+        continue;
+      }
+      const lies = Math.max(0, Math.min(1, ((ups[v] / sum[v]) * 0.6 + least[v] * 0.4 - 0.5) / 0.24));
+      if (!flow) L.A[v * 11 + 9] *= lies;
+      L.A[v * 11 + 8] *= lies;
+      L.soil[v] = Math.max(L.A[v * 11 + 8], L.soil[v] * (1 - L.A[v * 11 + 9])); // (under loose stones they are what one sees)
+    }
+  }
+  // ---- as the headset wants them: twenty bytes a corner, one level after the other
   const raws = levels.map((L) => {
     const b = new Uint8Array(L.n * 20);
     const d = new DataView(b.buffer);
@@ -289,7 +376,7 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
       b[o + 6] = L.kind[v] * 64;
       b[o + 7] = Math.round(L.seam[v] * 127 + 128);
       for (let a = 0; a < 3; a++) d.setInt8(o + 8 + a, Math.round(L.A[v * 11 + a] * 127));
-      d.setInt8(o + 11, Math.round(L.thin[v]));
+      d.setInt8(o + 11, Math.round(L.kind[v] < 2 ? L.up[v] * 127 : L.thin[v])); // (of dripstone: how thin it is; of rock: how far it stands out of what is round it)
       for (let a = 0; a < 8; a++) b[o + 12 + a] = Math.round(Math.max(0, Math.min(1, L.A[v * 11 + 3 + a])) * 255);
     }
     return b;
@@ -317,41 +404,21 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     c.hi = [-1e9, -1e9, -1e9];
     for (const v of c.lod[0]) for (let a = 0; a < 3; a++) (c.lo[a] = Math.min(c.lo[a], levels[0].P[v * 3 + a] + mid[a])), (c.hi[a] = Math.max(c.hi[a], levels[0].P[v * 3 + a] + mid[a]));
   }
-  const loose = stones({ min: head.min, max: head.max, raw: raws[0], index: levels[0].T, ranges: [[0, levels[0].T.length]], round: room.look.floor === 4, deep: room.water?.y, dist: (x, y, z) => cave.dist(x, y, z), seed: room.index + 1, clear: [wake[room.index]] });
-  const extra = [[], [], []]; // corners of stones, twenty bytes each, and where each goes
-  const goes = [[], [], []];
-  const mine = [0, 0, 0];
+  const loose = scatter({ min: head.min, max: head.max, raw: raws[0], index: levels[0].T, ranges: [[0, levels[0].T.length]], round: room.look.floor === 4, deep: room.water?.y, dist: (x, y, z) => cave.dist(x, y, z), seed: room.index + 1, clear: [wake[room.index]] });
+  levels.forEach((L, k) => L.soil.forEach((x, v) => (raws[k][v * 20 + 17] = Math.round(Math.max(0, Math.min(1, x)) * 255))));
+  const home = new Map();
   for (const s of loose.list) {
-    let best = null;
+    let best = 0;
     let far = 1e9;
-    for (const o of lots) {
+    lots.forEach((o, i) => {
       const d = Math.hypot(...[s.x, s.y, s.z].map((x, a) => Math.max(o.lo[a] - x, 0, x - o.hi[a])));
-      if (d < far) (far = d), (best = o);
-    }
-    [s.x, s.y, s.z].forEach((x, a) => ((best.lo[a] = Math.min(best.lo[a], x - s.r)), (best.hi[a] = Math.max(best.hi[a], x + s.r))));
-    const start = [0, 1, 2].map((k) => levels[k].n + extra[k].length);
-    for (let k = 0; k < 3 && s.k[k] >= 0; k++) {
-      const count = new Set(s.lod[k]).size;
-      for (let v = 0; v < count; v++) extra[k].push(loose.raw.subarray((s.first[k] + v) * 20, (s.first[k] + v + 1) * 20));
-      for (const v of s.lod[k]) best.lod[k].push(v - s.first[k] + start[k]);
-      mine[k] += s.lod[k].length / 3;
-      if (k === 2) continue;
-      if (s.k[k + 1] >= 0) {
-        const [a, b] = [s.k[k], s.k[k + 1]];
-        const way = a === b ? null : simpler(a);
-        for (let v = 0; v < count; v++) goes[k].push(start[k + 1] + (way ? way[v] : v));
-      } else {
-        // it sinks into the ground: one corner under it, that all of it goes to
-        const b = Uint8Array.from(loose.raw.subarray(s.first[k] * 20, (s.first[k] + 1) * 20));
-        const d = new DataView(b.buffer);
-        [s.x, s.y - s.r * 1.1, s.z].forEach((x, a) => d.setUint16(a * 2, Math.max(0, Math.min(65535, Math.round((x - head.min[a]) / sc[a]))), true));
-        for (let v = 0; v < count; v++) goes[k].push(start[k + 1]);
-        extra[k + 1].push(b);
-        if (k === 0) goes[1].push(-1);
-      }
-    }
+      if (d < far) (far = d), (best = i);
+    });
+    const o = lots[best];
+    [s.x, s.y, s.z].forEach((x, a) => ((o.lo[a] = Math.min(o.lo[a], x - s.r)), (o.hi[a] = Math.max(o.hi[a], x + s.r))));
+    home.set(s, best);
   }
-  const sizes = levels.map((L, k) => L.n + extra[k].length);
+  const sizes = levels.map((L) => L.n);
   const base = [0, sizes[0], sizes[0] + sizes[1]];
   const glassAt = base[2] + sizes[2];
   // (crystals: few triangles, and what their corners say cannot be added up: the same ones at every distance)
@@ -370,13 +437,17 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
   const to = new Uint32Array(total);
   for (let k = 0; k < 3; k++) {
     both.set(raws[k], base[k] * 20);
-    extra[k].forEach((b, i) => both.set(b, (base[k] + levels[k].n + i) * 20));
     for (let v = 0; v < sizes[k]; v++) {
-      const t = k === 2 ? -1 : v < levels[k].n ? levels[k].to[v] : goes[k][v - levels[k].n];
+      const t = k === 2 ? -1 : levels[k].to[v];
       to[base[k] + v] = t < 0 ? base[k] + v : base[k + 1] + t;
     }
   }
-  for (const [v, i] of shard) both.set(raw.subarray(v * 20, v * 20 + 20), (glassAt + i) * 20), (to[glassAt + i] = glassAt + i);
+  const places = new DataView(both.buffer);
+  for (const [v, i] of shard) {
+    both.set(raw.subarray(v * 20, v * 20 + 20), (glassAt + i) * 20);
+    for (let a = 0; a < 3; a++) places.setUint16((glassAt + i) * 20 + a * 2, Math.round((P[v * 3 + a] - head.min[a]) / sc[a]), true);
+    to[glassAt + i] = glassAt + i;
+  }
 
   // corners in the order they are used, level by level; triangles in the order a GPU likes
   const map = new Int32Array(total).fill(-1);
@@ -421,9 +492,10 @@ for (const id of ROOMS.filter((r) => !asked.length || asked.includes(r))) {
     v: E.encodeVertexBufferLevel(V, order.length, 20, 3, 0),
     i: E.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4),
     m: E.encodeVertexBufferLevel(new Uint8Array(W.buffer), order.length, 4, 3, 0),
+    s: note(head, loose.list, (s) => home.get(s)), // (the loose stones: where they lie. They are made when the room is loaded)
   };
   if (head.worms) blobs.w = Uint8Array.from(at('w'));
   const wide = chunks.reduce((m, c) => (c[6] ? m : Math.max(m, 2 * c[5])), 0);
   const z = write(id, { ...head, verts: order.length, tris: tris[0], index: index.length, chunks, packed: 1, wide: +wide.toFixed(2) }, blobs);
-  console.log(id.padEnd(10), `${head.tris} -> ${more.T.length / 3} -> ${tris.join(' / ')} triangles, ${sizes.join(' / ')} corners, ${lots.length} cells up to ${wide.toFixed(1)} m, ${loose.list.length} stones (${mine.join(' / ')}) on ${loose.ground.toFixed(0)} m2, steps of ${say.map((e) => e.toFixed(2)).join(' / ')} of what is allowed, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB`);
+  console.log(id.padEnd(10), `${head.tris} -> ${more.T.length / 3} -> ${tris.join(' / ')} triangles, ${sizes.join(' / ')} corners, ${lots.length} cells up to ${wide.toFixed(1)} m, ${loose.list.length} stones on ${loose.ground.toFixed(0)} m2, steps of ${say.slice(0, 3).map((e) => e.toFixed(2)).join(' / ')} of what is allowed, edges kept ${locked}, ${(z / 1e6).toFixed(2)} MB`);
 }

@@ -29,3 +29,7 @@ public/abyssal-tether-3d/sw.js
 tools/abyssal-tether-3d/release/out/
 # raw key-art renders (3-7 MB each, input of make-art.py; re-render with capture-screens.mjs --only keyart)
 docs/abyssal-tether-3d/store/keyart/
+
+# Pitch: the packages for the shops (tools/pitch/pack.mjs)
+dist-pitch/
+*.keystore

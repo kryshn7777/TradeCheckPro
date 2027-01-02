@@ -8,7 +8,7 @@ const N = 1024;
 const smooth = (x, a, b) => ((x = Math.min(1, Math.max(0, (x - a) / (b - a)))), x * x * (3 - 2 * x));
 const DEEP = 0.3; // metres: how far a boulder's rim lies in the rock
 const FILE = 8; // times
-const PUT = [0, 5.3, 11.7]; // (as in rock.js: every side has a place of its own in the pictures)
+const PUT = [0, 5.3, 11.7]; // (every side has a place of its own in the pictures)
 
 function tap(H, l, u, v) {
   u = (u - Math.floor(u)) * N - 0.5;
@@ -37,7 +37,7 @@ function height(H, l, s, p, n) {
     h += a * tap(H, l, u * s, v * s);
     w += a;
   }
-  return h / w;
+  return w ? h / w : 0;
 }
 
 function hash(x, y, z) {
@@ -105,7 +105,7 @@ function mass(P, T, kind, n) {
 /**
  * P: xyz; A: eleven numbers a corner (normal, light x3 and shade, second stone, floor, extra, wet), kind, seam (-1..1) and thinness a corner, T: triangles, lock: corners that stay.
  * H: heights; look: the room's; spans: metres a picture covers { cliff, close }; fine(p): how long an edge may be there; dist: metres to the rock
- * returns the same, longer
+ * returns the same, longer, and for every corner how far it stands out of the rock round it (up)
  */
 export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans, fine, dist }) {
   let n = P.length / 3;
@@ -216,6 +216,30 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
       }
     }
   }
+  // the ground is not a cloth: what is narrower than a step is combed out of it, and no corner goes further than a hand is long
+  {
+    const way = normals(p, T, n);
+    const from = Float32Array.from(p.subarray(0, n * 3));
+    const s = new Float32Array(n * 3);
+    const c = new Uint16Array(n);
+    for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) c[T[i + k]] += 2;
+    for (let round = 0; round < 48; round++) {
+      s.fill(0);
+      for (let i = 0; i < T.length; i += 3)
+        for (let j = 0; j < 3; j++) {
+          const [a, b, d] = [T[i + j] * 3, T[i + ((j + 1) % 3)] * 3, T[i + ((j + 2) % 3)] * 3];
+          for (let k = 0; k < 3; k++) s[a + k] += p[b + k] + p[d + k];
+        }
+      for (let v = 0; v < n; v++) {
+        if (lk[v] || !c[v] || kd[v] !== 0) continue;
+        const g = Math.max(smooth(q[v * 11 + 8], 0.1, 0.4), smooth(way[v * 3 + 1], 0.35, 0.6));
+        if (g < 0.05) continue;
+        const to = [0, 1, 2].map((k) => p[v * 3 + k] + (s[v * 3 + k] / c[v] - p[v * 3 + k]) * 0.5 * g - from[v * 3 + k]);
+        const k1 = Math.min(1, 0.14 / (Math.hypot(...to) + 1e-9));
+        for (let k = 0; k < 3; k++) p[v * 3 + k] = from[v * 3 + k] + to[k] * k1;
+      }
+    }
+  }
   const was = normals(p, T, n);
   const to = Float32Array.from(p.subarray(0, n * 3));
   const S = spans;
@@ -236,7 +260,7 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
     }
     if (lk[v] || kd[v] === 3) continue;
     const at = [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]];
-    const nn = [q[v * 11], q[v * 11 + 1], q[v * 11 + 2]];
+    const nn = [was[v * 3], was[v * 3 + 1], was[v * 3 + 2]];
     if (kd[v] === 2) {
       // dripstone: skins of stone one over the other, and the runs of water down them (the thin ones are left alone: there is nothing to them)
       const k = smooth(95 - out.thin[v], 0, 60) * (1 - Math.abs(nn[1]) ** 6);
@@ -248,16 +272,23 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
     const [B, fl, ex] = [q[v * 11 + 7], q[v * 11 + 8], q[v * 11 + 9]];
     const s = Math.abs(sm[v]);
     const flow = look.flow > 0 ? smooth(ex, 0.3, 0.7) * (1 - fl) : 0;
+    const cliff = (l) => height(H, l, 1 / S.cliff[l], at, nn);
+    const close = (l) => height(H, 4 + l, 1 / S.close[l], at, nn);
     const floor = smooth(fl, 0.25, 0.75);
     // the cliff, its second stone, the next room's near the end
-    let h = (1 - B) * height(H, look.a, 1 / S.cliff[look.a], at, nn) + B * height(H, look.b, 1 / S.cliff[look.b], at, nn);
-    if (s > 0.02) h += s * (height(H, sm[v] > 0 ? look.b : before, 1 / S.cliff[sm[v] > 0 ? look.b : before], at, nn) - h);
-    h += 1.5 * (1 - s) * height(H, 4 + look.d, 1 / S.close[look.d], at, nn);
+    let h = (1 - B) * cliff(look.a) + B * cliff(look.b);
+    if (s > 0.02) h += s * (cliff(sm[v] > 0 ? look.b : before) - h);
+    h = 0.8 * h + 1.2 * (1 - s) * close(look.d);
+    // (and what no picture has: creases that run through the rock in all three directions, and begin nowhere again)
+    const r = noise(at[0] * 1.1 + 31, at[1] * 2.1, at[2] * 1.1);
+    h += 0.034 * r + 0.03 * (0.45 - Math.abs(noise(at[0] * 2.7 + r, at[1] * 4.1, at[2] * 2.7 + 9))) + 0.014 * (0.45 - Math.abs(noise(at[0] * 7.3, at[1] * 8.9 + 5, at[2] * 7.3)));
     h *= 1 - 0.85 * flow;
     // the ground: what lies in it, and that nobody has ever levelled it
-    const g = height(H, 4 + look.floor, 1 / S.close[look.floor], at, nn) * 1.6 + 0.034 * noise(at[0] * 0.9, at[1] * 0.9, at[2] * 0.9) + 0.024 * noise(at[0] * 2.3 + 7, at[1] * 2.3, at[2] * 2.3) + 0.014 * noise(at[0] * 5.9, at[1] * 5.9 + 3, at[2] * 5.9);
+    const g = close(look.floor) * 1.6 + 0.034 * noise(at[0] * 0.9, at[1] * 0.9, at[2] * 0.9) + 0.024 * noise(at[0] * 2.3 + 7, at[1] * 2.3, at[2] * 2.3) + 0.014 * noise(at[0] * 5.9, at[1] * 5.9 + 3, at[2] * 5.9);
     h += floor * (g - h);
-    if (!(look.flow > 0) && ex > 0.3) h += smooth(ex, 0.3, 0.7) * (1 - floor) * smooth(nn[1], 0.1, 0.6) * (height(H, 4 + look.extra, 1 / S.close[look.extra], at, nn) * 1.4 - h);
+    if (!(look.flow > 0) && ex > 0.3) h += smooth(ex, 0.3, 0.7) * (1 - floor) * smooth(nn[1], 0.1, 0.6) * (close(look.extra) * 1.4 - h);
+    // walls and roof stand back: before them stand real rocks (cover.py), and this is the dark between those
+    h += (1 - smooth(nn[1], 0.5, 0.75)) * (1 - flow) * (0.25 * h - 0.14 - h);
     h = Math.max(-0.16, Math.min(0.12, h)) * out.mass[v];
     // (a thin shelf would be turned inside out, and a crack closed: no more than a third of what is there, on this side and on that)
     if (kd[v] === 0 && Math.abs(h) > 0.015) {
@@ -297,12 +328,14 @@ export function relief({ P, A, kind, seam, thin, T, lock, H, look, before, spans
   };
   let soft = to;
   for (let i = 0; i < 4; i++) soft = spread(soft);
+  const up = new Float32Array(n); // how far a corner stands out of the rock round it (1: an edge that is worn) or lies in it (-1: where dirt gathers)
   for (let v = 0; v < n; v++) {
     if (kd[v] === 3) continue;
     const d = (to[v * 3] - soft[v * 3]) * q[v * 11] + (to[v * 3 + 1] - soft[v * 3 + 1]) * q[v * 11 + 1] + (to[v * 3 + 2] - soft[v * 3 + 2]) * q[v * 11 + 2];
+    up[v] = Math.max(-1, Math.min(1, d / 0.035));
     const dark = d < 0 ? 1 - 0.62 * smooth(-d, 0.004, 0.05) : 1 + 0.12 * smooth(d, 0.004, 0.04);
     q[v * 11 + 6] = Math.min(1, q[v * 11 + 6] * dark);
     for (let k = 3; k < 6; k++) q[v * 11 + k] = Math.min(1, q[v * 11 + k] * (0.45 + 0.55 * dark));
   }
-  return { P: to, A: q.slice(0, n * 11), kind: kd.slice(0, n), seam: sm.slice(0, n), thin: out.thin.slice(0, n), lock: lk.slice(0, n).map((x) => (x === 1 ? 1 : 0)), T, n, most };
+  return { P: to, A: q.slice(0, n * 11), kind: kd.slice(0, n), seam: sm.slice(0, n), thin: out.thin.slice(0, n), lock: lk.slice(0, n).map((x) => (x === 1 ? 1 : 0)), T, n, most, up };
 }

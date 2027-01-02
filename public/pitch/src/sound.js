@@ -8,7 +8,7 @@ import { readPack } from '../../abyssal-tether-3d/src/audio/samplePack.js';
 const BASE = '../abyssal-tether-3d/assets/audio/sfx/';
 const VOICE = ['mason_roar0_0', 'mason_roar0_1', 'mason_roar1_0', 'mason_roar1_1', 'mason_roar2_0', 'mason_roar2_1', 'mason_scream0_0', 'mason_scream1_0', 'mason_scream2_0', 'mason_wail0_0', 'mason_wail0_1', 'mason_breath'];
 /** seconds an echo lasts, how dark it is, how loud */
-const ROOM = { mouth: [1.6, 5200, 0.2], choke: [1.2, 4200, 0.22], dripstone: [2.6, 4600, 0.34], pitch: [4.2, 3400, 0.42], glow: [3.0, 4200, 0.36], crawl: [0.7, 3000, 0.2], crystal: [2.4, 7000, 0.38], camp: [2.0, 3600, 0.26], throat: [4.6, 3000, 0.44], sump: [3.8, 3600, 0.42] };
+const ROOM = { mouth: [1.6, 5200, 0.2], choke: [1.2, 4200, 0.22], dripstone: [2.6, 4600, 0.34], pitch: [4.2, 3400, 0.42], glow: [3.0, 4200, 0.36], crawl: [0.7, 3000, 0.2], crystal: [2.4, 7000, 0.38], camp: [2.0, 3600, 0.26], throat: [4.6, 3000, 0.44], sump: [3.8, 3600, 0.42], river: [1.9, 3000, 0.4], hall: [6.8, 2600, 0.5] };
 const db = (v) => 10 ** (v / 20);
 
 export class Sound {
@@ -68,7 +68,12 @@ export class Sound {
       const a = Math.abs(x);
       return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38));
     });
-    this.out.connect(lim).connect(less).connect(bend).connect(c.destination);
+    // (your head under water: nothing but the low of it gets in)
+    this.ears = c.createBiquadFilter();
+    this.ears.type = 'lowpass';
+    this.ears.frequency.value = this.sunk ? 340 : 22000;
+    this.ears.Q.value = 0.4;
+    this.out.connect(this.ears).connect(lim).connect(less).connect(bend).connect(c.destination);
     this.wetIn = c.createChannelMerger(2);
     [this.wetL, this.wetR] = [0, 1].map((i) => {
       const g = c.createGain();
@@ -80,6 +85,16 @@ export class Sound {
     this.id = null;
     this.beds();
     if (!this.loading) this.loading = this.load();
+  }
+
+  /** under water (1), and up again (0) */
+  sink(k) {
+    this.sunk = k;
+    const f = this.ears?.frequency;
+    if (!f) return;
+    const t = this.ctx.currentTime;
+    f.cancelScheduledValues(t);
+    f.setTargetAtTime(k ? 340 : 22000, t, k ? 0.03 : 0.12);
   }
 
   /** the headset is off, the game stands still: no sound, and none is wanted */

@@ -126,15 +126,15 @@ export class Headset {
     return this.set.hook === 'left' ? this.right : this.left;
   }
 
-  /** to be called straight from a click: browsers want it so */
-  async enter() {
+  /** to be called straight from a click: browsers want it so. given: a session that is already there, with a loading sign in it (first.js) */
+  async enter(given) {
     if (this.on || this.asking) return;
     this.asking = true;
     const first = this.set.look === 2 ? EASE.length - 1 : this.set.look === 1 ? 0 : (this.step ?? this.store.get('vr.pace', /Quest 2/.test(navigator.userAgent) ? 2 : 0));
     this.made = EASE[first][5]; // (how large the picture is made can only be said beforehand)
     this.xr.setFramebufferScaleFactor?.((this.s.tier.full ? 1.15 : 1) * this.made);
     try {
-      const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+      const s = given?.take() || (await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }));
       try {
         await this.xr.setSession(s);
       } catch {
@@ -448,7 +448,8 @@ export class Headset {
     else if (e.t === 'shake') both(Math.min(1, 0.08 + e.k * e.k), 50);
   }
 
-  veil(on, white) {
+  veil(on, white, quick) {
+    this.fast = on && quick;
     (white ? this.white : this.black).to = on ? 1 : 0;
     if (!on) this.black.to = this.white.to = 0;
   }
@@ -457,7 +458,7 @@ export class Headset {
     const g = this.g;
     const p = g.player;
     const v = this.s.post.v;
-    for (const k of [this.black, this.white]) k.now += clamp(k.to - k.now, -dt * 1.4, dt * 3.2);
+    for (const k of [this.black, this.white]) k.now += clamp(k.to - k.now, -dt * 1.4, dt * (this.fast ? 8 : 3.2));
     v.uBlack.value = this.black.now;
     v.uWhite.value = this.white.now;
     const w = this.g.cave.water.find((q) => p.eyeY < q.y && p.eyeY > q.y - 6 && Math.hypot(p.x - q.c[0], p.z - q.c[1]) < q.r && this.s.here === q.room);

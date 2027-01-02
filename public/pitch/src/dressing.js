@@ -219,6 +219,17 @@ function lighter(name, g, few) {
   return out;
 }
 
+/** how far down a thing reaches, turned by M */
+function low(o, M) {
+  let y = 1e9;
+  const v = new THREE.Vector3();
+  o.traverse((m) => {
+    const p = m.geometry?.attributes.position;
+    for (let i = 0; p && i < p.count; i += 2) y = Math.min(y, v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).applyMatrix4(M).y);
+  });
+  return y;
+}
+
 /** the things people brought down, and what is left of them */
 export class Things {
   /** light: a list of fewer triangles for each (tools/pitch/light.mjs), or nothing: all of them */
@@ -254,7 +265,18 @@ export class Things {
     return this.place(Object.keys(Things.name).map((k) => [k, ...at, 0, 1]), group, { list: [] });
   }
 
-  static name = { lantern: 'Lantern_01', fern: 'fern_02', crate: 'old_military_crate', jerrycan: 'metal_jerrycan', radio: 'vintage_radio_transceiver', boots: 'rubber_boots' };
+  static name = { lantern: 'Lantern_01', fern: 'fern_02', crate: 'old_military_crate', jerrycan: 'metal_jerrycan', radio: 'vintage_radio_transceiver', boots: 'rubber_boots', pair: 'rubber_boots', lamp: 'Lantern_01', stool: 'folding_wooden_stool', pot: 'pot_enamel_01', thermos: 'modified_thermos', flashlight: 'vintage_flashlight', gloves: 'garden_gloves_01', medical: 'medical_box', pick: 'picke_dirty_01' };
+
+  /** (of two pairs, one) */
+  static only = { pair: /dirty/ };
+
+  /** a camp's things (places.js) as place() takes them: on the ground as it is there */
+  static camp({ at: [x, y, z], things }, cave) {
+    return things.map(([k, dx, dz, a, tx = 0, tz = 0]) => {
+      const h = [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]].map(([u, v]) => y + 1 - cave.ray(x + dx + u, y + 1, z + dz + v, 0, -1, 0, 3, 0)).sort((p, q) => p - q);
+      return [k, x + dx, k === 'pick' ? h[4] + 0.03 : ['gloves', 'flashlight', 'thermos'].includes(k) ? h[3] : h[2], z + dz, a, 1, tx, tz]; // (flat things do not go under among the stones)
+    });
+  }
 
   /** put a room's things in (many of one kind: drawn as one) */
   async place(list, group, embers) {
@@ -265,7 +287,7 @@ export class Things {
       if (!src || !group.parent) continue;
       src.updateMatrixWorld(true);
       const parts = [];
-      src.traverse((o) => o.isMesh && parts.push(o));
+      src.traverse((o) => o.isMesh && (!Things.only[k] || Things.only[k].test(o.material.name)) && parts.push(o));
       const kinds = k === 'fern' ? parts : [null];
       for (const m of parts) {
         const mine = k === 'fern' ? at.filter((_, i) => i % kinds.length === parts.indexOf(m)) : at;
@@ -277,8 +299,14 @@ export class Things {
         if (k === 'fern') base.setPosition(0, 0, 0);
         mine.forEach((t, i) => {
           M.makeRotationY(t[4]);
+          let lift = 0;
+          if (t[6] !== undefined) {
+            // (tipped over: it lies on what is lowest now)
+            M.multiply(Q.makeRotationFromEuler(new THREE.Euler(t[6], 0, t[7])));
+            lift = -low(src, M);
+          }
           M.scale(new THREE.Vector3(t[5], t[5], t[5]));
-          M.setPosition(t[1], t[2] - (k === 'fern' ? 0.03 : 0.01), t[3]);
+          M.setPosition(t[1], t[2] + lift - (k === 'fern' ? 0.03 : 0.01), t[3]);
           im.setMatrixAt(i, Q.multiplyMatrices(M, base));
         });
         if (k === 'fern') {

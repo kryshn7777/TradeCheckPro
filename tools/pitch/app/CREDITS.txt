@@ -1,0 +1,12 @@
+PITCH
+
+Made with
+  three.js, (c) 2010-2024 three.js authors, MIT License (lib/vendor/three/LICENSE)
+  Basis Universal transcoder, (c) Binomial LLC, Apache License 2.0
+  meshoptimizer, (c) 2016-2024 Arseny Kapoulkine, MIT License
+
+Rocks, cliffs, ground and the things in the camps: 3D scans from Poly Haven (polyhaven.com), CC0
+Recorded sounds: Freesound (freesound.org), CC0 recordings only
+The handwriting of the note: "Nothing You Could Do" by Kimberly Geswein, SIL Open Font License 1.1
+
+Some voices were made with a speech model, and parts of the game were made with the help of AI tools.

@@ -25,7 +25,8 @@ export class UI {
     this.hint = $('div', 'hint');
     this.life = $('div', 'life', '<i></i>');
     this.cell = $('div', 'cell', '<b><i></i></b><span></span>');
-    this.hud.append(this.dot, this.arc, this.life, this.depth, this.flares, this.cell, this.place, this.hint);
+    this.rec = $('div', 'rec', '<i></i>REC <b>00:00:00</b><span>CHEST CAM 04</span>');
+    this.hud.append(this.rec, this.dot, this.arc, this.life, this.depth, this.flares, this.cell, this.place, this.hint);
     this.touch = $(
       'div', 'touch',
       `<div class="stick"><i></i></div>
@@ -41,10 +42,11 @@ export class UI {
   }
 
   /** dark (asleep, dead) or white (out) over everything */
-  veil(on, white = false) {
+  veil(on, white = false, quick = false) {
+    this.black.classList.toggle('quick', on && quick);
     this.black.classList.toggle('white', on && white);
     this.black.classList.toggle('on', on);
-    this.also?.veil(on, white);
+    this.also?.veil(on, white, quick);
   }
 
   setKind(k) {
@@ -113,10 +115,16 @@ export class UI {
     if (this.kind !== 'touch') box.querySelector('.main')?.focus({ preventScroll: true });
   }
 
+  /** no marks and numbers: only what you see */
+  alone(on) {
+    this.bare = on;
+    this.hud.classList.toggle('on', !on);
+  }
+
   play() {
     this.also?.play();
     this.menu.classList.remove('on');
-    this.hud.classList.add('on');
+    this.hud.classList.toggle('on', !this.bare);
     this.touch.classList.add('on');
   }
 
@@ -134,6 +142,22 @@ export class UI {
     this.also?.tell(text);
     if (text) this.hint.innerHTML = text;
     this.hint.classList.toggle('on', !!text);
+  }
+
+  /** the marks a body camera leaves on its picture (bodycam.js) */
+  film(on) {
+    this.rec.classList.toggle('on', on);
+    if (!on) this.dot.style.transform = this.arc.style.transform = '';
+  }
+
+  /** t: s since it was switched on; at: where you aim, from the middle of the picture, in heights of it */
+  filmed(t, at) {
+    const n = Math.floor(t);
+    if (n !== this.recT) {
+      this.recT = n;
+      this.rec.querySelector('b').textContent = [n / 3600, (n / 60) % 60, n % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':');
+    }
+    this.dot.style.transform = this.arc.style.transform = `translate(${(at[0] * innerHeight).toFixed(1)}px, ${(-at[1] * innerHeight).toFixed(1)}px)`;
   }
 
   /** cell: battery.js */

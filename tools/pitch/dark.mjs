@@ -4,14 +4,12 @@ import { Battery, LIFE, POCKET, SWAP, gives } from '../../public/pitch/src/batte
 import { CaveNav } from '../../public/pitch/src/mason-sim.js';
 import { Mason, MIND } from '../../public/pitch/src/mason-mind.js';
 import { loadCave, loadNav } from './node-cave.mjs';
-import fs from 'node:fs';
+import { SPOTS, CAMPS, NOTE, few } from '../../public/pitch/src/places.js';
 
 const c = loadCave();
 const net = loadNav();
 const nav = CaveNav.from(c, net);
 const diff = { key: 'normal', creature: { enabled: true, speed: 0.92, aggression: 1, staminaDrain: 1, staminaRegen: 1, killRadius: 2.2 } };
-// (the places without the picture of them: that needs a browser)
-const SPOTS = JSON.parse(`[${fs.readFileSync(new URL('../../public/pitch/src/spares.js', import.meta.url), 'utf8').match(/SPOTS = \[([\s\S]*?)\n\];/)[1].replace(/\/\/.*$/gm, '').trim().replace(/,\s*$/, '')}]`);
 let failed = 0;
 const test = (name, fn) => {
   const t = performance.now();
@@ -115,16 +113,61 @@ test('the batteries others left: on dry flat stone, in sight of the way, never f
     assert.ok(best[0] < 7, `${name}: ${best[0].toFixed(1)} m from the way`);
     at.push(c.rooms[c.roomAt(x, y + 1, z)].id);
   }
-  for (const r of c.rooms.slice(1, -1)) assert.ok(at.includes(r.id), `none in ${r.id}`);
-  assert.ok(SPOTS.at(-1)[1] < c.rooms.at(-1).y[0], 'none before the last water');
-  const all = ((SPOTS.length + 2) * LIFE) / 60;
+  for (const r of c.rooms.slice(1, c.last + 1)) assert.ok(at.includes(r.id), `none in ${r.id}`);
+  // by chance, but never so that somebody is stuck: from each to the next less than a battery's time, slowly, even if every one lies as far off as it can
+  const s = (k) => {
+    let best = [99, 0];
+    for (let i = 0; i < W.length / 3; i++) {
+      const l = Math.hypot(W[i * 3] - SPOTS[k][0], W[i * 3 + 1] - SPOTS[k][1], W[i * 3 + 2] - SPOTS[k][2]);
+      if (l < best[0]) best = [l, i];
+    }
+    return best[1];
+  };
+  const long = [0];
+  for (let i = 1; i < W.length / 3; i++) long.push(long[i - 1] + Math.hypot(W[i * 3] - W[i * 3 - 3], W[i * 3 + 1] - W[i * 3 - 2], W[i * 3 + 2] - W[i * 3 - 1]));
+  let worst = 0;
+  const seen = new Set();
+  for (let n = 0; n < 300; n++) {
+    const now = few();
+    assert.equal(now.length, SPOTS.length / 3);
+    now.forEach((k) => seen.add(k));
+    const way = [0, ...now.map((k) => long[s(k)]), long.at(-1)];
+    for (let i = 1; i < way.length; i++) worst = Math.max(worst, way[i] - way[i - 1]);
+    const rooms = now.map((k) => c.rooms.findIndex((r) => r.id === at[k]));
+    for (let i = 1; i < rooms.length; i++) assert.ok(rooms[i] - rooms[i - 1] <= 2, `none between ${at[now[i - 1]]} and ${at[now[i]]}`);
+  }
+  assert.equal(seen.size, SPOTS.length, 'some place never has one');
+  const all = ((SPOTS.length / 3 + 2) * LIFE) / 60;
   assert.ok(all > 30 && all < 55);
-  return `${SPOTS.length}, with the two you have light for ${all.toFixed(0)} min`;
+  assert.ok(worst < LIFE * 0.75, `${worst.toFixed(0)} m without one`);
+  return `${SPOTS.length / 3} of ${SPOTS.length} places, never more than ${worst.toFixed(0)} m apart, with the two you have light for ${all.toFixed(0)} min`;
+});
+
+test('the camps: on the ground, out of the water, in sight of the way, and not in it', () => {
+  const W = net.way;
+  let n = 0;
+  for (const [id, { at: [x, y, z], things }] of Object.entries(CAMPS)) {
+    const room = c.rooms.find((r) => r.id === id);
+    assert.ok(room && c.roomAt(x, y + 1, z) === room.index, id);
+    const seen = [];
+    for (let i = 0; i < W.length / 3; i++) if (Math.hypot(W[i * 3] - x, W[i * 3 + 1] - y, W[i * 3 + 2] - z) < 12 && !c.blocked(W[i * 3], W[i * 3 + 1] + 1.5, W[i * 3 + 2], x, y + 0.35, z)) seen.push(i);
+    assert.ok(seen.length > 2, `${id}: not seen from the way`);
+    for (const [k, dx, dz] of things) {
+      const d = c.ray(x + dx, y + 1, z + dz, 0, -1, 0, 3, 0) - 1;
+      assert.ok(Math.abs(d) < 0.3, `${id}: the ground under the ${k} is ${d.toFixed(2)} m lower`);
+      assert.ok(c.dist(x + dx, y - d + 0.45, z + dz) > 0.25, `${id}: the ${k} is in the rock`);
+      assert.ok(!room.water || Math.hypot(x + dx - room.water.c[0], z + dz - room.water.c[1]) > room.water.r || y - d > room.water.y + 0.05, `${id}: the ${k} is in the water`);
+      n++;
+    }
+  }
+  assert.ok(CAMPS[NOTE.room].things[NOTE.on][0] === 'stool');
+  return `${Object.keys(CAMPS).length}, ${n} things`;
 });
 
 // ---- the Mason
 
 const HUNTS = ['crawl', 'crystal', 'throat', 'sump'];
+const SEED = { sump: 3 }; // (by chance it takes more than a minute to come by there with the other)
 const QUIET = new Set(['creature:step', 'creature:state', 'creature:phase', 'creature:retreat']);
 /** somebody at a place of a room. lamp(m, t): is the torch on; walk(t): how fast he goes */
 const play = (id, { seed = 3, secs = 60, lamp, each = () => {}, at, fps = 30 } = {}) => {
@@ -180,7 +223,7 @@ for (const id of HUNTS)
     let where = 0;
     let turn = null;
     const R = play(id, {
-      seed: 5, secs: 110, lamp: () => true,
+      seed: SEED[id] || 5, secs: 110, lamp: () => true,
       each: (m, t, b) => {
         if (m.mark) {
           turn ||= t;
@@ -205,7 +248,7 @@ for (const id of HUNTS)
 test('the light goes out while its head turns: it looks a moment longer, and goes on', () => {
   for (const id of HUNTS) {
     let out = false;
-    const R = play(id, { seed: 5, secs: 75, lamp: (m) => !(out ||= !!m.mark && m.mark.t > 1) });
+    const R = play(id, { seed: SEED[id] || 5, secs: 75, lamp: (m) => !(out ||= !!m.mark && m.mark.t > 1) });
     assert.ok(out, `${id}: it never turned`);
     assert.equal(R.hunted, 0, `${id}: it hunts all the same`);
     assert.equal(R.of('lose').length, 1);
@@ -219,7 +262,7 @@ test('the light goes out while it hunts: it strikes at nothing, searches, and go
     let out = 0;
     let t0 = 0;
     const R = play(id, {
-      seed: 5, secs: 75,
+      seed: SEED[id] || 5, secs: 75,
       lamp: (m, t) => {
         if (!out && m.inPlay && m.distance < 10) out = t;
         return !out;

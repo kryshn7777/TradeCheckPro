@@ -131,14 +131,14 @@ export class Direct {
         blending: THREE.CustomBlending,
         blendSrc: THREE.OneFactor,
         blendDst: THREE.OneMinusSrcAlphaFactor,
-        uniforms: { ...shared, ...sky, uRing: this.water.uniforms.uRing, tCube: { value: cube }, uMid: { value: new THREE.Vector4(w.c[0], w.y + 1, w.c[1], high) } },
+        uniforms: { ...shared, ...sky, uRing: this.water.uniforms.uRing, tCube: { value: cube }, uMid: { value: new THREE.Vector4(w.c[0], w.y + 1, w.c[1], high) }, uFlow: { value: new THREE.Vector3(...(w.flow || [0, 0, 0])) } },
         vertexShader: 'attribute float deep; varying vec3 vW; varying float vH; void main(){ vW = position; vH = deep; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-        fragmentShader: `varying highp vec3 vW; varying float vH; uniform samplerCube tCube; uniform vec4 uMid; uniform float uTime; uniform vec3 uLampPos, uLampDir, uLampCol, uAmb, uRing[6], uGlowP[4], uGlowC[4]; uniform int uGlows;
+        fragmentShader: `varying highp vec3 vW; varying float vH; uniform samplerCube tCube; uniform vec4 uMid; uniform vec3 uFlow; uniform float uTime; uniform vec3 uLampPos, uLampDir, uLampCol, uAmb, uRing[6], uGlowP[4], uGlowC[4]; uniform int uGlows;
           ${NOISE} ${AMBIENT}
           void main(){
-            vec3 V = cameraPosition - vW; float t = length(V); V /= t; vec2 p = vW.xz, g = vec2(0); float e = .06, k = 1. / (1. + t * .09);
+            vec3 V = cameraPosition - vW; float t = length(V); V /= t; vec2 p = vW.xz - uFlow.xy * uTime, g = vec2(0); float e = .06, k = 1. / (1. + t * .09);
             float a = n31(vec3(p * 1.7, uTime * .28)); g += (vec2(n31(vec3((p + vec2(e, 0)) * 1.7, uTime * .28)), n31(vec3((p + vec2(0, e)) * 1.7, uTime * .28))) - a) / e * .012 * k;
-            a = n31(vec3(p * 6.1, uTime * .5)); g += (vec2(n31(vec3((p + vec2(e, 0)) * 6.1, uTime * .5)), n31(vec3((p + vec2(0, e)) * 6.1, uTime * .5))) - a) / e * .0024 * k;
+            a = n31(vec3(p * 6.1, uTime * .5)); g += (vec2(n31(vec3((p + vec2(e, 0)) * 6.1, uTime * .5)), n31(vec3((p + vec2(0, e)) * 6.1, uTime * .5))) - a) / e * .0024 * k; g *= 1. + 5. * uFlow.z; p = vW.xz;
             for (int i = 0; i < 6; i++){ float s = uTime - uRing[i].z; if (s < 0. || s > 5.) continue; vec2 v = p - uRing[i].xy; float r = length(v) + 1e-3, w = r - s * .85; g += v / r * sin(w * 21.) * exp(-w * w * 9.) * .16 * exp(-s * .9) / (.5 + r); }
             vec3 n = normalize(vec3(-g.x, 1., -g.y)); if (V.y < 0.) n = -n;
             float nv = clamp(dot(V, n), 0., 1.), F = .02 + .98 * pow(1. - nv, 5.);
@@ -146,10 +146,15 @@ export class Direct {
             vec3 c = F * up, l = uLampPos - vW; float ld = dot(l, l); l /= sqrt(ld);
             c += uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * pow(max(dot(n, normalize(l + V)), 0.), 900.) * 26. * F / (ld + .5);
             for (int i = 0; i < uGlows; i++){ vec3 o = uGlowP[i] - vW; float gd = dot(o, o); o /= sqrt(gd); c += uGlowC[i] * pow(max(dot(n, normalize(o + V)), 0.), 500.) * 9. * F / (gd + .4); }
+            float foam = 0.;
+            if (uFlow.z > .2){ vec2 d = normalize(uFlow.xy), w = p - uFlow.xy * uTime * 1.15; vec3 u = vec3(dot(w, d) * .8, dot(w, vec2(-d.y, d.x)) * 2.1, uTime * .5);
+              float big = n31(u * .7), l1 = 1. - abs(n31(u * 2.3 + big * 1.5) * 2. - 1.), l2 = 1. - abs(n31(u * 6.1 + l1) * 2. - 1.);
+              foam = smoothstep(.6, 1.08, l1 * .5 + l2 * .5 + .34 * smoothstep(.9, 0., vH) + .34 * (big - .5)) * (.45 + .55 * n31(u * 17.)) * uFlow.z * .9 * smoothstep(34., 6., t);
+              c = mix(c, bounce(vW, n) * .6 + uAmb * 2. + uLampCol * smoothstep(.78, .96, dot(-l, uLampDir)) * max(dot(l, n), 0.) * .0075 / (ld + .5), foam); }
             gl_FragColor = vec4(c, 1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
-            gl_FragColor.a = V.y < 0. ? .55 : (1. - pow(1. - F, .4545)) * smoothstep(0., .05, vH); // (the glass works in light as the eye sees it; what the water swallows, the stone under it knows: look.js)
+            gl_FragColor.a = V.y < 0. ? .55 : max(foam, (1. - pow(1. - F, .4545))) * smoothstep(0., .05, vH); // (the glass works in light as the eye sees it; what the water swallows, the stone under it knows: look.js)
           }`,
       }),
     );
@@ -206,14 +211,4 @@ export function around(renderer, scene, rooms, hide, w) {
   shared.uLampCol.value.copy(lc);
   uMist.value = mist;
   return t.texture;
-}
-
-/** what two eyes (or one) can see, as three's frusta */
-export function frusta(list, out) {
-  list.forEach(([proj, world], i) => {
-    out[i] ||= new THREE.Frustum();
-    out[i].setFromProjectionMatrix(M.copy(world).invert().premultiply(proj));
-  });
-  out.length = list.length;
-  return out;
 }
